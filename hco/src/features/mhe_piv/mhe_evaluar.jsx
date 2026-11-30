@@ -12,6 +12,28 @@ import {
   obtenerInspeccionPorId,
   actualizarInspeccionCompleta
 } from '../../services/mheService';
+import { crearAnomaliaPorMheInoperativo } from '../../services/anomaliasService';
+
+/** Comprime la foto a JPEG (máx. 1280 px) para subirla rápido a Drive. */
+const comprimirImagen = (file, maxWidth = 1280, calidad = 0.75) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const escala = Math.min(1, maxWidth / img.width);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * escala);
+        canvas.height = Math.round(img.height * escala);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', calidad));
+      };
+      img.onerror = reject;
+      img.src = reader.result;
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
 
 // Leer sesión
 function getStoredAuthUser() {
@@ -71,6 +93,22 @@ function MheEvaluarContenido() {
   const [horometroAnterior, setHorometroAnterior] = useState(null);
   const [equipoInoperativoBloqueado, setEquipoInoperativoBloqueado] = useState(false);
   const [fotoAmpliada, setFotoAmpliada] = useState(false);
+  // Foto de la inoperatividad: obligatoria cuando el Estado MHE sale INOPERATIVO (va a la tarjeta de anomalía)
+  const [fotoInoperatividad, setFotoInoperatividad] = useState('');
+
+  const handleFotoInoperatividad = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      return mostrarAviso('warning', 'Archivo inválido', 'Seleccione una imagen.');
+    }
+    try {
+      setFotoInoperatividad(await comprimirImagen(file));
+    } catch {
+      mostrarAviso('danger', 'Foto no válida', 'No se pudo leer la imagen. Intente tomar la foto nuevamente.');
+    }
+  };
 
   // Estado para el Aviso Flotante moderno (estilo Tailwind / Bootstrap 5)
   const [avisoFlotante, setAvisoFlotante] = useState({
@@ -282,6 +320,7 @@ function MheEvaluarContenido() {
     setChecklistAnterior(null);
     setHorometroAnterior(null);
     setEquipoInoperativoBloqueado(false);
+    setFotoInoperatividad('');
 
     if (!catId) {
       setEquipos([]);
@@ -623,6 +662,17 @@ function MheEvaluarContenido() {
       );
     }
 
+    // Equipo INOPERATIVO: se crea una tarjeta de anomalía automática, que necesita la foto
+    const creaTarjetaAnomalia = !esModoEdicion && calcularEstadoMaquina() === 'INOPERATIVO';
+    if (creaTarjetaAnomalia && !fotoInoperatividad) {
+      return mostrarAviso(
+        'warning',
+        'Tome foto de la inoperatividad',
+        'El Estado MHE es INOPERATIVO. Antes de guardar, tome una foto que muestre la falla del equipo.',
+        'Se creará automáticamente una Tarjeta de Anomalía con esta foto.'
+      );
+    }
+
     setLoading(true);
 
     try {
@@ -705,11 +755,33 @@ function MheEvaluarContenido() {
         );
       } else {
         await guardarInspeccionCompleta(datosInspeccion, respuestasArray);
+
+        // La inspección ya quedó guardada: si la tarjeta falla, se avisa sin perder el checklist
+        let detalleTarjeta = '';
+        let tarjetaFallo = false;
+        if (creaTarjetaAnomalia) {
+          try {
+            const tarjeta = await crearAnomaliaPorMheInoperativo({
+              usuario: currentUser,
+              descripcion: textoObs,
+              fotoDataUrl: fotoInoperatividad,
+              serieEquipo: equipoSeleccionado?.serie || '',
+            });
+            detalleTarjeta = tarjeta._sincronizado === false
+              ? ' | Tarjeta de anomalía guardada sin conexión (se enviará al recuperar señal)'
+              : ` | Tarjeta de anomalía ${tarjeta.id_anomalia} creada`;
+          } catch (errTarjeta) {
+            console.error('No se pudo crear la tarjeta de anomalía:', errTarjeta);
+            tarjetaFallo = true;
+            detalleTarjeta = ` | No se pudo crear la tarjeta de anomalía: ${errTarjeta.message}. Regístrela manualmente.`;
+          }
+        }
+
         mostrarAviso(
-          'success',
+          tarjetaFallo ? 'warning' : 'success',
           'Inspección Registrada',
           'La inspección del equipo ha sido registrada exitosamente.',
-          `Estado MHE: ${estadoCalculado} | Estado Personal: ${estadoPersonalFinal}`,
+          `Estado MHE: ${estadoCalculado} | Estado Personal: ${estadoPersonalFinal}${detalleTarjeta}`,
           () => navigate('/mhe/tracking_mhe')
         );
       }
@@ -1186,6 +1258,45 @@ function MheEvaluarContenido() {
                       );
                     })}
                   </div>
+
+                  {/* FOTO DE LA INOPERATIVIDAD (crea la tarjeta de anomalía automática) */}
+                  {!esModoEdicion && estadoMheActual === 'INOPERATIVO' && (
+                    <div className={`foto-inop-card ${fotoInoperatividad ? 'ok' : 'pendiente'}`}>
+                      <div className="foto-inop-head">
+                        <span className="foto-inop-icon" aria-hidden="true">📷</span>
+                        <div>
+                          <strong>Tome foto de la inoperatividad</strong>
+                          <p>
+                            El Estado MHE es <b>INOPERATIVO</b>. Al guardar se creará automáticamente una
+                            Tarjeta de Anomalía (ZONA QHSE · Fuente CHECKLIST) con esta foto y las observaciones.
+                          </p>
+                        </div>
+                        <span className={`field-badge ${fotoInoperatividad ? 'optional-ok' : 'manual'}`}>
+                          {fotoInoperatividad ? 'FOTO LISTA' : 'OBLIGATORIO'}
+                        </span>
+                      </div>
+
+                      {fotoInoperatividad ? (
+                        <div className="foto-inop-preview">
+                          <img src={fotoInoperatividad} alt="Foto de la inoperatividad" />
+                          <div className="foto-inop-actions">
+                            <label className="secondary-btn foto-inop-btn">
+                              Tomar otra
+                              <input type="file" accept="image/*" capture="environment" hidden onChange={handleFotoInoperatividad} />
+                            </label>
+                            <button type="button" className="secondary-btn foto-inop-btn" onClick={() => setFotoInoperatividad('')}>
+                              Quitar
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <label className="primary-btn foto-inop-btn">
+                          📷 Tomar foto
+                          <input type="file" accept="image/*" capture="environment" hidden onChange={handleFotoInoperatividad} />
+                        </label>
+                      )}
+                    </div>
+                  )}
                 </>
               )}
 

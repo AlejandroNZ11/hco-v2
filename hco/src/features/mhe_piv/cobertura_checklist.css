@@ -1,0 +1,203 @@
+/* Cobertura diaria de checklist MHE / PIV (modal) */
+/* z-index 10000: por encima de la cabecera de la app (9999), igual que los demás modales */
+.cob-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(15, 23, 42, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  font-family: inherit;
+}
+.cob-modal {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  color: #102033;
+  border-radius: 16px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3);
+  overflow: hidden;
+}
+.cob-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px 10px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.cob-header h3 { margin: 0; font-size: 17px; }
+.cob-header p { margin: 4px 0 0; font-size: 12.5px; color: #64748b; }
+.cob-cerrar {
+  border: none;
+  background: #f1f5f9;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  color: #334155;
+  flex-shrink: 0;
+}
+.cob-controles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 18px 4px;
+}
+.cob-controles select,
+.cob-controles input {
+  height: 36px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0 10px;
+  font-size: 13px;
+  background: #f8fafc;
+  color: #102033;
+  min-width: 0;
+}
+.cob-fecha { display: flex; align-items: center; gap: 4px; }
+.cob-fecha button {
+  height: 36px;
+  min-width: 34px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  font-size: 16px;
+  color: #334155;
+}
+.cob-fecha button:disabled { opacity: 0.4; cursor: default; }
+.cob-fecha .cob-hoy { font-size: 12.5px; font-weight: 600; padding: 0 10px; color: #1d4ed8; }
+.cob-buscar { flex: 1; min-width: 160px; }
+.cob-resumen {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  padding: 10px 18px;
+}
+.cob-kpi {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cob-kpi-num { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cob-kpi-lbl { font-size: 11.5px; color: #64748b; }
+.cob-kpi.ok .cob-kpi-num { color: #15803d; }
+.cob-kpi.pend .cob-kpi-num { color: #b91c1c; }
+.cob-barra {
+  display: block;
+  height: 5px;
+  margin-top: 4px;
+  background: #e2e8f0;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.cob-barra span { display: block; height: 100%; background: #16a34a; border-radius: 99px; }
+.cob-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px 18px 10px;
+}
+.cob-tabs button {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 99px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cob-tabs button.activo { background: #1e3a8a; border-color: #1e3a8a; color: #ffffff; }
+/* El modal es una columna flex de alto fijo: solo la lista se encoge y hace scroll */
+.cob-header,
+.cob-controles,
+.cob-resumen,
+.cob-tabs { flex-shrink: 0; }
+.cob-lista {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cob-fila {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+}
+.cob-fila.pend { background: #fef2f2; border-color: #fecaca; }
+.cob-punto { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; margin-top: 6px; background: #16a34a; }
+.cob-fila.pend .cob-punto { background: #dc2626; }
+.cob-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cob-linea { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.cob-serie { font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cob-estado { font-size: 12.5px; font-weight: 700; white-space: nowrap; flex-shrink: 0; }
+.cob-estado.ok { color: #15803d; }
+.cob-estado.pend { color: #b91c1c; }
+.cob-linea-sub { align-items: center; }
+.cob-categoria { font-size: 12px; color: #64748b; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cob-mhe {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  padding: 2px 7px;
+  border-radius: 99px;
+  flex-shrink: 0;
+  background: #dcfce7;
+  color: #166534;
+}
+.cob-mhe.OBSERVADO { background: #fef3c7; color: #92400e; }
+.cob-mhe.INOPERATIVO { background: #fee2e2; color: #991b1b; }
+.cob-por { font-size: 11.5px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cob-vacio { text-align: center; color: #64748b; font-size: 13px; padding: 24px 0; }
+
+@media (max-width: 600px) {
+  .cob-backdrop { padding: 0; align-items: stretch; }
+  .cob-modal {
+    max-height: 100vh;
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .cob-header { padding: 12px 14px 8px; }
+  .cob-header h3 { font-size: 16px; }
+  .cob-header p { display: none; }
+  .cob-controles { padding: 8px 14px 2px; gap: 6px; }
+  .cob-fecha { width: 100%; }
+  .cob-fecha input { flex: 1; }
+  /* Categoría y búsqueda en una sola fila */
+  .cob-controles select,
+  .cob-buscar { flex: 1 1 0; min-width: 0; height: 34px; font-size: 12.5px; }
+  /* Los 4 indicadores en una sola fila compacta */
+  .cob-resumen { grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px 14px; }
+  .cob-kpi { padding: 6px 6px; align-items: center; text-align: center; border-radius: 8px; }
+  .cob-kpi-num { font-size: 16px; }
+  .cob-kpi-lbl { font-size: 10px; line-height: 1.15; }
+  .cob-barra { width: 100%; }
+  .cob-tabs { padding: 2px 14px 8px; overflow-x: auto; }
+  .cob-tabs button { white-space: nowrap; flex-shrink: 0; padding: 6px 12px; }
+  .cob-lista { padding: 0 14px calc(14px + env(safe-area-inset-bottom)); }
+  .cob-fila { padding: 9px 10px; gap: 8px; }
+  .cob-serie { font-size: 13.5px; }
+  .cob-estado { font-size: 12px; }
+}

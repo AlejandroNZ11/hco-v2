@@ -1156,3 +1156,57 @@
     transform: translateY(0);
   }
 }
+
+/* ===== Foto de la inoperatividad (tarjeta de anomalía automática) ===== */
+.hco-mhe-evaluar .foto-inop-card {
+  margin: -8px 0 24px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 2px dashed #f87171;
+  background: #fef2f2;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hco-mhe-evaluar .foto-inop-card.ok {
+  border-style: solid;
+  border-color: #86efac;
+  background: #f0fdf4;
+}
+.hco-mhe-evaluar .foto-inop-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.hco-mhe-evaluar .foto-inop-head > div { flex: 1; min-width: 0; }
+.hco-mhe-evaluar .foto-inop-head strong { font-size: 14px; color: #991b1b; }
+.hco-mhe-evaluar .foto-inop-card.ok .foto-inop-head strong { color: #166534; }
+.hco-mhe-evaluar .foto-inop-head p { margin: 4px 0 0; font-size: 12.5px; color: #475569; line-height: 1.4; }
+.hco-mhe-evaluar .foto-inop-icon { font-size: 22px; line-height: 1; }
+.hco-mhe-evaluar .foto-inop-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  align-self: flex-start;
+}
+.hco-mhe-evaluar .foto-inop-preview {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hco-mhe-evaluar .foto-inop-preview img {
+  width: 160px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+}
+.hco-mhe-evaluar .foto-inop-actions { display: flex; gap: 8px; }
+@media (max-width: 600px) {
+  .hco-mhe-evaluar .foto-inop-head { flex-wrap: wrap; }
+  .hco-mhe-evaluar .foto-inop-card > .foto-inop-btn { align-self: stretch; }
+}

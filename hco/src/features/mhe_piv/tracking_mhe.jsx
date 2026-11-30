@@ -8,8 +8,10 @@ import {
   FaSearch, 
   FaUndo, 
   FaChevronLeft, 
-  FaChevronRight 
+  FaChevronRight,
+  FaClipboardCheck
 } from 'react-icons/fa';
+import CoberturaChecklist from './CoberturaChecklist';
 import Loading from '../../layouts/Loading';
 import './tracking_mhe.css';
 import * as XLSX from 'xlsx';
@@ -42,6 +44,7 @@ function TrackingMHEContenido() {
 
   const [inspecciones, setInspecciones] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [verCobertura, setVerCobertura] = useState(false);
 
   // 1. Leemos los usuarios desde Dexie
   const usuariosDb = useLiveQuery(() => localDb.usuarios.toArray(), [], []);
@@ -195,6 +198,20 @@ function TrackingMHEContenido() {
   });
 
   const [paginaActual, setPaginaActual] = useState(1);
+  // Filtro rápido al tocar una etiqueta KPI: null | 'mias' | 'por_validar'
+  const [filtroKpi, setFiltroKpi] = useState(null);
+
+  const esMiInspeccion = (i) =>
+    Boolean(currentUser) && (
+      (currentUser.id && i.usuario_id === currentUser.id) ||
+      (currentUser.nombre && i.registrado_por_nombre === currentUser.nombre)
+    );
+  const esPorValidar = (i) => (i.estado_proceso || 'PENDIENTE') !== 'APROBADO';
+
+  const alternarFiltroKpi = (tipo) => {
+    setFiltroKpi((actual) => (actual === tipo ? null : tipo));
+    setPaginaActual(1);
+  };
 
   useEffect(() => {
     cargarInspecciones();
@@ -272,15 +289,12 @@ function TrackingMHEContenido() {
   }, [inspecciones]);
 
   const misRegistrosCount = useMemo(() => {
-    if (!currentUser) return 0;
-    return inspecciones.filter(i => 
-      (currentUser.id && i.usuario_id === currentUser.id) ||
-      (currentUser.nombre && i.registrado_por_nombre === currentUser.nombre)
-    ).length;
+    return inspecciones.filter(esMiInspeccion).length;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inspecciones, currentUser]);
 
   const porValidarCount = useMemo(() => {
-    return inspecciones.filter(i => (i.estado_proceso || 'PENDIENTE') !== 'APROBADO').length;
+    return inspecciones.filter(esPorValidar).length;
   }, [inspecciones]);
 
   const inspeccionesFiltradas = useMemo(() => {
@@ -291,6 +305,9 @@ function TrackingMHEContenido() {
       const estadoMhe = (insp.estado_mhe || '').toUpperCase();
       const serieEquipo = insp.equipos?.serie || '';
       const operador = insp.registrado_por_nombre || '';
+
+      if (filtroKpi === 'mias' && !esMiInspeccion(insp)) return false;
+      if (filtroKpi === 'por_validar' && !esPorValidar(insp)) return false;
 
       if (filtrosActivos.categoria !== 'Todos' && nombreCategoria !== filtrosActivos.categoria) {
         return false;
@@ -334,7 +351,8 @@ function TrackingMHEContenido() {
 
       return true;
     });
-  }, [inspecciones, filtrosActivos]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inspecciones, filtrosActivos, filtroKpi, currentUser]);
 
   const totalPaginas = Math.max(1, Math.ceil(inspeccionesFiltradas.length / ITEMS_POR_PAGINA));
   const indiceInicio = (paginaActual - 1) * ITEMS_POR_PAGINA;
@@ -356,6 +374,7 @@ function TrackingMHEContenido() {
     };
     setFiltrosForm(inicial);
     setFiltrosActivos(inicial);
+    setFiltroKpi(null);
     setPaginaActual(1);
   };
 
@@ -490,14 +509,28 @@ function TrackingMHEContenido() {
         </section>
 
         <section className="kpi-container-card">
-          <div className="kpi-blue-box">
+          <button
+            type="button"
+            className={`kpi-blue-box kpi-filtro ${filtroKpi === 'mias' ? 'is-active' : ''}`}
+            aria-pressed={filtroKpi === 'mias'}
+            onClick={() => alternarFiltroKpi('mias')}
+            title={filtroKpi === 'mias' ? 'Quitar filtro' : 'Ver solo mis inspecciones'}
+          >
             <span className="kpi-box-title">MIS INSPECCIONES</span>
             <strong className="kpi-box-value">{misRegistrosCount}</strong>
-          </div>
-          <div className="kpi-blue-box">
+            {filtroKpi === 'mias' && <span className="kpi-box-chip">Filtrando ✕</span>}
+          </button>
+          <button
+            type="button"
+            className={`kpi-blue-box kpi-filtro ${filtroKpi === 'por_validar' ? 'is-active' : ''}`}
+            aria-pressed={filtroKpi === 'por_validar'}
+            onClick={() => alternarFiltroKpi('por_validar')}
+            title={filtroKpi === 'por_validar' ? 'Quitar filtro' : 'Ver solo inspecciones por validar'}
+          >
             <span className="kpi-box-title">POR VALIDAR (MHE)</span>
             <strong className="kpi-box-value">{porValidarCount}</strong>
-          </div>
+            {filtroKpi === 'por_validar' && <span className="kpi-box-chip">Filtrando ✕</span>}
+          </button>
         </section>
       </div>
 
@@ -603,8 +636,24 @@ function TrackingMHEContenido() {
             <FaUndo />
             <span>Limpiar</span>
           </button>
+
+          {esSuperAdminOSupervisor && (
+            <button
+              type="button"
+              className="btn-action-secondary"
+              onClick={() => setVerCobertura(true)}
+              title="Equipos con y sin checklist por día"
+            >
+              <FaClipboardCheck />
+              <span>Checklist</span>
+            </button>
+          )}
         </div>
       </section>
+
+      {verCobertura && esSuperAdminOSupervisor && (
+        <CoberturaChecklist inspecciones={inspecciones} onClose={() => setVerCobertura(false)} />
+      )}
 
       {/* 3. SECCIÓN INFERIOR: PAGINACIÓN, EXPORTAR Y TABLA */}
       <section className="table-section-card">

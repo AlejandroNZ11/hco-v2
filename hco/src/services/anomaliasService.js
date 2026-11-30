@@ -367,6 +367,68 @@ export const crearAnomalia = async (payload, fotoDataUrl) => {
   return registroOffline;
 };
 
+// =========================================================================
+// TARJETA AUTOMÁTICA DESDE EL CHECKLIST MHE / PIV (equipo INOPERATIVO)
+// =========================================================================
+export const MHE_AUTO_UBICACION = 'ZONA QHSE';
+export const MHE_AUTO_REASON = 'MANTENIMIENTO DE EQUIPOS, HERRAMIENTAS Y PIV - LOTO';
+export const MHE_AUTO_FUENTE = 'CHECKLIST';
+
+/**
+ * Crea la tarjeta de anomalía cuando un checklist MHE/PIV sale INOPERATIVO.
+ * Ubicación ZONA QHSE, reason code de mantenimiento PIV - LOTO, fuente CHECKLIST.
+ * Funciona sin internet (queda en cola con la foto, igual que un registro manual).
+ *
+ * @param {Object} p
+ * @param {Object} p.usuario      - authUser de quien hizo el checklist
+ * @param {string} p.descripcion  - texto de "Describa las observaciones"
+ * @param {string} p.fotoDataUrl  - foto de la inoperatividad (data URL)
+ * @param {string} [p.serieEquipo]
+ */
+export const crearAnomaliaPorMheInoperativo = async ({ usuario, descripcion, fotoDataUrl, serieEquipo }) => {
+  const cat = await obtenerCatalogosAnomalias();
+
+  const ubic =
+    cat.ubicaciones.find((u) => normalizar(u.ubicacion) === normalizar(MHE_AUTO_UBICACION)) ||
+    cat.ubicaciones.find((u) => normalizar(u.zona_asignada) === normalizar(MHE_AUTO_UBICACION));
+  if (!ubic) throw new Error(`No se encontró la ubicación "${MHE_AUTO_UBICACION}" en el catálogo.`);
+
+  const sinEspacios = (t) => normalizar(t).replace(/\s+/g, ' ');
+  const reason = cat.reasonCodes.find((r) => sinEspacios(r.reason_code) === sinEspacios(MHE_AUTO_REASON));
+  if (!reason) throw new Error(`No se encontró el reason code "${MHE_AUTO_REASON}".`);
+
+  const yo = cat.empleados.find((e) => String(e.id) === String(usuario?.id));
+  const area = cat.areas.find((a) => String(a.id) === String(yo?.area_id ?? usuario?.area_id));
+  const jefe = cat.empleados.find((e) => String(e.id) === String(yo?.jefe_directo_id));
+  const nombre = yo?.nombre || usuario?.nombre || '';
+
+  const texto = String(descripcion || '').trim();
+  const payload = {
+    usuario_registro_id: yo?.id || usuario?.id || null,
+    usuario_registro: nombre,
+    area_registro_id: area?.id ?? null,
+    area_registro: area?.nombre || usuario?.area_nombre || null,
+    jefe_directo_id: jefe?.id || null,
+    jefe_directo: jefe?.nombre || null,
+    tipo_tarjeta: reason.tipo_tarjeta || 'MANTENIMIENTO',
+    reason_code: reason.reason_code,
+    descripcion_reason: reason.descripcion || null,
+    fuente: MHE_AUTO_FUENTE,
+    id_ubicacion: ubic.id_ubicacion,
+    ubicacion: ubic.ubicacion,
+    id_zonas: ubic.id_zonas,
+    zona_asignada: ubic.zona_asignada,
+    descripcion: serieEquipo ? `Equipo ${serieEquipo}: ${texto}` : texto,
+    usuario_asignado_id: ubic.dueno_id || null,
+    usuario_asignado: ubic.dueno_nombre || '',
+    responsable_cierre_id: ubic.dueno_id || null,
+    responsable_cierre: ubic.dueno_nombre || '',
+    usuario_actualiza: nombre,
+  };
+
+  return crearAnomalia(payload, fotoDataUrl);
+};
+
 /** Actualiza análisis / reprogramación / cancelación (encola si no hay red). */
 export const actualizarAnomalia = async (id, cambios) => {
   const payload = { ...cambios, fechahora_actualiza: obtenerFechaHoraLima() };

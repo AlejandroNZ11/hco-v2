@@ -424,8 +424,8 @@ function MenuContenido() {
             accent: "accent-cyan",
             buttonText: "Entrar",
             image: "/img/ciclico.jpg",
-            url: "#",
-            estado: "Inactivo",
+            url: "/ciclico",
+            estado: "Activo",
           },
           {
             title: "Auditoría Ciega Principal",

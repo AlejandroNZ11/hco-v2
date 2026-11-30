@@ -69,3 +69,15 @@ localDb.version(10).stores({
 localDb.version(11).stores({
   tarjetas_anomalias: 'id, id_anomalia, estado, tipo_tarjeta, responsable_cierre_id, usuario_asignado_id, usuario_registro_id, fecha_registro, _sincronizado'
 });
+
+// v12: Conteo Cíclico (migrado desde Apps Script).
+//   ciclico_fichas  → cabecera de fichas (lista; abre al instante y sin internet)
+//   ciclico_conteo  → líneas del conteo ciego que el contador tiene abiertas, con lo que va
+//                     escribiendo (_estado: 'pendiente' | 'cola' | 'ok'). Nada se pierde si se
+//                     cae el internet, se cierra la app o se apaga el celular.
+//   ciclico_maestro → SKU → descripción / UM / factor para "Agregar línea" sin internet.
+localDb.version(12).stores({
+  ciclico_fichas: 'load_code, order_status, registry_date, _sincronizado',
+  ciclico_conteo: 'uuid, load_code, [load_code+conteo], _estado',
+  ciclico_maestro: 'sku_code'
+});

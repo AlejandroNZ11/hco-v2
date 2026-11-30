@@ -1,0 +1,387 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle } from 'react-icons/fa';
+import { localDb } from '../../services/localDb';
+import {
+  ESTADOS,
+  nombreConteo,
+  obtenerUsuarioCiclico,
+  refrescarFichas,
+  registrarCambioRemotoFicha,
+  fichasConPendientes,
+  leerRechazos,
+  limpiarRechazos,
+  EVENTO_RECHAZO_CICLICO,
+  eliminarFicha,
+  exportarFichas,
+  formatearFechaHora,
+} from '../../services/ciclicoService';
+import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
+import { useNetwork } from '../../hooks/useNetwork';
+import { escuchar, EVENTOS } from '../../services/eventBus';
+import IndicadorEnVivo from '../../components/IndicadorEnVivo';
+import './ciclico.css';
+
+const POR_PAGINA = 50;
+const fechaDia = (f) => {
+  const d = new Date(f);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const ICONO_ESTADO = { 1: FaMinusCircle, 2: FaPlayCircle, 3: FaTimesCircle, 4: FaCheckCircle };
+const COLOR_ICONO = { 1: '#6c757d', 2: '#ffc107', 3: '#dc3545', 4: '#198754' };
+
+/** Círculo de estado (mismo diseño que el sistema anterior). conTexto muestra además el nombre. */
+export function EstadoFicha({ estado, onClick, titulo, conTexto = false }) {
+  const n = ESTADOS[estado] ? Number(estado) : 1;
+  const Icono = ICONO_ESTADO[n];
+  const contenido = (
+    <>
+      <Icono size={20} color={COLOR_ICONO[n]} style={{ background: '#fff', borderRadius: '50%' }} />
+      {conTexto && <span style={{ color: ESTADOS[n].color }}>{ESTADOS[n].texto}</span>}
+    </>
+  );
+  if (!onClick) {
+    return <span className="cc-estado-icono" title={titulo || ESTADOS[n].texto}>{contenido}</span>;
+  }
+  return (
+    <button type="button" className="cc-estado-icono boton" onClick={onClick} title={titulo || ESTADOS[n].texto} aria-label={ESTADOS[n].texto}>
+      {contenido}
+    </button>
+  );
+}
+
+export function LeyendaEstados() {
+  return (
+    <div className="cc-leyenda">
+      <b>LEYENDA:</b>
+      {[1, 2, 3, 4].map((n) => (
+        <EstadoFicha key={n} estado={n} conTexto />
+      ))}
+    </div>
+  );
+}
+
+function Contenido() {
+  const navigate = useNavigate();
+  const online = useNetwork();
+  const [usuario] = useState(obtenerUsuarioCiclico);
+  const fichas = useLiveQuery(() => localDb.ciclico_fichas.toArray(), [], null);
+  const pendientes = useLiveQuery(fichasConPendientes, [], new Set());
+  const [rechazos, setRechazos] = useState(leerRechazos);
+  const [actualizando, setActualizando] = useState(false);
+  const [exportando, setExportando] = useState(false);
+  const [filtros, setFiltros] = useState({ estado: 'all', texto: '', ini: '', fin: '' });
+  const [pagina, setPagina] = useState(1);
+  const [aviso, setAviso] = useState(null);
+
+  const refrescar = async (forzar = false) => {
+    if (!navigator.onLine) return;
+    setActualizando(true);
+    try {
+      await refrescarFichas({ forzar });
+    } finally {
+      setActualizando(false);
+    }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => refrescar(), 0);
+    const q1 = escuchar(EVENTOS.SYNC_COMPLETADO, () => refrescar(true));
+    const q2 = escuchar(EVENTO_RECHAZO_CICLICO, (lista) => setRechazos(lista || leerRechazos()));
+    return () => {
+      clearTimeout(t);
+      q1();
+      q2();
+    };
+  }, []);
+
+  const estadoRealtime = useSupabaseRealtime('ciclico_fichas', registrarCambioRemotoFicha, { onReconectar: () => refrescar(true) });
+
+  useEffect(() => {
+    if (!aviso) return undefined;
+    const t = setTimeout(() => setAviso(null), 5000);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  const cambiar = (campo, valor) => {
+    setFiltros((f) => ({ ...f, [campo]: valor }));
+    setPagina(1);
+  };
+
+  // Filtro por texto y fechas (los KPI se calculan sobre esto, antes del filtro de estado)
+  const base = useMemo(() => {
+    const q = filtros.texto.trim().toLowerCase();
+    return [...(fichas || [])]
+      .filter((f) => {
+        if (q && !`${f.order_group} ${f.load_code} ${f.order_by_nombre || ''}`.toLowerCase().includes(q)) return false;
+        const dia = fechaDia(f.registry_date);
+        if (filtros.ini && dia < filtros.ini) return false;
+        if (filtros.fin && dia > filtros.fin) return false;
+        return true;
+      })
+      .sort((a, b) => String(b.registry_date || '').localeCompare(String(a.registry_date || '')) || String(a.order_group).localeCompare(String(b.order_group)));
+  }, [fichas, filtros.texto, filtros.ini, filtros.fin]);
+
+  const kpis = useMemo(() => {
+    const c = { all: base.length, 1: 0, 2: 0, 3: 0, 4: 0 };
+    base.forEach((f) => (c[f.order_status] = (c[f.order_status] || 0) + 1));
+    return c;
+  }, [base]);
+
+  const filtradas = useMemo(
+    () => (filtros.estado === 'all' ? base : base.filter((f) => String(f.order_status) === filtros.estado)),
+    [base, filtros.estado],
+  );
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
+  const pag = Math.min(pagina, totalPaginas);
+  const visibles = filtradas.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
+
+  const abrirConteo = (f) => {
+    if (f.order_status === 3 || f.order_status === 4) {
+      alert(
+        `La ficha "${f.order_group}" está cerrada (${ESTADOS[f.order_status].texto}).` +
+          (f.order_status === 3 ? '\nUn administrador debe habilitar el siguiente conteo desde el detalle.' : ''),
+      );
+      return;
+    }
+    if (f.order_status === 2 && f.order_by && f.order_by !== usuario.dni) {
+      alert(`La ficha está siendo contada por:\n${f.order_by_nombre || f.order_by}`);
+      return;
+    }
+    navigate(`/ciclico/conteo/${encodeURIComponent(f.load_code)}`);
+  };
+
+  const borrar = async (f) => {
+    const msg =
+      `¿Eliminar la ficha "${f.order_group}" (${f.load_code})?\n` +
+      `Se borrarán sus ${f.lineas} línea(s) y todos sus conteos. Esta acción NO se puede deshacer.` +
+      (f.order_status === 2 ? `\n\n⚠ Está EN PROGRESO por ${f.order_by_nombre || f.order_by}.` : '');
+    if (!window.confirm(msg)) return;
+    try {
+      await eliminarFicha(f.load_code);
+      setAviso({ tipo: 'ok', texto: `Ficha "${f.order_group}" eliminada.` });
+    } catch (err) {
+      alert(err.message);
+    }
+  };
+
+  const exportar = async () => {
+    if (!filtradas.length) return alert('No hay fichas con los filtros actuales.');
+    setExportando(true);
+    try {
+      const n = await exportarFichas(filtradas.map((f) => f.load_code));
+      setAviso({ tipo: 'ok', texto: `Exportadas ${n} línea(s) de ${filtradas.length} ficha(s).` });
+    } catch (err) {
+      alert(err.message || 'No se pudo exportar.');
+    } finally {
+      setExportando(false);
+    }
+  };
+
+  const kpiDef = [
+    ['all', 'Todas', '#0f4c81', '#e0ecf8'],
+    ['1', 'Pendiente', ESTADOS[1].color, ESTADOS[1].fondo],
+    ['2', 'En progreso', ESTADOS[2].color, ESTADOS[2].fondo],
+    ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo],
+    ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo],
+  ];
+  const columnas = usuario.esAdmin ? 11 : 8;
+
+  return (
+    <div className="cc-page">
+      <LeyendaEstados />
+      <div className="cc-top">
+        <section className="cc-card cc-hero">
+          <div className="cc-pills">
+            <span className="cc-pill">INVENTARIO</span>
+            <IndicadorEnVivo estado={estadoRealtime} />
+            {!online && <span className="cc-pill warn">Sin internet</span>}
+            {actualizando && <span className="cc-pill warn">Actualizando…</span>}
+          </div>
+          <h1>Conteo Cíclico</h1>
+          <p>Toque el estado de una ficha para contarla. El conteo es ciego: no se muestra la cantidad del sistema.</p>
+        </section>
+        <section className="cc-card cc-kpis">
+          {kpiDef.map(([k, t, color, fondo]) => (
+            <div
+              key={k}
+              className={`cc-kpi ${filtros.estado === k ? 'activo' : ''}`}
+              style={{ color, background: fondo }}
+              onClick={() => cambiar('estado', k)}
+              role="button"
+              tabIndex={0}
+            >
+              <span>{t}</span>
+              <strong>{kpis[k] || 0}</strong>
+            </div>
+          ))}
+        </section>
+      </div>
+
+      {rechazos.length > 0 && (
+        <div className="cc-aviso error">
+          El servidor no aceptó {rechazos.length} envío(s) hechos sin internet (la ficha fue liberada, reiniciada o eliminada mientras tanto):
+          <ul>
+            {rechazos.slice(0, 5).map((r, i) => (
+              <li key={i}>
+                {r.load_code} · {formatearFechaHora(r.fecha)} · {r.mensaje}
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="cc-btn secundario" style={{ marginTop: 8 }} onClick={() => { limpiarRechazos(); setRechazos([]); }}>
+            Entendido
+          </button>
+        </div>
+      )}
+      {aviso && <div className={`cc-aviso ${aviso.tipo}`}>{aviso.texto}</div>}
+
+      <section className="cc-card">
+        <div className="cc-filtros">
+          <div className="cc-campo">
+            <label>Buscar</label>
+            <input type="text" placeholder="Nombre o código de ficha, contador…" value={filtros.texto} onChange={(e) => cambiar('texto', e.target.value)} />
+          </div>
+          <div className="cc-campo">
+            <label>Estado</label>
+            <select value={filtros.estado} onChange={(e) => cambiar('estado', e.target.value)}>
+              <option value="all">Todos</option>
+              {[1, 2, 3, 4].map((n) => (
+                <option key={n} value={String(n)}>{ESTADOS[n].texto}</option>
+              ))}
+            </select>
+          </div>
+          <div className="cc-campo">
+            <label>Desde</label>
+            <input type="date" value={filtros.ini} max={filtros.fin || undefined} onChange={(e) => cambiar('ini', e.target.value)} />
+          </div>
+          <div className="cc-campo">
+            <label>Hasta</label>
+            <input type="date" value={filtros.fin} min={filtros.ini || undefined} onChange={(e) => cambiar('fin', e.target.value)} />
+          </div>
+        </div>
+        <div className="cc-acciones">
+          <button type="button" className="cc-btn verde" onClick={() => navigate('/ciclico/cargar')}>
+            <FaPlus /> Agregar fichas
+          </button>
+          {usuario.esAdmin && (
+            <button type="button" className="cc-btn primario" onClick={exportar} disabled={exportando || !online}>
+              <FaFileExcel /> {exportando ? 'Exportando…' : 'Exportar filtradas'}
+            </button>
+          )}
+          <button type="button" className="cc-btn secundario" onClick={() => refrescar(true)} disabled={!online || actualizando}>
+            <FaSyncAlt /> Actualizar
+          </button>
+          <button type="button" className="cc-btn secundario" onClick={() => { setFiltros({ estado: 'all', texto: '', ini: '', fin: '' }); setPagina(1); }}>
+            Limpiar filtros
+          </button>
+        </div>
+      </section>
+
+      <section className="cc-card">
+        <div className="cc-paginacion">
+          <span>
+            <b>{filtradas.length}</b> ficha(s)
+          </span>
+          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+            <button type="button" className="cc-btn borde-gris" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}>
+              <FaChevronLeft />
+            </button>
+            <b>
+              {pag} / {totalPaginas}
+            </b>
+            <button type="button" className="cc-btn borde-gris" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}>
+              <FaChevronRight />
+            </button>
+          </span>
+        </div>
+        <div className="cc-tabla-wrap">
+          <table className="cc-tabla">
+            <thead>
+              <tr>
+                <th>N°</th>
+                <th>Estado</th>
+                <th>Ficha</th>
+                {usuario.esAdmin && <th>Líneas</th>}
+                <th>Conteo</th>
+                <th>Registrado</th>
+                <th>1er conteo</th>
+                <th>2do conteo</th>
+                <th>3er conteo</th>
+                {usuario.esAdmin && <th>Detalle</th>}
+                {usuario.esAdmin && <th>Eliminar</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {fichas === null && (
+                <tr>
+                  <td colSpan={columnas} className="vacio">Cargando fichas…</td>
+                </tr>
+              )}
+              {fichas !== null && visibles.length === 0 && (
+                <tr>
+                  <td colSpan={columnas} className="vacio">
+                    {fichas.length ? 'No hay fichas con esos filtros.' : online ? 'Aún no hay fichas. Use "Agregar fichas".' : 'Sin internet y sin datos guardados en este dispositivo.'}
+                  </td>
+                </tr>
+              )}
+              {visibles.map((f, i) => {
+                const mia = f.order_status === 2 && f.order_by === usuario.dni;
+                return (
+                  <tr key={f.load_code}>
+                    <td><b>{(pag - 1) * POR_PAGINA + i + 1}</b></td>
+                    <td>
+                      <EstadoFicha
+                        estado={f.order_status}
+                        onClick={() => abrirConteo(f)}
+                        titulo={`${ESTADOS[f.order_status]?.texto || ''}${f.order_status === 2 ? ` · ${f.order_by_nombre || f.order_by}` : ''} — toque para contar`}
+                      />
+                      {f.order_status === 2 && !mia && (
+                        <span className="cc-sub"><FaLock style={{ fontSize: 8 }} /> {f.order_by_nombre || f.order_by}</span>
+                      )}
+                    </td>
+                    <td className="izq">
+                      <b>{f.order_group}</b>
+                      {pendientes?.has(f.load_code) && <span className="cc-badge-sync">Pend. sync</span>}
+                      <span className="cc-sub">{f.load_code}</span>
+                    </td>
+                    {usuario.esAdmin && <td><b style={{ color: '#1d4ed8' }}>{f.lineas}</b></td>}
+                    <td>{nombreConteo(f.check_status)}</td>
+                    <td>{formatearFechaHora(f.registry_date)}</td>
+                    <td>{formatearFechaHora(f.check1_fin)}</td>
+                    <td>{formatearFechaHora(f.check2_fin)}</td>
+                    <td>{formatearFechaHora(f.check3_fin)}</td>
+                    {usuario.esAdmin && (
+                      <td>
+                        <button type="button" className="cc-btn-icono" title="Ver detalle" onClick={() => navigate(`/ciclico/detalle/${encodeURIComponent(f.load_code)}`)}>
+                          <FaEye color="#1d4ed8" />
+                        </button>
+                      </td>
+                    )}
+                    {usuario.esAdmin && (
+                      <td>
+                        <button type="button" className="cc-btn-icono" title="Eliminar ficha" onClick={() => borrar(f)} disabled={!online}>
+                          <FaTrashAlt color="#dc2626" />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default function CiclicoLista() {
+  return (
+    <div className="hco-scope hco-ciclico">
+      <Contenido />
+    </div>
+  );
+}

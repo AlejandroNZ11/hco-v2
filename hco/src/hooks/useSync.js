@@ -8,6 +8,7 @@ import { sincronizarPrestamosPendientes } from '../services/prestamosService';
 import { sincronizarPuestosPendientes } from '../services/oficinaLogisticaService';
 import { sincronizarTomaLotesPendientes } from '../services/tomaLotesService';
 import { sincronizarAnomaliasPendientes } from '../services/anomaliasService';
+import { sincronizarCiclicoPendientes } from '../services/ciclicoService';
 import { emitir, EVENTOS } from '../services/eventBus';
 import { marcarTodoViejo } from '../services/cacheConsultas';
 
@@ -20,6 +21,7 @@ const SINCRONIZADORES = [
   { tabla: 'oficina_puestos', nombre: 'Oficina', fn: sincronizarPuestosPendientes },
   { tabla: 'toma_lotes', nombre: 'Toma de Lotes', fn: sincronizarTomaLotesPendientes },
   { tabla: 'tarjetas_anomalias', nombre: 'Anomalías', fn: sincronizarAnomaliasPendientes },
+  { tabla: 'ciclico_lineas', nombre: 'Conteo Cíclico', fn: sincronizarCiclicoPendientes },
 ];
 const TABLAS_CON_SINCRONIZADOR = new Set(SINCRONIZADORES.map(s => s.tabla));
 

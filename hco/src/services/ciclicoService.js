@@ -1,0 +1,880 @@
+import { supabase } from '../config/supabaseClient';
+import { localDb } from './localDb';
+import { sincronizarTabla } from './syncIncremental';
+import { estaFresco } from './cacheConsultas';
+import { emitir } from './eventBus';
+
+/**
+ * CONTEO CÍCLICO
+ * ------------------------------------------------------------------------------------------
+ * - La lista de fichas vive en Dexie (abre al instante, con o sin internet) y se mantiene al
+ *   día con sincronización incremental + tiempo real.
+ * - Conteo ciego: cada cantidad que escribe el contador se guarda AL INSTANTE en Dexie y, en
+ *   segundo plano (~0,7 s después), se envía a Supabase. Si no hay internet va a la cola
+ *   (sync_queue) y se sube sola al volver. El servidor nunca manda la cantidad del sistema.
+ * - Las reglas (quién tiene la ficha, conteo vigente, duplicados, cantidades) se validan
+ *   también en el servidor (ver supabase/sql/conteo_ciclico.sql).
+ */
+
+export const TABLA_COLA = 'ciclico_lineas';
+const TABLA_FICHAS = 'ciclico_fichas';
+const TABLA_MAESTRO = 'ciclico_maestro';
+const EVENTO_RECHAZO = 'hco-ciclico-rechazo';
+const CLAVE_RECHAZOS = 'ciclico_rechazos_v1';
+
+export const ESTADOS = {
+  1: { texto: 'Pendiente', color: '#64748b', fondo: '#f1f5f9' },
+  2: { texto: 'En progreso', color: '#b45309', fondo: '#fef3c7' },
+  3: { texto: 'No conforme', color: '#b91c1c', fondo: '#fee2e2' },
+  4: { texto: 'Conforme', color: '#15803d', fondo: '#dcfce7' },
+};
+
+export const ESTADO_LINEA = {
+  ok: { texto: 'Conforme', color: '#15803d', fondo: '#dcfce7', simbolo: '✔' },
+  fal: { texto: 'Faltante', color: '#b91c1c', fondo: '#fee2e2', simbolo: '▼' },
+  sob: { texto: 'Sobrante', color: '#b45309', fondo: '#fef3c7', simbolo: '▲' },
+};
+
+export const nombreConteo = (n) => ({ 1: '1er conteo', 2: '2do conteo', 3: '3er conteo' }[Number(n)] || `${n}° conteo`);
+
+// ---------------------------------------------------------------------------------------------
+// Usuario
+// ---------------------------------------------------------------------------------------------
+export function obtenerUsuarioCiclico() {
+  const raw = localStorage.getItem('authUser') || sessionStorage.getItem('authUser');
+  let u;
+  try {
+    u = raw ? JSON.parse(raw) : null;
+  } catch {
+    u = null;
+  }
+  const rol = String(u?.rol || 'USUARIO').trim().toUpperCase();
+  return {
+    id: u?.id || null,
+    dni: String(u?.dni ?? u?.DNI ?? u?.usuario ?? u?.id ?? '').trim(),
+    nombre: u?.nombre || u?.usuario || 'Usuario',
+    rol,
+    esAdmin: ['ADMIN', 'SUPERVISOR', 'SUPERADMIN'].includes(rol),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Utilidades
+// ---------------------------------------------------------------------------------------------
+const texto = (v) => String(v ?? '').trim();
+const sinTildes = (v) => texto(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+export const normalizarClave = (v) => sinTildes(v).replace(/^'/, '').replace(/\s+/g, ' ');
+
+/** Clave que identifica una línea cargada: ficha|ubicación|sku|lote (sin tildes ni mayúsculas). */
+export const claveCarga = ({ ficha, ubicacion, codigo, lote }) =>
+  [ficha, ubicacion, codigo, lote].map(normalizarClave).join('|');
+
+/** "1.234,5" / "1,234.5" / "12,5" → número. Vacío o inválido → NaN. */
+export function parseNumero(valor) {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : NaN;
+  let s = texto(valor).replace(/\s/g, '');
+  if (!s) return NaN;
+  const coma = s.includes(',');
+  const punto = s.includes('.');
+  if (coma && punto) s = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+  else if (coma) s = s.replace(',', '.');
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return NaN;
+  return Number(s);
+}
+
+/** Cantidad que escribe el contador: ≥ 0, máx. 3 decimales. Devuelve { ok, valor, mensaje }. */
+export function validarCantidad(valor) {
+  const s = texto(valor);
+  if (s === '') return { ok: true, valor: '' };
+  const n = parseNumero(s);
+  if (Number.isNaN(n)) return { ok: false, mensaje: 'Solo números' };
+  if (n < 0) return { ok: false, mensaje: 'No puede ser negativa' };
+  if (Math.round(n * 1000) !== n * 1000) return { ok: false, mensaje: 'Máx. 3 decimales' };
+  if (n > 9999999) return { ok: false, mensaje: 'Cantidad demasiado alta' };
+  return { ok: true, valor: String(n) };
+}
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+/**
+ * Fecha de vencimiento → "MM/AAAA". Acepta fechas de Excel, "MM/AAAA", "M/AA", "DD/MM/AAAA",
+ * "AAAA-MM-DD" y "-" (sin vencimiento). Devuelve { valor, ok }.
+ */
+export function normalizarVencimiento(v) {
+  if (v === null || v === undefined || v === '') return { valor: '', ok: false };
+  let mes;
+  let anio;
+  if (v instanceof Date && !Number.isNaN(v.getTime())) {
+    // xlsx crea la fecha en hora local; se suma medio día para no caer en el día/mes anterior
+    const d = new Date(v.getTime() + 12 * 3600 * 1000);
+    [mes, anio] = [d.getMonth() + 1, d.getFullYear()];
+  } else if (typeof v === 'number' && v > 20000 && v < 80000) {
+    const d = new Date(Math.round((v - 25569) * 86400000));
+    [mes, anio] = [d.getUTCMonth() + 1, d.getUTCFullYear()];
+  } else {
+    const s = texto(v).toUpperCase();
+    if (['-', 'S/V', 'SV', 'N/A', 'NA', 'SIN VENCIMIENTO'].includes(s)) return { valor: '-', ok: true };
+    let r;
+    if ((r = s.match(/^(\d{1,2})[/.-](\d{4}|\d{2})$/))) [mes, anio] = [+r[1], +r[2]];
+    else if ((r = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/))) [mes, anio] = [+r[2], +r[3]];
+    else if ((r = s.match(/^(\d{4})[/.-](\d{1,2})([/.-]\d{1,2})?/))) [mes, anio] = [+r[2], +r[1]];
+    else return { valor: texto(v), ok: false };
+    if (anio < 100) anio += 2000;
+  }
+  if (!(mes >= 1 && mes <= 12 && anio >= 2000 && anio <= 2100)) return { valor: texto(v), ok: false };
+  return { valor: `${pad2(mes)}/${anio}`, ok: true };
+}
+
+export const formatearFechaHora = (f) => {
+  if (!f) return '';
+  const d = new Date(f);
+  if (Number.isNaN(d.getTime())) return String(f);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+};
+
+const nuevoUuid = () =>
+  crypto?.randomUUID
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+      });
+
+/** Error del servidor por una regla de negocio (no se debe reintentar). */
+const esErrorNegocio = (e) => ['P0001', '22P02', '23514', '23503', '42501'].includes(e?.code);
+/** Error de red (sí se reintenta luego). */
+export const esErrorRed = (e) =>
+  !navigator.onLine || (!esErrorNegocio(e) && /fetch|network|load failed|timeout|aborted/i.test(String(e?.message || e)));
+
+const mensajeError = (e) => String(e?.message || e || 'Error desconocido').replace(/^TypeError:\s*/, '');
+
+async function rpc(nombre, params) {
+  const { data, error } = await supabase.rpc(nombre, params);
+  if (error) throw error;
+  return data;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Lista de fichas (Dexie + incremental + tiempo real)
+// ---------------------------------------------------------------------------------------------
+const COLUMNAS_FICHAS =
+  'load_code, order_group, order_status, order_by, order_by_nombre, order_by_desde, check_status, lineas, ' +
+  'registry_date, registry_by, registry_by_nombre, check1_fin, check1_fin_by, check2_fin, check2_fin_by, ' +
+  'check3_fin, check3_fin_by, updated_at';
+
+export async function refrescarFichas({ forzar = false } = {}) {
+  if (!navigator.onLine) return { ok: false, offline: true };
+  if (!forzar && estaFresco(TABLA_FICHAS)) return { ok: true, cache: true };
+  try {
+    await sincronizarTabla({
+      tabla: TABLA_FICHAS,
+      columnas: COLUMNAS_FICHAS,
+      clave: 'load_code',
+      tablaLocal: localDb.ciclico_fichas,
+      esPendiente: () => false,
+      conEliminados: true,
+    });
+    return { ok: true };
+  } catch (error) {
+    console.warn('No se pudo actualizar fichas de cíclico, usando caché local:', error);
+    return { ok: false, error };
+  }
+}
+
+export async function registrarCambioRemotoFicha(cambio) {
+  if (cambio.tipo === 'DELETE') {
+    const code = cambio.anterior?.load_code;
+    if (code) await localDb.ciclico_fichas.delete(code);
+    return;
+  }
+  if (cambio.nuevo?.load_code) await localDb.ciclico_fichas.put({ ...cambio.nuevo, _sincronizado: true });
+}
+
+/** load_code con algo pendiente de subir (para el aviso "Pend. sync"). */
+export async function fichasConPendientes() {
+  const cola = await localDb.sync_queue.filter((i) => i.tabla === TABLA_COLA).toArray();
+  return new Set(cola.map((i) => i.payload?.load_code).filter(Boolean));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Rechazos del servidor al sincronizar (ej. un admin reinició la ficha mientras no había señal)
+// ---------------------------------------------------------------------------------------------
+export function leerRechazos() {
+  try {
+    return JSON.parse(localStorage.getItem(CLAVE_RECHAZOS) || '[]');
+  } catch {
+    return [];
+  }
+}
+export function limpiarRechazos() {
+  localStorage.removeItem(CLAVE_RECHAZOS);
+  emitir(EVENTO_RECHAZO, []);
+}
+export const EVENTO_RECHAZO_CICLICO = EVENTO_RECHAZO;
+function registrarRechazo(item, error) {
+  const lista = leerRechazos();
+  lista.unshift({
+    load_code: item.payload?.load_code,
+    accion: item.operacion,
+    mensaje: mensajeError(error),
+    fecha: new Date().toISOString(),
+  });
+  localStorage.setItem(CLAVE_RECHAZOS, JSON.stringify(lista.slice(0, 30)));
+  emitir(EVENTO_RECHAZO, lista);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Carga de fichas desde Excel
+// ---------------------------------------------------------------------------------------------
+const ALIAS = {
+  ficha: ['ficha', 'nombre ficha', 'ficha nombre', 'order group', 'order_group'],
+  ubicacion: ['ubicacion', 'ubic', 'ubic code', 'ubic_code'],
+  codigo: ['sku', 'codigo', 'cod', 'sku code', 'sku_code', 'material'],
+  descripcion: ['descripcion', 'desc', 'sku desc', 'sku_desc'],
+  lote: ['lote', 'sku lote', 'sku_lote', 'batch'],
+  fechaVencimiento: ['fecha vencimiento', 'fecha de vencimiento', 'f vencimiento', 'fvencimiento', 'vencimiento', 'fecha_vencimiento', 'sku fech vencimiento', 'sku_fech_vencimiento', 'f venc'],
+  um: ['um', 'unidad', 'unidad medida', 'unidad de medida', 'sku um', 'sku_um'],
+  factor: ['factor', 'fac', 'sku fac', 'sku_fac'],
+  cantidad: ['cantidad', 'qty', 'cant', 'sku qty', 'sku_qty', 'cantidad sistema', 'sistema'],
+};
+const ETIQUETA_CAMPO = {
+  ficha: 'Ficha', ubicacion: 'Ubicación', codigo: 'SKU', descripcion: 'Descripción', lote: 'Lote',
+  fechaVencimiento: 'Fecha Vencimiento', um: 'UM', factor: 'Factor', cantidad: 'Cantidad',
+};
+
+const encabezado = (h) => sinTildes(h).replace(/[.:]/g, ' ').replace(/\s+/g, ' ').trim();
+
+async function leerMatriz(archivo) {
+  const XLSX = await import('xlsx');
+  const libro = XLSX.read(await archivo.arrayBuffer(), { type: 'array', cellDates: true });
+  const hoja = libro.Sheets[libro.SheetNames[0]];
+  if (!hoja) throw new Error('El archivo no tiene hojas.');
+  return XLSX.utils.sheet_to_json(hoja, { header: 1, defval: '', raw: true, blankrows: false });
+}
+
+/**
+ * Lee el Excel y arma la previsualización. Cada fila: { uid, filaExcel, ficha, ..., motivos, status }
+ * status: LISTA | EXISTENTE | INVALIDA | DUPLICADA (repetida dentro del archivo)
+ */
+export async function analizarExcelCiclico(archivo) {
+  const matriz = await leerMatriz(archivo);
+
+  let filaEnc = -1;
+  let col = null;
+  for (let i = 0; i < Math.min(15, matriz.length); i++) {
+    const enc = matriz[i].map(encabezado);
+    const c = Object.fromEntries(Object.entries(ALIAS).map(([k, al]) => [k, enc.findIndex((h) => al.includes(h))]));
+    if (c.ficha >= 0 && c.codigo >= 0 && c.ubicacion >= 0) {
+      filaEnc = i;
+      col = c;
+      break;
+    }
+  }
+  if (!col) throw new Error('No se encontraron los encabezados. Use la plantilla: Ficha, Ubicación, SKU, Descripción, Lote, Fecha Vencimiento, UM, Factor, Cantidad.');
+  const faltan = Object.keys(ALIAS).filter((k) => col[k] < 0).map((k) => ETIQUETA_CAMPO[k]);
+  if (faltan.length) throw new Error(`Faltan columnas obligatorias: ${faltan.join(', ')}`);
+
+  const filas = [];
+  for (let i = filaEnc + 1; i < matriz.length; i++) {
+    const r = matriz[i];
+    const celda = (k) => r[col[k]] ?? '';
+    const venc = normalizarVencimiento(celda('fechaVencimiento'));
+    const fila = {
+      uid: `f${i}`,
+      filaExcel: i + 1,
+      ficha: texto(celda('ficha')),
+      ubicacion: texto(celda('ubicacion')).replace(/^'/, '').toUpperCase(),
+      codigo: texto(celda('codigo')).replace(/^'/, '').replace(/\.0+$/, '').toUpperCase(),
+      descripcion: texto(celda('descripcion')),
+      lote: texto(celda('lote')).toUpperCase(),
+      fechaVencimiento: venc.valor,
+      um: texto(celda('um')).toUpperCase(),
+      factor: texto(celda('factor')),
+      cantidad: texto(celda('cantidad')),
+      motivos: [],
+      seleccionada: false,
+    };
+    const tieneAlgo = ['ficha', 'ubicacion', 'codigo', 'descripcion', 'lote', 'um', 'factor', 'cantidad'].some((k) => fila[k]) || fila.fechaVencimiento;
+    if (!tieneAlgo) continue;
+
+    const m = fila.motivos;
+    if (!fila.ficha) m.push('Ficha vacía');
+    if (!fila.ubicacion) m.push('Ubicación vacía');
+    if (!fila.codigo) m.push('SKU vacío');
+    if (!fila.descripcion) m.push('Descripción vacía');
+    if (!fila.lote) m.push('Lote vacío');
+    if (!fila.um) m.push('UM vacía');
+    if (!fila.fechaVencimiento) m.push('F. vencimiento vacía');
+    else if (!venc.ok) m.push('F. vencimiento inválida (use MM/AAAA)');
+    const fac = parseNumero(fila.factor);
+    if (!fila.factor) m.push('Factor vacío');
+    else if (Number.isNaN(fac) || fac <= 0) m.push('Factor inválido');
+    const qty = parseNumero(fila.cantidad);
+    if (!fila.cantidad) m.push('Cantidad vacía');
+    else if (Number.isNaN(qty) || qty < 0) m.push('Cantidad inválida');
+    if (!Number.isNaN(fac)) fila.factor = String(fac);
+    if (!Number.isNaN(qty)) fila.cantidad = String(qty);
+
+    fila.clave = claveCarga(fila);
+    fila.invalida = m.length > 0;
+    fila.existe = false;
+    filas.push(fila);
+  }
+  if (!filas.length) throw new Error('El archivo no contiene filas con información.');
+
+  marcarDuplicadas(filas);
+  await marcarExistentes(filas);
+  asignarEstados(filas);
+  return filas;
+}
+
+export function marcarDuplicadas(filas) {
+  const cuenta = new Map();
+  filas.forEach((f) => cuenta.set(f.clave, (cuenta.get(f.clave) || 0) + 1));
+  filas.forEach((f) => {
+    f.duplicada = cuenta.get(f.clave) > 1;
+  });
+}
+
+async function marcarExistentes(filas) {
+  if (!navigator.onLine) throw new Error('Necesitas internet para validar la carga contra la base de datos.');
+  const claves = [...new Set(filas.filter((f) => !f.invalida).map((f) => f.clave))];
+  const existentes = new Set();
+  for (let i = 0; i < claves.length; i += 1000) {
+    const data = await rpc('ciclico_existentes', { p_claves: claves.slice(i, i + 1000) });
+    (data || []).forEach((c) => existentes.add(c));
+  }
+  filas.forEach((f) => {
+    f.existe = existentes.has(f.clave);
+  });
+}
+
+export function asignarEstados(filas) {
+  filas.forEach((f) => {
+    const motivos = f.motivos.filter((x) => x !== 'Ya existe en base' && x !== 'Duplicada en archivo');
+    if (f.existe) motivos.push('Ya existe en base');
+    if (f.duplicada) motivos.push('Duplicada en archivo');
+    f.motivos = motivos;
+    f.status = f.invalida ? 'INVALIDA' : f.existe ? 'EXISTENTE' : f.duplicada ? 'DUPLICADA' : 'LISTA';
+  });
+  return filas;
+}
+
+/** Sube las filas LISTA (y DUPLICADA si se confirmó). Devuelve { insertadas, omitidas, invalidas, fichas }. */
+export async function cargarFichas(filas) {
+  if (!navigator.onLine) throw new Error('Necesitas internet para subir fichas.');
+  const payload = filas.map((f) => ({
+    ficha: f.ficha,
+    ficha_key: normalizarClave(f.ficha),
+    clave: f.clave,
+    ubicacion: f.ubicacion,
+    codigo: f.codigo,
+    descripcion: f.descripcion,
+    lote: f.lote,
+    fecha_vencimiento: f.fechaVencimiento,
+    um: f.um,
+    factor: f.factor,
+    cantidad: f.cantidad,
+  }));
+  const res = await rpc('ciclico_cargar', { p_filas: payload });
+  await refrescarFichas({ forzar: true });
+  return res;
+}
+
+export async function descargarPlantillaCiclico() {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['Ficha', 'Ubicación', 'SKU', 'Descripción', 'Lote', 'Fecha Vencimiento', 'UM', 'Factor', 'Cantidad'],
+    ['PASILLO A - NIVEL 1', 'A-01-01', '7010040059', 'PRODUCTO EJEMPLO 500 ML', 'B26234', '10/2027', 'CJ', 12, 40],
+    ['PASILLO A - NIVEL 1', 'A-01-02', '7007070947', 'PRODUCTO EJEMPLO 1 KG', 'L9981', '03/2027', 'UND', 1, 250],
+    ['PASILLO B - NIVEL 2', 'B-02-05', '7007031321', 'PRODUCTO EJEMPLO X 6', 'C55120', '-', 'PAQ', 6, 18],
+  ]);
+  hoja['!cols'] = [24, 12, 14, 36, 12, 18, 8, 8, 10].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Conteo Ciclico');
+  XLSX.writeFile(libro, 'Plantilla_Conteo_Ciclico.xlsx');
+}
+
+/** Maestro de SKU por Excel (Código, Descripción, UM, Factor). Solo administradores. */
+export async function cargarMaestroExcel(archivo) {
+  const matriz = await leerMatriz(archivo);
+  let col = null;
+  let filaEnc = -1;
+  for (let i = 0; i < Math.min(15, matriz.length); i++) {
+    const enc = matriz[i].map(encabezado);
+    const c = {
+      codigo: enc.findIndex((h) => ALIAS.codigo.includes(h)),
+      descripcion: enc.findIndex((h) => ALIAS.descripcion.includes(h)),
+      um: enc.findIndex((h) => ALIAS.um.includes(h)),
+      factor: enc.findIndex((h) => ALIAS.factor.includes(h)),
+    };
+    if (c.codigo >= 0 && c.descripcion >= 0) {
+      col = c;
+      filaEnc = i;
+      break;
+    }
+  }
+  if (!col) throw new Error('El maestro debe tener las columnas: SKU (o Código), Descripción, UM, Factor.');
+  const vistos = new Map();
+  for (let i = filaEnc + 1; i < matriz.length; i++) {
+    const r = matriz[i];
+    const codigo = texto(r[col.codigo]).replace(/\.0+$/, '').toUpperCase();
+    const descripcion = texto(r[col.descripcion]);
+    if (!codigo || !descripcion) continue;
+    vistos.set(codigo, {
+      codigo,
+      descripcion,
+      um: col.um >= 0 ? texto(r[col.um]).toUpperCase() : '',
+      factor: col.factor >= 0 ? texto(r[col.factor]) : '',
+    });
+  }
+  const filas = [...vistos.values()];
+  if (!filas.length) throw new Error('El archivo no tiene SKU válidos.');
+  let procesados = 0;
+  for (let i = 0; i < filas.length; i += 2000) {
+    const res = await rpc('ciclico_cargar_maestro', { p_filas: filas.slice(i, i + 2000) });
+    procesados += res?.procesados || 0;
+  }
+  return { procesados };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Maestro de SKU (para "Agregar línea")
+// ---------------------------------------------------------------------------------------------
+export async function refrescarMaestro() {
+  if (!navigator.onLine) return;
+  try {
+    await sincronizarTabla({
+      tabla: TABLA_MAESTRO,
+      columnas: 'sku_code, sku_desc, sku_um, sku_fac, updated_at',
+      clave: 'sku_code',
+      tablaLocal: localDb.ciclico_maestro,
+      esPendiente: () => false,
+    });
+  } catch (err) {
+    console.warn('No se pudo actualizar el maestro de SKU:', err);
+  }
+}
+
+export async function buscarSkuMaestro(sku) {
+  const codigo = texto(sku).toUpperCase();
+  if (!codigo) return null;
+  const local = await localDb.ciclico_maestro.get(codigo);
+  if (local) return local;
+  if (!navigator.onLine) return null;
+  const { data } = await supabase.from(TABLA_MAESTRO).select('sku_code, sku_desc, sku_um, sku_fac').eq('sku_code', codigo).maybeSingle();
+  if (data) await localDb.ciclico_maestro.put(data);
+  return data || null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Conteo ciego
+// ---------------------------------------------------------------------------------------------
+const claveMeta = (code) => `ciclico_meta_${code}`;
+const leerMeta = (code) => {
+  try {
+    return JSON.parse(localStorage.getItem(claveMeta(code)) || 'null');
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Toma la ficha en el servidor (Pendiente → En progreso) y deja sus líneas en Dexie, sin pisar
+ * lo que el contador escribió y aún no subió. Sin internet abre la copia local (si la tomó antes).
+ * Devuelve { load_code, order_group, conteo, offline }.
+ * Lanza { negocio: true, message } si el servidor la rechaza (cerrada, ocupada por otro...).
+ */
+export async function abrirFicha(loadCode) {
+  const usuario = obtenerUsuarioCiclico();
+  try {
+    if (!navigator.onLine) throw new TypeError('Failed to fetch');
+    const res = await rpc('ciclico_tomar_ficha', { p_load_code: loadCode });
+    await guardarLineasServidor(loadCode, res.conteo, res.lineas || []);
+    const meta = { load_code: loadCode, order_group: res.order_group, conteo: res.conteo, dni: usuario.dni };
+    localStorage.setItem(claveMeta(loadCode), JSON.stringify(meta));
+    return { ...meta, offline: false };
+  } catch (err) {
+    if (esErrorNegocio(err)) {
+      const e = new Error(mensajeError(err), { cause: err });
+      e.negocio = true;
+      throw e;
+    }
+    const meta = leerMeta(loadCode);
+    const hay = meta && meta.dni === usuario.dni
+      ? await localDb.ciclico_conteo.where('[load_code+conteo]').equals([loadCode, meta.conteo]).count()
+      : 0;
+    if (hay > 0) return { ...meta, offline: true };
+    throw new Error('Sin conexión y esta ficha no está guardada en el celular. Ábrela una vez con internet.', { cause: err });
+  }
+}
+
+async function guardarLineasServidor(loadCode, conteo, lineas) {
+  await localDb.transaction('rw', localDb.ciclico_conteo, async () => {
+    const locales = await localDb.ciclico_conteo.where('load_code').equals(loadCode).toArray();
+    const porId = new Map(locales.map((l) => [l.uuid, l]));
+    const servidor = new Set();
+    const filas = lineas.map((l, i) => {
+      servidor.add(l.uuid);
+      const local = porId.get(l.uuid);
+      const conservar = local && local.conteo === conteo && local._estado !== 'ok';
+      return {
+        ...l,
+        load_code: loadCode, // el servidor no lo manda por línea; la pantalla busca por [load_code+conteo]
+        conteo,
+        _orden: i,
+        qty: conservar ? local.qty : l.qty === null || l.qty === undefined ? '' : String(l.qty),
+        coment: conservar ? local.coment : l.coment || '',
+        t: conservar ? local.t : l.t || null,
+        _estado: conservar ? local._estado : 'ok',
+      };
+    });
+    // Se quitan las líneas que ya no aplican (otro conteo, eliminadas), salvo las que esperan subir
+    const sobran = locales.filter((l) => !servidor.has(l.uuid) && (l._estado === 'ok' || l.conteo !== conteo)).map((l) => l.uuid);
+    if (sobran.length) await localDb.ciclico_conteo.bulkDelete(sobran);
+    await localDb.ciclico_conteo.bulkPut(filas);
+  });
+}
+
+/** Lo que el contador escribe: se guarda en Dexie en el acto (nada se pierde). */
+export async function registrarLineaLocal(uuid, cambios) {
+  await localDb.ciclico_conteo.update(uuid, { ...cambios, t: new Date().toISOString(), _estado: 'pendiente' });
+}
+
+// Un envío a la vez por ficha; si llegan cambios mientras tanto, se hace otra vuelta al terminar
+const enCurso = new Map();
+
+const itemDeLinea = (l) => ({ id: l.uuid, qty: l.qty ?? '', coment: l.coment ?? '', t: l.t });
+
+async function marcarEnviadas(items, estadoPrevio) {
+  await localDb.transaction('rw', localDb.ciclico_conteo, async () => {
+    const actuales = await localDb.ciclico_conteo.bulkGet(items.map((i) => i.id));
+    const listas = actuales
+      .map((l, k) => (l && l.t === items[k].t && estadoPrevio.includes(l._estado) ? { ...l, _estado: 'ok' } : null))
+      .filter(Boolean);
+    if (listas.length) await localDb.ciclico_conteo.bulkPut(listas);
+  });
+}
+
+const hayColaCiclico = async () => (await localDb.sync_queue.filter((i) => i.tabla === TABLA_COLA).count()) > 0;
+
+async function encolar(operacion, payload) {
+  // AVANCE se fusiona con el último pendiente de la misma ficha (solo si es el último de la cola,
+  // así se respeta el orden respecto de líneas agregadas y finalizaciones)
+  if (operacion === 'AVANCE') {
+    const cola = await localDb.sync_queue.filter((i) => i.tabla === TABLA_COLA).sortBy('id');
+    const ultimo = cola[cola.length - 1];
+    if (ultimo && ultimo.operacion === 'AVANCE' && ultimo.payload?.load_code === payload.load_code && ultimo.payload?.conteo === payload.conteo) {
+      const porId = new Map(ultimo.payload.items.map((i) => [i.id, i]));
+      payload.items.forEach((i) => porId.set(i.id, i));
+      await localDb.sync_queue.update(ultimo.id, { payload: { ...ultimo.payload, items: [...porId.values()] } });
+      return;
+    }
+  }
+  await localDb.sync_queue.add({ tabla: TABLA_COLA, operacion, payload });
+}
+
+/**
+ * Envía en segundo plano lo que el contador escribió (líneas en estado 'pendiente').
+ * Devuelve { estado: 'ok' | 'offline' | 'nada', error? }. Lanza error de negocio (ficha ya no es tuya...).
+ */
+export async function enviarAvance(loadCode, conteo) {
+  const clave = `${loadCode}|${conteo}`;
+  if (enCurso.has(clave)) {
+    enCurso.get(clave).otraVuelta = true;
+    return enCurso.get(clave).promesa;
+  }
+  const control = { otraVuelta: false, promesa: null };
+  control.promesa = (async () => {
+    let resultado = { estado: 'nada' };
+    do {
+      control.otraVuelta = false;
+      const pendientes = await localDb.ciclico_conteo
+        .where('[load_code+conteo]')
+        .equals([loadCode, conteo])
+        .filter((l) => l._estado === 'pendiente')
+        .toArray();
+      if (!pendientes.length) break;
+      const items = pendientes.map(itemDeLinea);
+
+      if (navigator.onLine && !(await hayColaCiclico())) {
+        try {
+          await rpc('ciclico_guardar_avance', { p_load_code: loadCode, p_conteo: conteo, p_items: items, p_finalizar: false });
+          await marcarEnviadas(items, ['pendiente']);
+          resultado = { estado: 'ok' };
+          continue;
+        } catch (err) {
+          if (esErrorNegocio(err)) {
+            // La ficha ya no es de este contador (liberada/reiniciada/cerrada): manda el servidor
+            await cerrarFichaLocal(loadCode);
+            const e = new Error(mensajeError(err), { cause: err });
+            e.negocio = true;
+            throw e;
+          }
+          console.warn('Sin conexión al guardar avance, queda en cola:', err);
+        }
+      }
+      await encolar('AVANCE', { load_code: loadCode, conteo, items });
+      await localDb.ciclico_conteo.bulkPut(pendientes.map((l) => ({ ...l, _estado: 'cola' })));
+      resultado = { estado: 'offline' };
+      if (navigator.onLine) sincronizarCiclicoPendientes().catch(() => {});
+    } while (control.otraVuelta);
+    return resultado;
+  })();
+  enCurso.set(clave, control);
+  try {
+    return await control.promesa;
+  } finally {
+    enCurso.delete(clave);
+  }
+}
+
+/**
+ * Finaliza el conteo. Valida que todas las líneas tengan cantidad. Devuelve { offline, estado }.
+ */
+export async function finalizarConteo(loadCode, conteo) {
+  const lineas = await localDb.ciclico_conteo.where('[load_code+conteo]').equals([loadCode, conteo]).toArray();
+  if (!lineas.length) throw new Error('No hay líneas en esta ficha.');
+  const faltan = lineas.filter((l) => texto(l.qty) === '');
+  if (faltan.length) throw new Error(`Faltan ${faltan.length} línea(s) por contar.`);
+  const invalidas = lineas.filter((l) => !validarCantidad(l.qty).ok);
+  if (invalidas.length) throw new Error(`Hay ${invalidas.length} cantidad(es) inválida(s). Corrígelas antes de finalizar.`);
+
+  // Termina cualquier envío en curso antes de cerrar
+  await enviarAvance(loadCode, conteo).catch((e) => {
+    if (e.negocio) throw e;
+  });
+
+  const items = lineas.map(itemDeLinea);
+  const payload = { load_code: loadCode, conteo, items, finalizado_en: new Date().toISOString() };
+
+  if (navigator.onLine && !(await hayColaCiclico())) {
+    try {
+      const res = await rpc('ciclico_guardar_avance', {
+        p_load_code: loadCode,
+        p_conteo: conteo,
+        p_items: items,
+        p_finalizar: true,
+        p_finalizado_en: payload.finalizado_en,
+      });
+      await cerrarFichaLocal(loadCode);
+      refrescarFichas({ forzar: true });
+      return { offline: false, estado: res?.estado };
+    } catch (err) {
+      if (esErrorNegocio(err)) throw new Error(mensajeError(err), { cause: err });
+      console.warn('Sin conexión al finalizar, queda en cola:', err);
+    }
+  }
+  await encolar('FINALIZAR', payload);
+  await localDb.ciclico_conteo.bulkPut(lineas.map((l) => ({ ...l, _estado: 'cola' })));
+  if (navigator.onLine) sincronizarCiclicoPendientes().catch(() => {});
+  return { offline: true };
+}
+
+async function cerrarFichaLocal(loadCode) {
+  await localDb.ciclico_conteo.where('load_code').equals(loadCode).delete();
+  localStorage.removeItem(claveMeta(loadCode));
+}
+
+/**
+ * Agrega una línea N. Se ve al instante (Dexie) y se sube (o queda en cola).
+ * datos: { ubicacion, codigo, descripcion, lote, fechaVencimiento, um, factor, cantidad }
+ */
+export async function agregarLinea(loadCode, conteo, datos) {
+  const ubi = texto(datos.ubicacion).toUpperCase();
+  const sku = texto(datos.codigo).toUpperCase();
+  const lote = texto(datos.lote).toUpperCase() || '-';
+  const lineas = await localDb.ciclico_conteo.where('load_code').equals(loadCode).toArray();
+  const repetida = lineas.find(
+    (l) => texto(l.ubic_code).toUpperCase() === ubi && texto(l.sku_code).toUpperCase() === sku && (texto(l.sku_lote).toUpperCase() || '-') === lote,
+  );
+  if (repetida) throw new Error(`La ubicación ${ubi} con el código ${sku} y lote ${lote} ya está en la ficha. Cuéntala en su línea.`);
+
+  const uuid = nuevoUuid();
+  const t = new Date().toISOString();
+  const p = {
+    ubicacion: ubi,
+    codigo: sku,
+    descripcion: texto(datos.descripcion),
+    lote,
+    fecha_vencimiento: texto(datos.fechaVencimiento),
+    um: texto(datos.um).toUpperCase(),
+    factor: texto(datos.factor),
+    cantidad: texto(datos.cantidad),
+  };
+  const fila = {
+    uuid,
+    load_code: loadCode,
+    conteo,
+    line_status: 'N',
+    ubic_code: ubi,
+    sku_code: sku,
+    sku_desc: p.descripcion,
+    sku_lote: lote,
+    sku_fech_vencimiento: p.fecha_vencimiento,
+    sku_um: p.um,
+    sku_fac: p.factor,
+    qty: p.cantidad,
+    coment: '',
+    t,
+    _orden: 100000 + lineas.length,
+    _estado: 'cola',
+  };
+  await localDb.ciclico_conteo.put(fila);
+
+  const payload = { load_code: loadCode, conteo, uuid, datos: p, t };
+  if (navigator.onLine && !(await hayColaCiclico())) {
+    try {
+      await rpc('ciclico_agregar_linea', { p_uuid: uuid, p_load_code: loadCode, p_conteo: conteo, p_datos: p, p_t: t });
+      await localDb.ciclico_conteo.update(uuid, { _estado: 'ok' });
+      return { offline: false };
+    } catch (err) {
+      if (esErrorNegocio(err)) {
+        await localDb.ciclico_conteo.delete(uuid);
+        throw new Error(mensajeError(err), { cause: err });
+      }
+      console.warn('Sin conexión al agregar línea, queda en cola:', err);
+    }
+  }
+  await encolar('AGREGAR', payload);
+  if (navigator.onLine) sincronizarCiclicoPendientes().catch(() => {});
+  return { offline: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sincronizador de la cola (lo llama useSync al volver internet y al abrir la app)
+// ---------------------------------------------------------------------------------------------
+let sincronizando = null;
+
+export function sincronizarCiclicoPendientes() {
+  sincronizando ??= (async () => {
+    if (!navigator.onLine) return { synced: 0, failed: 0 };
+    let synced = 0;
+    let failed = 0;
+    const cola = await localDb.sync_queue.filter((i) => i.tabla === TABLA_COLA).sortBy('id');
+    for (const item of cola) {
+      const p = item.payload || {};
+      try {
+        if (item.operacion === 'AGREGAR') {
+          await rpc('ciclico_agregar_linea', { p_uuid: p.uuid, p_load_code: p.load_code, p_conteo: p.conteo, p_datos: p.datos, p_t: p.t });
+          await localDb.ciclico_conteo.where('uuid').equals(p.uuid).modify((l) => {
+            if (l._estado === 'cola') l._estado = 'ok';
+          });
+        } else {
+          const finalizar = item.operacion === 'FINALIZAR';
+          await rpc('ciclico_guardar_avance', {
+            p_load_code: p.load_code,
+            p_conteo: p.conteo,
+            p_items: p.items || [],
+            p_finalizar: finalizar,
+            p_finalizado_en: p.finalizado_en || null,
+          });
+          if (finalizar) await cerrarFichaLocal(p.load_code);
+          else await marcarEnviadas(p.items || [], ['cola']);
+        }
+        await localDb.sync_queue.delete(item.id);
+        synced++;
+      } catch (err) {
+        if (esErrorNegocio(err)) {
+          // El servidor no lo acepta (ficha reiniciada, liberada, eliminada...): no se reintenta
+          console.warn('Cíclico: el servidor rechazó un pendiente', item, err);
+          registrarRechazo(item, err);
+          await localDb.sync_queue.delete(item.id);
+          if (p.uuid) await localDb.ciclico_conteo.delete(p.uuid);
+          else if (p.load_code) await cerrarFichaLocal(p.load_code);
+          failed++;
+          continue;
+        }
+        console.error('Error sincronizando cíclico:', err);
+        failed++;
+        break; // se respeta el orden: lo demás espera al próximo intento
+      }
+    }
+    return { synced, failed };
+  })().finally(() => {
+    sincronizando = null;
+  });
+  return sincronizando;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Administración (detalle, editar, liberar, habilitar, reiniciar, eliminar, exportar)
+// ---------------------------------------------------------------------------------------------
+export async function obtenerDetalleFicha(loadCode) {
+  const [{ data: ficha, error: e1 }, { data: lineas, error: e2 }] = await Promise.all([
+    supabase.from(TABLA_FICHAS).select(COLUMNAS_FICHAS).eq('load_code', loadCode).maybeSingle(),
+    supabase.from('ciclico_lineas').select('*').eq('load_code', loadCode).order('line_status').order('id'),
+  ]);
+  if (e1) throw e1;
+  if (e2) throw e2;
+  if (!ficha) throw new Error('Ficha no encontrada.');
+  return { ficha, lineas: lineas || [] };
+}
+
+const accionAdmin = async (fn, loadCode, extra = {}) => {
+  try {
+    const res = await rpc(fn, { p_load_code: loadCode, ...extra });
+    refrescarFichas({ forzar: true });
+    return res;
+  } catch (err) {
+    throw new Error(mensajeError(err), { cause: err });
+  }
+};
+export const liberarFicha = (code) => accionAdmin('ciclico_liberar_ficha', code);
+export const habilitarSiguienteConteo = (code) => accionAdmin('ciclico_habilitar_siguiente', code);
+export const reiniciarFicha = (code) => accionAdmin('ciclico_reiniciar', code);
+export const eliminarFicha = async (code) => {
+  const res = await accionAdmin('ciclico_eliminar', code);
+  await localDb.ciclico_fichas.delete(code);
+  return res;
+};
+export const actualizarSistema = (code, cambios) => accionAdmin('ciclico_actualizar_sistema', code, { p_cambios: cambios });
+
+/** Exporta las líneas de las fichas indicadas (columnas de la base). Solo administradores. */
+export async function exportarFichas(loadCodes, nombreArchivo) {
+  if (!loadCodes.length) throw new Error('No hay fichas para exportar.');
+  const lineas = [];
+  for (let i = 0; i < loadCodes.length; i += 100) {
+    const tramo = loadCodes.slice(i, i + 100);
+    for (let desde = 0; ; desde += 1000) {
+      const { data, error } = await supabase
+        .from('ciclico_lineas')
+        .select('*')
+        .in('load_code', tramo)
+        .order('id')
+        .range(desde, desde + 999);
+      if (error) throw error;
+      lineas.push(...(data || []));
+      if (!data || data.length < 1000) break;
+    }
+  }
+  if (!lineas.length) throw new Error('No se encontraron líneas para exportar.');
+
+  const XLSX = await import('xlsx');
+  const enc = [
+    'uuid', 'ID', 'load_code', 'registry_date', 'registry_by', 'order_group', 'order_status', 'order_by',
+    'line_status', 'ubic_status', 'ubic_code', 'sku_code', 'sku_desc', 'sku_lote', 'sku_fech_vencimiento', 'sku_um',
+    'sku_fac', 'sku_qty', 'check_status', 'check1_qty', 'check1_date', 'check1_by', 'date_time_1',
+    'check2_qty', 'check2_date', 'check2_by', 'date_time_2', 'check3_qty', 'check3_date', 'check3_by', 'date_time_3',
+    'check_coment',
+  ];
+  const f = formatearFechaHora;
+  const filas = lineas.map((l) => [
+    l.uuid, l.id, l.load_code, f(l.registry_date), l.registry_by, l.order_group, ESTADOS[l.order_status]?.texto || l.order_status,
+    l.order_by || '', l.line_status, l.ubic_status || '', l.ubic_code, l.sku_code, l.sku_desc, l.sku_lote,
+    l.sku_fech_vencimiento, l.sku_um, l.sku_fac, l.sku_qty, l.check_status,
+    l.check1_qty, f(l.check1_date), l.check1_by || '', f(l.date_time_1),
+    l.check2_qty, f(l.check2_date), l.check2_by || '', f(l.date_time_2),
+    l.check3_qty, f(l.check3_date), l.check3_by || '', f(l.date_time_3),
+    l.check_coment || '',
+  ]);
+  const hoja = XLSX.utils.aoa_to_sheet([enc, ...filas]);
+  hoja['!cols'] = enc.map((h) => ({ wch: Math.max(10, Math.min(36, h.length + 4)) }));
+  hoja['!cols'][12] = { wch: 40 };
+  hoja['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(enc.length - 1)}1` };
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Conteo Ciclico');
+  const hoy = new Date();
+  XLSX.writeFile(libro, nombreArchivo || `Conteo_Ciclico_${hoy.getFullYear()}${pad2(hoy.getMonth() + 1)}${pad2(hoy.getDate())}_${pad2(hoy.getHours())}${pad2(hoy.getMinutes())}.xlsx`);
+  return lineas.length;
+}

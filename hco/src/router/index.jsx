@@ -17,6 +17,7 @@ import { lotesRoutes } from "./lotesRoutes";
 import { generar_rdrRoutes } from "./generar_rdrRoutes";
 import { visionRoutes } from "./visionRoutes";
 import { almacenRoutes } from "./almacenRoutes";
+import { ciclicoRoutes } from "./ciclicoRoutes";
 
 export const router = createBrowserRouter([
   {
@@ -40,6 +41,7 @@ export const router = createBrowserRouter([
       ...generar_rdrRoutes,
       ...visionRoutes,
       ...almacenRoutes,
+      ...ciclicoRoutes,
     
     ],
   },

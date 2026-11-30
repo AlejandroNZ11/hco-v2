@@ -689,5 +689,12 @@
         font-size: 12px;
       }
     }
+
+    /* Celulares grandes y celular en horizontal: también sin Zona / Responsable / Fechas */
+    @media (max-width: 768px), (max-width: 950px) and (max-height: 500px) {
+      .mobile-hidden-filter {
+        display: none !important;
+      }
+    }
   }
 }

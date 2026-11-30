@@ -392,7 +392,7 @@ function TrackingAnomaliasContenido() {
             </select>
           </div>
 
-          <div className="filter-group">
+          <div className="filter-group mobile-hidden-filter">
             <label>Zona</label>
             <select value={filtrosForm.zona} onChange={(e) => cambiarFiltro('zona', e.target.value)}>
               <option value="Todas">Todas</option>
@@ -400,7 +400,7 @@ function TrackingAnomaliasContenido() {
             </select>
           </div>
 
-          <div className="filter-group filter-responsable">
+          <div className="filter-group filter-responsable mobile-hidden-filter">
             <label>Responsable cierre</label>
             <select value={filtrosForm.responsable} onChange={(e) => cambiarFiltro('responsable', e.target.value)}>
               <option value="Todos">Todos</option>

@@ -224,7 +224,7 @@ function ZonasAnomaliasContenido() {
           </span>
         </div>
 
-        <div className="table-container">
+        <div className="table-container zonas-tabla">
           <table>
             <thead>
               <tr>
@@ -247,10 +247,10 @@ function ZonasAnomaliasContenido() {
                 const cambiada = editMode && cambios.some((c) => c.id_zonas === z.id_zonas);
                 return (
                   <tr key={z.id_zonas} className={cambiada ? 'zona-cambiada' : ''}>
-                    <td className="cell-num">{i + 1}</td>
-                    <td className="cell-id">{z.zona_asignada}</td>
-                    <td>{z.zona_fisica || '-'}</td>
-                    <td className="zonas-col-responsable">
+                    <td className="cell-num zonas-td-num">{i + 1}</td>
+                    <td className="cell-id zonas-td-zona" data-label="Zona">{z.zona_asignada}</td>
+                    <td className="zonas-td-fisica" data-label="Zona física">{z.zona_fisica || '-'}</td>
+                    <td className="zonas-col-responsable" data-label="Responsable">
                       {editMode ? (
                         <select
                           className="zonas-select"
@@ -269,9 +269,9 @@ function ZonasAnomaliasContenido() {
                         z.personal_asignado || <span className="zonas-sin">Sin responsable</span>
                       )}
                     </td>
-                    <td>{nombreArea(emp?.area_id) || '-'}</td>
-                    <td>{nombreCargo(emp?.cargo_id) || '-'}</td>
-                    <td>{emp?.dni || '-'}</td>
+                    <td data-label="Área">{nombreArea(emp?.area_id) || '-'}</td>
+                    <td data-label="Cargo">{nombreCargo(emp?.cargo_id) || '-'}</td>
+                    <td data-label="DNI">{emp?.dni || '-'}</td>
                   </tr>
                 );
               })}

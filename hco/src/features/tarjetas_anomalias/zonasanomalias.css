@@ -120,7 +120,114 @@
     }
 
     .zonas-buscar {
+      flex: none; /* en columna, el 280px de base se volvía altura */
       max-width: none;
+    }
+
+    .zonas-filtros .filters-actions-row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .zonas-filtros .filters-actions-row button {
+      width: 100%;
+      justify-content: center;
+      padding: 0 6px;
+    }
+
+    /* Tabla → tarjetas: una zona por tarjeta, sin scroll horizontal */
+    .zonas-tabla {
+      overflow: visible;
+      border: none;
+      background: transparent;
+    }
+
+    .zonas-tabla table {
+      min-width: 0;
+      width: 100%;
+    }
+
+    .zonas-tabla thead {
+      display: none;
+    }
+
+    .zonas-tabla tbody {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .zonas-tabla tbody tr {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
+    }
+
+    .zonas-tabla tbody tr.zona-cambiada {
+      background: #fef9c3;
+      border-color: #fde047;
+    }
+
+    .zonas-tabla tbody td,
+    .zonas-tabla tbody tr:hover td,
+    .zonas-tabla tbody tr.zona-cambiada td {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      padding: 0;
+      border: none;
+      background: transparent;
+      font-size: 12.5px;
+      min-width: 0;
+      white-space: normal;
+      word-break: break-word;
+      text-align: left;
+      align-items: flex-start;
+    }
+
+    .zonas-tabla tbody td[data-label]::before {
+      content: attr(data-label);
+      font-size: 10px;
+      font-weight: 800;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.3px;
+    }
+
+    .zonas-tabla tbody tr td.zonas-td-num {
+      display: none;
+    }
+
+    .zonas-tabla .zonas-td-zona {
+      font-size: 14px;
+    }
+
+    .zonas-tabla .zonas-col-responsable {
+      grid-column: 1 / -1;
+      min-width: 0;
+      font-weight: 700;
+    }
+
+    .zonas-tabla .zonas-col-responsable .zonas-select {
+      width: 100%;
+      min-width: 0;
+      height: 38px;
+      font-size: 13px;
+    }
+
+    .zonas-tabla .empty-row {
+      grid-column: 1 / -1;
+      align-items: center;
+    }
+
+    .zonas-tabla tbody tr:has(.empty-row) {
+      display: block;
     }
   }
 }

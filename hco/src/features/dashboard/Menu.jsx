@@ -253,8 +253,8 @@ function MenuContenido() {
             accent: "accent-blue",
             buttonText: "Ingresar",
             image: "/img/ANOMALIA.jpg",
-            url: "/apps-tarjetas/anomalias",
-            estado: "En proceso",
+            url: "/anomalias/tracking",
+            estado: "Activo",
           },
           {
             title: "Gestión de Almuerzos",

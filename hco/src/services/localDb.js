@@ -63,3 +63,9 @@ localDb.version(9).stores({
 localDb.version(10).stores({
   lup: 'id, fecha_registro'
 });
+
+// v11: Tarjetas de Anomalías (migradas desde Apps Script). Clave = uuid; las registradas sin
+// internet usan 'local_...' hasta sincronizar (la foto viaja en la cola y se sube a Drive al volver).
+localDb.version(11).stores({
+  tarjetas_anomalias: 'id, id_anomalia, estado, tipo_tarjeta, responsable_cierre_id, usuario_asignado_id, usuario_registro_id, fecha_registro, _sincronizado'
+});

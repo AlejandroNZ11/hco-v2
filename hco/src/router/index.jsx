@@ -10,6 +10,7 @@ import { mheRoutes } from "./mheRoutes";
 import { cuadroQRoutes } from "./cuadroQRoutes"; 
 import { prestamosRoutes } from './prestamosRoutes';
 import { sugerenciasRoutes } from "./sugerenciasRoutes";
+import { anomaliasRoutes } from "./anomaliasRoutes";
 import { lupRoutes } from "./lupRoutes";
 import { oficinaRoutes } from "./oficinaRoutes";
 import { lotesRoutes } from "./lotesRoutes";
@@ -32,6 +33,7 @@ export const router = createBrowserRouter([
       ...cuadroQRoutes, 
       ...prestamosRoutes,
       ...sugerenciasRoutes,
+      ...anomaliasRoutes,
       ...lupRoutes,
       ...oficinaRoutes,
       ...lotesRoutes,

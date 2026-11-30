@@ -9,6 +9,7 @@ import {
   FaChevronLeft,
   FaChevronRight,
   FaCheckCircle,
+  FaMapMarkedAlt,
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -28,6 +29,7 @@ import {
   puedeCerrarAnomalia,
   esRolAnalista,
   esSeguridad,
+  esAreaBpe,
   normalizar,
   tipoTarjetaDesdeTexto,
   TIPOS_TARJETA,
@@ -427,6 +429,11 @@ function TrackingAnomaliasContenido() {
           <button type="button" className="btn-action-secondary" onClick={limpiarFiltros}>
             <FaUndo /> <span>Limpiar</span>
           </button>
+          {esAreaBpe(areaUsuario) && (
+            <button type="button" className="btn-action-secondary" onClick={() => navigate('/anomalias/zonas')} title="Responsables de zona (solo BPE)">
+              <FaMapMarkedAlt /> <span>Zonas</span>
+            </button>
+          )}
         </div>
       </section>
 

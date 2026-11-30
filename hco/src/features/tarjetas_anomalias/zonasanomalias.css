@@ -1,0 +1,126 @@
+/* Zonas del almacén: reutiliza trackinganomalias.css y agrega solo lo propio */
+
+.hco-tracking-anomalias .zonas-page {
+  .zonas-kpis {
+    grid-template-columns: repeat(2, minmax(130px, 1fr));
+  }
+
+  .zonas-permiso {
+    font-size: 10px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  .zonas-permiso.ok {
+    background: #dcfce7;
+    color: #15803d;
+  }
+
+  .zonas-filtros {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .zonas-buscar {
+    flex: 1 1 280px;
+    max-width: 420px;
+  }
+
+  .btn-zonas-guardar,
+  .btn-zonas-cancelar {
+    color: #ffffff;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: none;
+    font-size: 12px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+  }
+
+  .btn-zonas-guardar { background: #198754; }
+  .btn-zonas-guardar:hover { background: #157347; }
+  .btn-zonas-cancelar { background: #dc3545; }
+  .btn-zonas-cancelar:hover { background: #bb2d3b; }
+
+  .btn-zonas-guardar:disabled,
+  .btn-zonas-cancelar:disabled,
+  .btn-action-primary:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
+
+  .zonas-aviso {
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .zonas-aviso button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    display: inline-flex;
+  }
+
+  .zonas-aviso.ok { background: #dcfce7; color: #166534; }
+  .zonas-aviso.error { background: #fee2e2; color: #991b1b; }
+  .zonas-aviso.info { background: #e0f2fe; color: #075985; }
+
+  .table-container table {
+    min-width: 820px;
+  }
+
+  .zonas-col-responsable {
+    min-width: 260px;
+  }
+
+  .zonas-select {
+    width: 100%;
+    min-width: 230px;
+    height: 34px;
+    border: 1px solid #c8d8e8;
+    border-radius: 8px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    background: #ffffff;
+  }
+
+  .zonas-sin {
+    color: #b91c1c;
+    font-weight: 700;
+  }
+
+  .zona-cambiada td {
+    background: #fef9c3;
+  }
+
+  @media (max-width: 768px) {
+    .zonas-filtros {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .zonas-buscar {
+      max-width: none;
+    }
+  }
+}

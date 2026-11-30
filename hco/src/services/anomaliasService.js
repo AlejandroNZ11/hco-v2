@@ -1,6 +1,6 @@
 import { supabase } from '../config/supabaseClient';
 import { localDb } from './localDb';
-import { consultaCacheada, estaFresco, MIN } from './cacheConsultas';
+import { consultaCacheada, estaFresco, invalidarConsultas, MIN } from './cacheConsultas';
 import { sincronizarTabla } from './syncIncremental';
 import { subirImagenDrive } from './driveService';
 import { obtenerFechaHoraLima, obtenerFechaCortaLima } from './sugerenciasService';
@@ -239,6 +239,37 @@ export const obtenerCatalogosAnomalias = async () => {
     }
   }
   return leerCatalogosGuardados() || CATALOGOS_VACIOS;
+};
+
+// =========================================================================
+// ZONAS (responsable de cada zona del almacén; solo el área BPE las edita)
+// =========================================================================
+export const esAreaBpe = (nombreArea) => normalizar(nombreArea) === 'bpe';
+
+export const obtenerZonasAlmacen = async () => {
+  const { data, error } = await supabase
+    .from('zona_almacen')
+    .select('id_zonas, zona_asignada, zona_fisica, personal_asignado, id_personal_asignado')
+    .order('id_zonas');
+  if (error) throw error;
+  return data || [];
+};
+
+/** cambios: [{ id_zonas, id_personal_asignado, personal_asignado }] */
+export const guardarResponsablesZonas = async (cambios) => {
+  for (const c of cambios) {
+    const { data, error } = await supabase
+      .from('zona_almacen')
+      .update({ id_personal_asignado: c.id_personal_asignado, personal_asignado: c.personal_asignado })
+      .eq('id_zonas', c.id_zonas)
+      .select('id_zonas');
+    if (error) throw error;
+    // Con RLS, un update sin permiso no da error: simplemente no cambia filas
+    if (!data?.length) throw new Error('No tiene permiso para editar zonas (solo personal del área BPE).');
+  }
+  // El registro de anomalías debe ver ya el nuevo dueño de zona
+  invalidarConsultas('catalogos:anomalias');
+  try { localStorage.removeItem(KEY_CATALOGOS); } catch { /* sin storage */ }
 };
 
 // =========================================================================

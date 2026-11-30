@@ -141,15 +141,19 @@ const nuevoUuid = () =>
       });
 
 /** Error del servidor por una regla de negocio (no se debe reintentar). */
-const esErrorNegocio = (e) => ['P0001', '22P02', '23514', '23503', '42501'].includes(e?.code);
+const esErrorNegocio = (e) => ['P0001', '22P02', '23514', '23503', '42501'].includes(e?.code) && !/abort|timeout/i.test(String(e?.message || ''));
 /** Error de red (sí se reintenta luego). */
 export const esErrorRed = (e) =>
   !navigator.onLine || (!esErrorNegocio(e) && /fetch|network|load failed|timeout|aborted/i.test(String(e?.message || e)));
 
 const mensajeError = (e) => String(e?.message || e || 'Error desconocido').replace(/^TypeError:\s*/, '');
 
-async function rpc(nombre, params) {
-  const { data, error } = await supabase.rpc(nombre, params);
+// Tiempo máximo por llamada: con señal débil el celular "tiene internet" pero nada responde.
+// Al vencer, el envío pasa a la cola offline (lo escrito ya está a salvo en el celular).
+const TIEMPO_MAX_MS = 12000;
+
+async function rpc(nombre, params, { tiempoMax = TIEMPO_MAX_MS } = {}) {
+  const { data, error } = await supabase.rpc(nombre, params).abortSignal(AbortSignal.timeout(tiempoMax));
   if (error) throw error;
   return data;
 }
@@ -376,7 +380,7 @@ export async function cargarFichas(filas) {
     factor: f.factor,
     cantidad: f.cantidad,
   }));
-  const res = await rpc('ciclico_cargar', { p_filas: payload });
+  const res = await rpc('ciclico_cargar', { p_filas: payload }, { tiempoMax: 120000 });
   await refrescarFichas({ forzar: true });
   return res;
 }
@@ -432,7 +436,7 @@ export async function cargarMaestroExcel(archivo) {
   if (!filas.length) throw new Error('El archivo no tiene SKU válidos.');
   let procesados = 0;
   for (let i = 0; i < filas.length; i += 2000) {
-    const res = await rpc('ciclico_cargar_maestro', { p_filas: filas.slice(i, i + 2000) });
+    const res = await rpc('ciclico_cargar_maestro', { p_filas: filas.slice(i, i + 2000) }, { tiempoMax: 120000 });
     procesados += res?.procesados || 0;
   }
   return { procesados };
@@ -487,6 +491,15 @@ const leerMeta = (code) => {
  */
 export async function abrirFicha(loadCode) {
   const usuario = obtenerUsuarioCiclico();
+  // Poka-yoke: si ya finalizó sin internet, no se puede volver a editar hasta que se suba
+  const finalPendiente = await localDb.sync_queue
+    .filter((i) => i.tabla === TABLA_COLA && i.operacion === 'FINALIZAR' && i.payload?.load_code === loadCode)
+    .count();
+  if (finalPendiente) {
+    const e = new Error('Ya finalizaste este conteo sin internet. Se enviará solo cuando vuelva la conexión; no se puede volver a editar.');
+    e.negocio = true;
+    throw e;
+  }
   try {
     if (!navigator.onLine) throw new TypeError('Failed to fetch');
     const res = await rpc('ciclico_tomar_ficha', { p_load_code: loadCode });

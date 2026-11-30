@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FaArrowLeft, FaPlusCircle, FaFlagCheckered, FaSearch, FaStar, FaUserSecret } from 'react-icons/fa';
+import { FaArrowLeft, FaPlusCircle, FaFlagCheckered, FaSearch, FaStar, FaUserSecret, FaRegCommentDots } from 'react-icons/fa';
 import { localDb } from '../../services/localDb';
 import {
   abrirFicha,
@@ -24,8 +24,21 @@ const MAX_VISIBLES = 300;
 const TEXTO_GUARDADO = {
   ok: '✓ Guardado',
   pendiente: 'Guardando…',
-  cola: '⏳ Sin internet (en el celular)',
+  cola: '⏳ En el celular',
 };
+
+// Celular: tarjetas en vez de tabla
+function useEsMovil(ancho = 680) {
+  const consulta = `(max-width: ${ancho}px)`;
+  const [movil, setMovil] = useState(() => window.matchMedia(consulta).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(consulta);
+    const cambio = () => setMovil(mq.matches);
+    mq.addEventListener('change', cambio);
+    return () => mq.removeEventListener('change', cambio);
+  }, [consulta]);
+  return movil;
+}
 
 function Contenido() {
   const { loadCode: codeParam } = useParams();
@@ -42,6 +55,8 @@ function Contenido() {
   const [finalizando, setFinalizando] = useState(false);
   const [aviso, setAviso] = useState(null);
   const [foco, setFoco] = useState(null);
+  const [comentAbierto, setComentAbierto] = useState({}); // celular: comentario desplegado
+  const esMovil = useEsMovil();
   const timer = useRef(null);
   const salir = useRef(false);
   const inputs = useRef({});
@@ -207,11 +222,6 @@ function Contenido() {
     }
   };
 
-  const volver = async () => {
-    await enviar();
-    navigate('/ciclico');
-  };
-
   // ---------- Render ----------
   if (error) {
     return (
@@ -239,15 +249,42 @@ function Contenido() {
   const porcentaje = stats.total ? Math.round((stats.contadas / stats.total) * 100) : 0;
   const estadoNube = stats.cola ? 'cola' : stats.pendiente ? 'pendiente' : 'ok';
 
+  const inputCantidad = (l, idx, err, qty) => (
+    <input
+      ref={(el) => (inputs.current[l.uuid] = el)}
+      className={`cc-input-qty ${err ? 'error' : String(qty) !== '' ? 'lleno' : ''}`}
+      value={qty}
+      inputMode="decimal"
+      enterKeyHint="next"
+      autoComplete="off"
+      placeholder={esMovil ? 'Cant.' : ''}
+      aria-label={`Cantidad ${l.ubic_code} ${l.sku_code}`}
+      onFocus={() => setFoco(l.uuid)}
+      onBlur={() => setFoco((f) => (f === l.uuid ? null : f))}
+      onChange={(e) => cambiarQty(l, e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          irSiguiente(idx);
+        }
+      }}
+    />
+  );
+  const textoGuardado = (l, err, contada) => (
+    <div className={`cc-guardado ${err ? 'error' : l._estado}`}>{err || (contada || l.coment ? TEXTO_GUARDADO[l._estado] : '')}</div>
+  );
+  const vacio = lineas.length ? 'No hay líneas con ese filtro.' : 'No hay líneas para este conteo.';
+
   return (
     <div className="cc-page cc-page-conteo">
       {/* Barra azul: título + avance + acciones */}
       <div className="cc-toolbar">
         <div className="cc-toolbar-titulo">
           <FaUserSecret className="cc-toolbar-icono" />
-          <div style={{ minWidth: 0 }}>
+          <div className="cc-toolbar-nombre">
             <h1>
-              Conteo Ciego: <span>{meta.order_group}</span>
+              <span className="cc-solo-escritorio">Conteo Ciego: </span>
+              {meta.order_group}
             </h1>
             <small>{meta.load_code}</small>
           </div>
@@ -265,15 +302,12 @@ function Contenido() {
         </div>
         <div className="cc-toolbar-acciones">
           <span className={`cc-nube ${estadoNube}`} title="Cada cantidad se guarda sola al escribirla">
-            {estadoNube === 'ok' ? '✓ Todo guardado' : estadoNube === 'pendiente' ? 'Guardando…' : `⏳ ${stats.cola} por subir`}
+            {estadoNube === 'ok' ? '✓ Guardado' : estadoNube === 'pendiente' ? 'Guardando…' : `⏳ ${stats.cola} por subir`}
           </span>
           {(!online || meta.offline) && <span className="cc-nube cola">Sin internet</span>}
           <span className="cc-etiqueta-conteo">{nombreConteo(conteo).replace(/^./, (c) => c.toUpperCase())}</span>
           <button type="button" className="cc-btn-barra azul" onClick={() => setModal(true)}>
             <FaPlusCircle /> Agregar
-          </button>
-          <button type="button" className="cc-btn-barra borde" onClick={volver}>
-            <FaArrowLeft /> Volver
           </button>
         </div>
       </div>
@@ -289,96 +323,129 @@ function Contenido() {
 
       <div className="cc-buscador">
         <FaSearch color="#64748b" />
-        <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar ubicación, código, descripción o lote…" />
+        <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder={esMovil ? 'Buscar…' : 'Buscar ubicación, código, descripción o lote…'} />
         <button type="button" className={`cc-btn ${soloPendientes ? 'ambar' : 'borde-gris'}`} onClick={() => setSoloPendientes((v) => !v)}>
-          {soloPendientes ? 'Ver todas' : `Solo pendientes (${stats.total - stats.contadas})`}
+          {soloPendientes ? 'Ver todas' : `${esMovil ? 'Pend.' : 'Solo pendientes'} (${stats.total - stats.contadas})`}
         </button>
       </div>
 
-      <div className="cc-tabla-wrap cc-tabla-conteo">
-        <table className="cc-tabla">
-          <thead>
-            <tr>
-              <th style={{ minWidth: 44 }}>N°</th>
-              <th style={{ minWidth: 100 }}>Ubicación</th>
-              <th style={{ minWidth: 115 }}>Código</th>
-              <th style={{ minWidth: 240, textAlign: 'left' }}>Descripción</th>
-              <th style={{ minWidth: 80 }}>Lote</th>
-              <th style={{ minWidth: 120 }}>Fecha Venc.</th>
-              <th style={{ minWidth: 60 }}>UM</th>
-              <th style={{ minWidth: 60 }}>Factor</th>
-              <th className="th-cantidad" style={{ minWidth: 150 }}>
-                Cantidad Fija
-              </th>
-              <th style={{ minWidth: 170 }}>Comentario</th>
-            </tr>
-          </thead>
-          <tbody>
-            {!visibles.length && (
+      {esMovil ? (
+        <div className="cc-tarjetas">
+          {!visibles.length && <div className="cc-tarjeta-vacia">{vacio}</div>}
+          {visibles.slice(0, MAX_VISIBLES).map((l, idx) => {
+            const qty = valorQty(l);
+            const err = borradores[l.uuid]?.error;
+            const nueva = l.line_status === 'N';
+            const contada = String(l.qty ?? '') !== '';
+            const com = valorCom(l);
+            const verCom = comentAbierto[l.uuid] || com !== '';
+            return (
+              <div key={l.uuid} className={`cc-tarjeta ${nueva ? 'nueva' : contada ? 'contada' : ''} ${err ? 'con-error' : ''} ${foco === l.uuid ? 'foco' : ''}`}>
+                <div className="cc-tarjeta-info">
+                  <div className="cc-tarjeta-top">
+                    <span className="cc-tarjeta-n">{nueva ? <FaStar color="#f59e0b" /> : numero.get(l.uuid)}</span>
+                    <span className="cc-tarjeta-ubi">{l.ubic_code}</span>
+                  </div>
+                  <div className="cc-tarjeta-sku">{l.sku_code}</div>
+                  <div className="cc-tarjeta-desc">{l.sku_desc}</div>
+                  <div className="cc-chips">
+                    <span>Lote <b>{l.sku_lote || '-'}</b></span>
+                    <span>Venc <b>{l.sku_fech_vencimiento || '-'}</b></span>
+                    <span><b>{l.sku_um}</b> x{l.sku_fac}</span>
+                  </div>
+                </div>
+                <div className="cc-tarjeta-qty">
+                  {inputCantidad(l, idx, err, qty)}
+                  {textoGuardado(l, err, contada)}
+                  {!verCom && (
+                    <button type="button" className="cc-btn-com" onClick={() => setComentAbierto((c) => ({ ...c, [l.uuid]: true }))}>
+                      <FaRegCommentDots /> Comentar
+                    </button>
+                  )}
+                </div>
+                {verCom && (
+                  <input
+                    className="cc-input-com cc-tarjeta-com"
+                    value={com}
+                    placeholder="Comentario (opcional)"
+                    maxLength={250}
+                    autoFocus={comentAbierto[l.uuid] === true && com === ''}
+                    onChange={(e) => cambiarCom(l, e.target.value)}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="cc-tabla-wrap cc-tabla-conteo">
+          <table className="cc-tabla">
+            <thead>
               <tr>
-                <td colSpan={10} className="vacio">
-                  {lineas.length ? 'No hay líneas con ese filtro.' : 'No hay líneas para este conteo.'}
-                </td>
+                <th style={{ minWidth: 44 }}>N°</th>
+                <th style={{ minWidth: 100 }}>Ubicación</th>
+                <th style={{ minWidth: 115 }}>Código</th>
+                <th style={{ minWidth: 240, textAlign: 'left' }}>Descripción</th>
+                <th style={{ minWidth: 80 }}>Lote</th>
+                <th style={{ minWidth: 120 }}>Fecha Venc.</th>
+                <th style={{ minWidth: 60 }}>UM</th>
+                <th style={{ minWidth: 60 }}>Factor</th>
+                <th className="th-cantidad" style={{ minWidth: 150 }}>
+                  Cantidad Fija
+                </th>
+                <th style={{ minWidth: 170 }}>Comentario</th>
               </tr>
-            )}
-            {visibles.slice(0, MAX_VISIBLES).map((l, idx) => {
-              const qty = valorQty(l);
-              const err = borradores[l.uuid]?.error;
-              const nueva = l.line_status === 'N';
-              const contada = String(l.qty ?? '') !== '';
-              return (
-                <tr key={l.uuid} className={`${nueva ? 'fila-n' : contada ? 'fila-contada' : ''} ${foco === l.uuid ? 'fila-foco' : ''}`}>
-                  <td>
-                    <b>{nueva ? <FaStar color="#f59e0b" title="Agregada en el conteo" /> : numero.get(l.uuid)}</b>
-                  </td>
-                  <td>
-                    <b>{l.ubic_code}</b>
-                  </td>
-                  <td>{l.sku_code}</td>
-                  <td className="izq">{l.sku_desc}</td>
-                  <td>{l.sku_lote || '-'}</td>
-                  <td>{l.sku_fech_vencimiento || '-'}</td>
-                  <td>{l.sku_um}</td>
-                  <td>{l.sku_fac}</td>
-                  <td className="td-cantidad">
-                    <input
-                      ref={(el) => (inputs.current[l.uuid] = el)}
-                      className={`cc-input-qty ${err ? 'error' : String(qty) !== '' ? 'lleno' : ''}`}
-                      value={qty}
-                      inputMode="decimal"
-                      enterKeyHint="next"
-                      autoComplete="off"
-                      aria-label={`Cantidad ${l.ubic_code} ${l.sku_code}`}
-                      onFocus={() => setFoco(l.uuid)}
-                      onBlur={() => setFoco((f) => (f === l.uuid ? null : f))}
-                      onChange={(e) => cambiarQty(l, e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          irSiguiente(idx);
-                        }
-                      }}
-                    />
-                    <div className={`cc-guardado ${err ? 'error' : l._estado}`}>{err || (contada || l.coment ? TEXTO_GUARDADO[l._estado] : '')}</div>
-                  </td>
-                  <td>
-                    <input className="cc-input-com" value={valorCom(l)} placeholder="Opcional..." maxLength={250} onChange={(e) => cambiarCom(l, e.target.value)} />
+            </thead>
+            <tbody>
+              {!visibles.length && (
+                <tr>
+                  <td colSpan={10} className="vacio">
+                    {vacio}
                   </td>
                 </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+              )}
+              {visibles.slice(0, MAX_VISIBLES).map((l, idx) => {
+                const qty = valorQty(l);
+                const err = borradores[l.uuid]?.error;
+                const nueva = l.line_status === 'N';
+                const contada = String(l.qty ?? '') !== '';
+                return (
+                  <tr key={l.uuid} className={`${nueva ? 'fila-n' : contada ? 'fila-contada' : ''} ${foco === l.uuid ? 'fila-foco' : ''}`}>
+                    <td>
+                      <b>{nueva ? <FaStar color="#f59e0b" title="Agregada en el conteo" /> : numero.get(l.uuid)}</b>
+                    </td>
+                    <td>
+                      <b>{l.ubic_code}</b>
+                    </td>
+                    <td>{l.sku_code}</td>
+                    <td className="izq">{l.sku_desc}</td>
+                    <td>{l.sku_lote || '-'}</td>
+                    <td>{l.sku_fech_vencimiento || '-'}</td>
+                    <td>{l.sku_um}</td>
+                    <td>{l.sku_fac}</td>
+                    <td className="td-cantidad">
+                      {inputCantidad(l, idx, err, qty)}
+                      {textoGuardado(l, err, contada)}
+                    </td>
+                    <td>
+                      <input className="cc-input-com" value={valorCom(l)} placeholder="Opcional..." maxLength={250} onChange={(e) => cambiarCom(l, e.target.value)} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
       {visibles.length > MAX_VISIBLES && (
         <div className="cc-aviso info" style={{ marginTop: 10 }}>
-          Se muestran {MAX_VISIBLES} de {visibles.length} líneas. Use el buscador o "Solo pendientes" para encontrar las demás.
+          Se muestran {MAX_VISIBLES} de {visibles.length} líneas. Use el buscador o "Pendientes" para encontrar las demás.
         </div>
       )}
 
       <div className="cc-barra-fija">
         <span className="cc-barra-texto">
-          {stats.contadas}/{stats.total} contadas · {porcentaje}%
+          <b>{stats.contadas}/{stats.total}</b> contadas
         </span>
         <button type="button" className="cc-btn verde grande" onClick={finalizar} disabled={finalizando || !stats.total}>
           <FaFlagCheckered /> {finalizando ? 'Finalizando…' : 'Guardar y Finalizar Conteo'}

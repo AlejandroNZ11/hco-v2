@@ -207,20 +207,18 @@ function Contenido() {
 
   return (
     <div className="cc-page">
-      <section className="cc-card cc-hero">
-        <div className="cc-pills">
-          <span className="cc-pill" style={{ background: '#fff', border: '1px solid #e2e8f0' }}><EstadoFicha estado={ficha.order_status} conTexto /></span>
-          <span className="cc-pill conteo">{nombreConteo(ficha.check_status)}</span>
-          <IndicadorEnVivo estado={estadoRt} />
-          {ocupado && <span className="cc-pill warn">{ocupado}</span>}
+      <section className="cc-card cc-hero cc-hero-detalle">
+        <div className="cc-hero-detalle-info">
+          <div className="cc-pills">
+            <span className="cc-pill" style={{ background: '#fff', border: '1px solid #e2e8f0' }}><EstadoFicha estado={ficha.order_status} conTexto /></span>
+            <span className="cc-pill conteo">{nombreConteo(ficha.check_status)}</span>
+            <IndicadorEnVivo estado={estadoRt} />
+            {ocupado && <span className="cc-pill warn">{ocupado}</span>}
+          </div>
+          <h1>{ficha.order_group}</h1>
+          <p>{ficha.load_code}</p>
         </div>
-        <h1>{ficha.order_group}</h1>
-        <p>{ficha.load_code}</p>
-      </section>
-
-      <section className="cc-card">
-        <div className="cc-acciones">
-          <button type="button" className="cc-btn secundario" onClick={() => navigate('/ciclico')}><FaArrowLeft /> Volver</button>
+        <div className="cc-acciones cc-hero-detalle-acciones">
           <button type="button" className="cc-btn secundario" onClick={cargar} disabled={b}><FaSyncAlt /> Actualizar</button>
           {lineasN.length > 0 && (
             <button type="button" className={`cc-btn ${editando ? 'borde-gris' : 'primario'}`} onClick={iniciarEdicion} disabled={b}>
@@ -248,12 +246,14 @@ function Contenido() {
           <div className="cc-info"><span>Creado por</span><strong>{ficha.registry_by_nombre || ficha.registry_by || '—'}</strong></div>
           <div className="cc-info"><span>Actualizado el</span><strong>{formatearFechaHora(resumen.ultima) || '—'}</strong></div>
           <div className="cc-info"><span>Actualizado por</span><strong>{resumen.ultimaPor || '—'}</strong></div>
-          <div className="cc-info">
+          <div className="cc-info cc-info-resultado">
             <span>Resultado</span>
-            <strong>
-              <span style={{ color: '#15803d' }}>✔ {resumen.ok}</span> · <span style={{ color: '#b91c1c' }}>▼ {resumen.fal}</span> · <span style={{ color: '#b45309' }}>▲ {resumen.sob}</span>
-              {resumen.sin ? ` · ${resumen.sin} sin contar` : ''}
-            </strong>
+            <div className="cc-resultado">
+              <em className="ok">✔ {resumen.ok} Conforme</em>
+              <em className="fal">▼ {resumen.fal} Faltante</em>
+              <em className="sob">▲ {resumen.sob} Sobrante</em>
+              {resumen.sin > 0 && <em className="sin">{resumen.sin} sin contar</em>}
+            </div>
           </div>
         </div>
       </section>

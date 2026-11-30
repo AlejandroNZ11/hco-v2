@@ -56,7 +56,7 @@ export function EstadoFicha({ estado, onClick, titulo, conTexto = false }) {
 export function LeyendaEstados() {
   return (
     <div className="cc-leyenda">
-      <b>LEYENDA:</b>
+      <b className="cc-leyenda-titulo">LEYENDA:</b>
       {[1, 2, 3, 4].map((n) => (
         <EstadoFicha key={n} estado={n} conTexto />
       ))}
@@ -182,11 +182,11 @@ function Contenido() {
   };
 
   const kpiDef = [
-    ['all', 'Todas', '#0f4c81', '#e0ecf8'],
-    ['1', 'Pendiente', ESTADOS[1].color, ESTADOS[1].fondo],
-    ['2', 'En progreso', ESTADOS[2].color, ESTADOS[2].fondo],
-    ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo],
-    ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo],
+    ['all', 'Todas', '#0f4c81', '#e0ecf8', 'Todas'],
+    ['1', 'Pendiente', ESTADOS[1].color, ESTADOS[1].fondo, 'Pendiente'],
+    ['2', 'En progreso', ESTADOS[2].color, ESTADOS[2].fondo, 'Progreso'],
+    ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo, 'No conf.'],
+    ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo, 'Conforme'],
   ];
   const columnas = usuario.esAdmin ? 11 : 8;
 
@@ -197,15 +197,17 @@ function Contenido() {
         <section className="cc-card cc-hero">
           <div className="cc-pills">
             <span className="cc-pill">INVENTARIO</span>
-            <IndicadorEnVivo estado={estadoRealtime} />
-            {!online && <span className="cc-pill warn">Sin internet</span>}
+            {online ? <IndicadorEnVivo estado={estadoRealtime} /> : <span className="cc-pill warn">Sin internet · datos guardados</span>}
             {actualizando && <span className="cc-pill warn">Actualizando…</span>}
           </div>
           <h1>Conteo Cíclico</h1>
-          <p>Toque el estado de una ficha para contarla. El conteo es ciego: no se muestra la cantidad del sistema.</p>
+          <p>
+            Toque el estado de una ficha para contarla.
+            <span className="cc-texto-extra"> El conteo es ciego: no se muestra la cantidad del sistema.</span>
+          </p>
         </section>
         <section className="cc-card cc-kpis">
-          {kpiDef.map(([k, t, color, fondo]) => (
+          {kpiDef.map(([k, t, color, fondo, corto]) => (
             <div
               key={k}
               className={`cc-kpi ${filtros.estado === k ? 'activo' : ''}`}
@@ -214,7 +216,8 @@ function Contenido() {
               role="button"
               tabIndex={0}
             >
-              <span>{t}</span>
+              <span className="cc-texto-largo">{t}</span>
+              <span className="cc-texto-corto">{corto}</span>
               <strong>{kpis[k] || 0}</strong>
             </div>
           ))}
@@ -244,7 +247,7 @@ function Contenido() {
             <label>Buscar</label>
             <input type="text" placeholder="Nombre o código de ficha, contador…" value={filtros.texto} onChange={(e) => cambiar('texto', e.target.value)} />
           </div>
-          <div className="cc-campo">
+          <div className="cc-campo cc-solo-escritorio">
             <label>Estado</label>
             <select value={filtros.estado} onChange={(e) => cambiar('estado', e.target.value)}>
               <option value="all">Todos</option>
@@ -253,17 +256,17 @@ function Contenido() {
               ))}
             </select>
           </div>
-          <div className="cc-campo">
+          <div className="cc-campo cc-solo-escritorio">
             <label>Desde</label>
             <input type="date" value={filtros.ini} max={filtros.fin || undefined} onChange={(e) => cambiar('ini', e.target.value)} />
           </div>
-          <div className="cc-campo">
+          <div className="cc-campo cc-solo-escritorio">
             <label>Hasta</label>
             <input type="date" value={filtros.fin} min={filtros.ini || undefined} onChange={(e) => cambiar('fin', e.target.value)} />
           </div>
         </div>
         <div className="cc-acciones">
-          <button type="button" className="cc-btn verde" onClick={() => navigate('/ciclico/cargar')}>
+          <button type="button" className="cc-btn verde cc-solo-escritorio" onClick={() => navigate('/ciclico/cargar')}>
             <FaPlus /> Agregar fichas
           </button>
           {usuario.esAdmin && (
@@ -271,7 +274,7 @@ function Contenido() {
               <FaFileExcel /> {exportando ? 'Exportando…' : 'Exportar filtradas'}
             </button>
           )}
-          <button type="button" className="cc-btn secundario" onClick={() => refrescar(true)} disabled={!online || actualizando}>
+          <button type="button" className="cc-btn secundario cc-solo-escritorio" onClick={() => refrescar(true)} disabled={!online || actualizando}>
             <FaSyncAlt /> Actualizar
           </button>
           <button type="button" className="cc-btn secundario" onClick={() => { setFiltros({ estado: 'all', texto: '', ini: '', fin: '' }); setPagina(1); }}>
@@ -338,8 +341,10 @@ function Contenido() {
                         onClick={() => abrirConteo(f)}
                         titulo={`${ESTADOS[f.order_status]?.texto || ''}${f.order_status === 2 ? ` · ${f.order_by_nombre || f.order_by}` : ''} — toque para contar`}
                       />
-                      {f.order_status === 2 && !mia && (
-                        <span className="cc-sub"><FaLock style={{ fontSize: 8 }} /> {f.order_by_nombre || f.order_by}</span>
+                      {f.order_status === 2 && (
+                        <span className={`cc-sub cc-contador ${mia ? 'mia' : ''}`}>
+                          <FaLock style={{ fontSize: 8 }} /> {f.order_by_nombre || f.order_by}
+                        </span>
                       )}
                     </td>
                     <td className="izq">

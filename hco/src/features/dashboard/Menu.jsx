@@ -68,6 +68,16 @@ function formatDisplayName(fullName) {
   return toTitleCase(`${tokens[0]} ${tokens[1] || ""}`.trim());
 }
 
+/** ¿El rol puede ver el ícono? permisos = "ADMIN, SUPERVISOR" (vacío = todos). */
+function tienePermiso(rol, permisos) {
+  if (!permisos) return true;
+  const lista = String(permisos)
+    .split(",")
+    .map((p) => p.trim().toUpperCase())
+    .filter(Boolean);
+  return lista.length === 0 || lista.includes(rol);
+}
+
 function getRoleLabel(role) {
   const roles = {
     SUPERADMIN: "Superadministrador",
@@ -308,6 +318,17 @@ function MenuContenido() {
             estado: "Activo",
           },
           {
+            title: "Buscador e Impresor PDF",
+            description: "Buscar e imprimir PDF con SumatraPDF (solo laptop).",
+            Icon: FaPrint,
+            accent: "accent-blue",
+            buttonText: "Entrar",
+            image: "/img/impresion_pdf.png",
+            url: "/impresion_pdf",
+            estado: "Activo",
+            permisos: "ADMIN, SUPERVISOR, SUPERADMIN",
+          },
+          {
             title: "Oficina Logística",
             description: "Mapa en vivo: quién está en su puesto, en campo o en reunión.",
             Icon: FaUsers,
@@ -399,16 +420,6 @@ function MenuContenido() {
             buttonText: "Entrar",
             image: "/img/toma_lotes.png",
             url: "/toma/lotes",
-            estado: "Activo",
-          },
-          {
-            title: "Buscador e Impresor PDF",
-            description: "Buscar órdenes de compra e imprimirlas con SumatraPDF (solo laptop).",
-            Icon: FaPrint,
-            accent: "accent-slate",
-            buttonText: "Entrar",
-            image: "/img/generar_rdr.png",
-            url: "/impresion_pdf",
             estado: "Activo",
           },
         ],
@@ -573,10 +584,17 @@ function MenuContenido() {
       },
     ];
 
-    let filteredTabs = tabs;
+    // permisos: "ADMIN, SUPERVISOR" → el ícono solo se muestra a esos roles.
+    // Sin "permisos" el ícono es visible para todos.
+    let filteredTabs = tabs
+      .map((tab) => ({
+        ...tab,
+        items: tab.items.filter((app) => tienePermiso(rol, app.permisos)),
+      }))
+      .filter((tab) => tab.items.length > 0);
 
     if (rol === "EXTERNO") {
-      filteredTabs = tabs
+      filteredTabs = filteredTabs
         .map((tab) => ({
           ...tab,
           items: tab.items.filter((app) => app.title === "Préstamos de Pallet"),

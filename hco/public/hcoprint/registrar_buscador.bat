@@ -75,7 +75,7 @@ rem ======================== [5/5] PROTOCOLO ===========================
 reg add "HKCU\Software\Classes\hcoprint" /ve /d "URL:Buscador PDF HCO" /f >nul
 reg add "HKCU\Software\Classes\hcoprint" /v "URL Protocol" /d "" /f >nul
 reg add "HKCU\Software\Classes\hcoprint\DefaultIcon" /ve /d "\"!PYWEXE!\",0" /f >nul
-reg add "HKCU\Software\Classes\hcoprint\shell\open\command" /ve /d "\"!PYWEXE!\" \"%APPDIR%\busqueda_OC.py\"" /f >nul
+reg add "HKCU\Software\Classes\hcoprint\shell\open\command" /ve /d "\"!PYWEXE!\" \"%APPDIR%\busqueda_OC.py\" \"%%1\"" /f >nul
 if errorlevel 1 goto :error_reg
 echo  [5/5] Protocolo hcoprint:// registrado.
 

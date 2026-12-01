@@ -1,45 +1,90 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import {
-  FaArrowLeft,
   FaCheckCircle,
   FaDesktop,
   FaDownload,
   FaExclamationTriangle,
   FaExternalLinkAlt,
-  FaFilePdf,
+  FaLock,
   FaPrint,
+  FaSave,
   FaSyncAlt,
+  FaUndo,
 } from 'react-icons/fa';
 import './BuscadorPdfLocal.css';
 
 /*
  * React solo es el PUNTO DE ACTIVACIÓN del buscador local en Python.
  *
- *   [Botón] -> hcoprint://abrir -> Windows ejecuta pythonw busqueda_OC.py
+ *   [Botón] -> hcoprint://abrir/?r=<reglas> -> Windows ejecuta pythonw busqueda_OC.py
  *           -> Flask abre su propia interfaz en http://127.0.0.1:5050-5059
  *
- * El protocolo hcoprint:// se registra una sola vez por PC con
- * public/hcoprint/registrar_buscador.bat (va dentro del .zip descargable).
+ * Las reglas de impresión se configuran aquí (por usuario) y viajan en el
+ * protocolo; el Python las guarda en su config.json y las aplica al imprimir.
  */
 
-const PROTOCOLO = 'hcoprint://abrir';
+const ROLES_PERMITIDOS = ['ADMIN', 'SUPERVISOR', 'SUPERADMIN'];
 const PUERTOS = Array.from({ length: 10 }, (_, i) => 5050 + i);
-const ESPERA_MAX_SEG = 15;
+const ESPERA_MAX_SEG = 25; // Python + Flask + pypdf pueden tardar ~10 s en arrancar
 const LS_PUERTO = 'hcoBuscadorPdfPuerto';
+const LS_REGLAS = 'hcoBuscadorPdfReglas';
+
+// Modos que entiende busqueda_OC.py (PRINT_MODES)
+const MODOS = [
+  { key: 'simplex', label: 'Normal · una cara' },
+  { key: 'duplex', label: 'Dúplex · ambas caras' },
+  { key: 'mixto', label: 'Dúplex + última hoja normal' },
+  { key: 'nup', label: '2 páginas por cara · dúplex' },
+  { key: 'nup_simplex', label: '2 páginas por cara · una cara' },
+];
+const MODO_LABEL = Object.fromEntries(MODOS.map((m) => [m.key, m.label]));
+
+const TRAMOS = [
+  { key: '1', label: '1 página' },
+  { key: '2', label: '2 páginas' },
+  { key: '3', label: '3 páginas' },
+  { key: '4', label: '4 páginas o más' },
+];
+const REGLAS_DEFAULT = { 1: 'simplex', 2: 'duplex', 3: 'mixto', 4: 'nup' };
 
 const ARCHIVOS_ZIP = [
   { ruta: '/hcoprint/busqueda_OC.py', nombre: 'busqueda_OC.py', firma: '# -*- coding' },
   { ruta: '/hcoprint/registrar_buscador.bat', nombre: 'registrar_buscador.bat', firma: '@echo off' },
 ];
 
+function getStoredAuthUser() {
+  const raw = localStorage.getItem('authUser') || sessionStorage.getItem('authUser');
+  if (!raw) return null;
+  try { return JSON.parse(raw); } catch { return null; }
+}
+
+const claveUsuario = (u) => String(u?.id || u?.dni || u?.usuario || u?.nombre || 'anonimo');
+
+function leerReglas(usuarioKey) {
+  try {
+    const guardadas = JSON.parse(localStorage.getItem(`${LS_REGLAS}:${usuarioKey}`) || 'null');
+    if (guardadas && TRAMOS.every((t) => MODO_LABEL[guardadas[t.key]])) return guardadas;
+  } catch { /* reglas corruptas → default */ }
+  return { ...REGLAS_DEFAULT };
+}
+
+const mismasReglas = (a, b) => TRAMOS.every((t) => a[t.key] === b[t.key]);
+
+/** Texto del ejemplo para el tramo (3 págs. en "mixto" = 1-2 dúplex + 3 normal). */
+function detalleTramo(tramo, modo) {
+  if (modo !== 'mixto') return MODO_LABEL[modo];
+  if (tramo === '1') return 'Normal · una cara';
+  if (tramo === '2') return 'Dúplex · ambas caras';
+  if (tramo === '3') return 'Págs 1-2 dúplex + pág 3 normal';
+  return 'Pares en dúplex + última hoja normal si es impar';
+}
+
 const esMovil = () =>
   window.matchMedia('(max-width: 768px)').matches || /Android|iPhone|iPad/i.test(navigator.userAgent);
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** ¿Hay algo escuchando en ese puerto? (no-cors: no lee la respuesta, solo
- *  comprueba que el servidor contestó; no requiere cambiar el Python). */
+/** ¿Hay algo escuchando en ese puerto? (no-cors: solo comprueba que contestó). */
 async function puertoVivo(puerto) {
   try {
     await fetch(`http://127.0.0.1:${puerto}/api/ping`, {
@@ -67,13 +112,20 @@ async function buscarMotor() {
 }
 
 export default function BuscadorPdfLocal() {
-  const navigate = useNavigate();
+  const [authUser] = useState(getStoredAuthUser);
+  const rol = String(authUser?.rol || '').trim().toUpperCase();
+  const usuarioKey = claveUsuario(authUser);
+  const permitido = ROLES_PERMITIDOS.includes(rol);
+
   // inactivo | abriendo | abierto | sin_respuesta | comprobando
   const [estado, setEstado] = useState('inactivo');
   const [puerto, setPuerto] = useState(null);
   const [segundos, setSegundos] = useState(0);
   const [descargando, setDescargando] = useState(false);
   const [errorZip, setErrorZip] = useState('');
+  const [reglasGuardadas, setReglasGuardadas] = useState(() => leerReglas(usuarioKey));
+  const [reglas, setReglas] = useState(() => leerReglas(usuarioKey));
+  const [aviso, setAviso] = useState('');
   const [movil] = useState(esMovil);
   const cancelado = useRef(false);
 
@@ -82,14 +134,34 @@ export default function BuscadorPdfLocal() {
     return () => { cancelado.current = true; };
   }, []);
 
+  useEffect(() => {
+    if (!aviso) return undefined;
+    const t = setTimeout(() => setAviso(''), 3500);
+    return () => clearTimeout(t);
+  }, [aviso]);
+
+  const hayCambios = !mismasReglas(reglas, reglasGuardadas);
+  const esDefault = mismasReglas(reglasGuardadas, REGLAS_DEFAULT);
+
+  const guardarReglas = () => {
+    localStorage.setItem(`${LS_REGLAS}:${usuarioKey}`, JSON.stringify(reglas));
+    setReglasGuardadas({ ...reglas });
+    setAviso(estado === 'abierto'
+      ? 'Reglas guardadas. Pulsa «Abrir Buscador PDF» para aplicarlas al buscador abierto.'
+      : 'Reglas guardadas. Se aplicarán al abrir el buscador.');
+  };
+
+  const restaurarDefault = () => setReglas({ ...REGLAS_DEFAULT });
+
   const abrirBuscador = async () => {
     if (estado === 'abriendo') return;
     setEstado('abriendo');
     setPuerto(null);
     setSegundos(0);
 
-    // Windows lanza el Python registrado para hcoprint://
-    window.location.href = PROTOCOLO;
+    // Windows lanza el Python registrado para hcoprint:// (con las reglas guardadas)
+    const r = TRAMOS.map((t) => reglasGuardadas[t.key]).join(',');
+    window.location.href = `hcoprint://abrir/?r=${encodeURIComponent(r)}`;
 
     for (let s = 1; s <= ESPERA_MAX_SEG; s++) {
       await dormir(1000);
@@ -145,29 +217,55 @@ export default function BuscadorPdfLocal() {
   };
 
   const urlMotor = puerto ? `http://127.0.0.1:${puerto}/` : null;
+  const motorTexto = {
+    inactivo: 'SIN CHEQUEAR',
+    abriendo: 'INICIANDO',
+    comprobando: 'COMPROBANDO',
+    abierto: 'ACTIVO',
+    sin_respuesta: 'APAGADO',
+  }[estado];
 
   return (
     <div className="hco-impresion-pdf">
       <div className="ipdf-page">
-        <button type="button" className="ipdf-volver" onClick={() => navigate('/menu')}>
-          <FaArrowLeft /> Menú
-        </button>
-
-        <section className="ipdf-hero">
-          <div className="ipdf-hero-icono"><FaFilePdf /></div>
-          <div>
+        {/* 1. SECCIÓN SUPERIOR: TÍTULO + TARJETAS KPI */}
+        <div className="top-summary-grid">
+          <section className="hero-card">
+            <span className="module-pill">EXCELENCIA OPERATIVA / IMPRESIÓN</span>
             <h1>Buscador e Impresor de PDFs</h1>
             <p>
-              Busca órdenes de compra en tu carpeta <code>Downloads\archivos</code> e imprímelas
-              con SumatraPDF aplicando las reglas automáticas (simple, dúplex y 2 por cara).
-              Se ejecuta <b>en tu laptop</b>, no en el servidor.
+              Busca órdenes de compra en tu carpeta <b>Downloads\archivos</b> e imprímelas con SumatraPDF
+              según las reglas configuradas. Se ejecuta en tu laptop con Python, no en el servidor.
             </p>
-          </div>
-        </section>
+          </section>
 
-        {movil ? (
-          <section className="ipdf-card ipdf-aviso">
-            <FaDesktop className="ipdf-aviso-icono" />
+          <section className="kpi-container-card">
+            <div className={`kpi-blue-box ${estado === 'abierto' ? 'kpi-ok' : estado === 'sin_respuesta' ? 'kpi-off' : ''}`}>
+              <span className="kpi-box-title">BUSCADOR</span>
+              <strong className="kpi-box-value kpi-box-texto">{motorTexto}</strong>
+            </div>
+            <div className="kpi-blue-box">
+              <span className="kpi-box-title">PUERTO</span>
+              <strong className="kpi-box-value">{puerto || '—'}</strong>
+            </div>
+            <div className="kpi-blue-box">
+              <span className="kpi-box-title">REGLAS</span>
+              <strong className="kpi-box-value kpi-box-texto">{esDefault ? 'DEFAULT' : 'PERSONAL'}</strong>
+            </div>
+          </section>
+        </div>
+
+        {!permitido ? (
+          <section className="panel-card ipdf-bloqueo">
+            <FaLock className="ipdf-bloqueo-icono" />
+            <div>
+              <h2>Acceso restringido</h2>
+              <p>Este módulo está disponible solo para los roles ADMIN, SUPERVISOR y SUPERADMIN.</p>
+            </div>
+          </section>
+        ) : movil ? (
+          <section className="panel-card ipdf-bloqueo">
+            <FaDesktop className="ipdf-bloqueo-icono" />
             <div>
               <h2>Disponible solo en laptop o PC con Windows</h2>
               <p>El buscador usa Python y SumatraPDF instalados en el equipo. Ábrelo desde tu computadora.</p>
@@ -175,90 +273,150 @@ export default function BuscadorPdfLocal() {
           </section>
         ) : (
           <>
-            <section className="ipdf-card ipdf-accion">
-              <button
-                type="button"
-                className="ipdf-btn-principal"
-                onClick={abrirBuscador}
-                disabled={estado === 'abriendo' || estado === 'comprobando'}
-              >
-                {estado === 'abriendo' ? (
-                  <><span className="ipdf-spinner" /> Abriendo… {segundos}s</>
-                ) : (
-                  <><FaPrint /> Abrir Buscador PDF</>
+            {/* 2. BARRA DE ACCIÓN */}
+            <section className="panel-card ipdf-accion">
+              <div className="ipdf-accion-botones">
+                <button
+                  type="button"
+                  className="btn-action-primary btn-abrir"
+                  onClick={abrirBuscador}
+                  disabled={estado === 'abriendo' || estado === 'comprobando'}
+                >
+                  {estado === 'abriendo'
+                    ? <><span className="ipdf-spinner" /> Abriendo… {segundos}s</>
+                    : <><FaPrint /> Abrir Buscador PDF</>}
+                </button>
+                <button
+                  type="button"
+                  className="btn-action-secondary"
+                  onClick={comprobar}
+                  disabled={estado === 'abriendo' || estado === 'comprobando'}
+                >
+                  <FaSyncAlt /> Comprobar
+                </button>
+                {urlMotor && (
+                  <a href={urlMotor} target="_blank" rel="noreferrer" className="btn-action-secondary">
+                    <FaExternalLinkAlt /> Ir al buscador
+                  </a>
                 )}
-              </button>
+              </div>
 
               <div className="ipdf-estado">
                 {estado === 'inactivo' && (
-                  <span className="ipdf-chip">Pulsa el botón para iniciar el buscador local.</span>
+                  <span className="ipdf-chip">Pulsa «Abrir Buscador PDF» para iniciar el buscador local con tus reglas.</span>
                 )}
                 {estado === 'abriendo' && (
                   <span className="ipdf-chip ipdf-chip-info">
-                    Si el navegador pregunta <b>«¿Abrir Buscador PDF HCO?»</b>, marca
-                    <b> «Permitir siempre»</b> y acepta.
+                    Si el navegador pregunta <b>«¿Abrir Buscador PDF HCO?»</b>, marca <b>«Permitir siempre»</b> y acepta.
                   </span>
                 )}
                 {estado === 'comprobando' && (
-                  <span className="ipdf-chip ipdf-chip-info"><span className="ipdf-spinner" /> Comprobando…</span>
+                  <span className="ipdf-chip ipdf-chip-info"><span className="ipdf-spinner ipdf-spinner-oscuro" /> Comprobando…</span>
                 )}
                 {estado === 'abierto' && (
                   <span className="ipdf-chip ipdf-chip-ok">
                     <FaCheckCircle /> Buscador activo en <b>127.0.0.1:{puerto}</b>
-                    <a href={urlMotor} target="_blank" rel="noreferrer" className="ipdf-link">
-                      Ir al buscador <FaExternalLinkAlt />
-                    </a>
                   </span>
                 )}
                 {estado === 'sin_respuesta' && (
                   <span className="ipdf-chip ipdf-chip-warn">
-                    <FaExclamationTriangle /> No se detectó el buscador. Si no se abrió, falta
-                    instalarlo en esta laptop (ver pasos abajo).
-                    <button type="button" className="ipdf-link" onClick={comprobar}>
-                      <FaSyncAlt /> Volver a comprobar
-                    </button>
+                    <FaExclamationTriangle /> No se detectó el buscador. Si no se abrió, falta instalarlo en esta laptop.
                   </span>
                 )}
               </div>
             </section>
 
-            <section className="ipdf-card">
-              <h2>Instalación (una sola vez por laptop)</h2>
-              <ol className="ipdf-pasos">
-                <li>
-                  Ten instalados <b>Python 3.8+</b>{' '}
-                  (<a href="https://www.python.org/downloads/" target="_blank" rel="noreferrer">python.org</a>,
-                  marca «Add python.exe to PATH») y <b>SumatraPDF</b>{' '}
-                  (<a href="https://www.sumatrapdfreader.org/download-free-pdf-viewer" target="_blank" rel="noreferrer">sumatrapdfreader.org</a>).
-                </li>
-                <li>
-                  Descarga el instalador y descomprime el .zip:
-                  <div>
-                    <button
-                      type="button"
-                      className="ipdf-btn-secundario"
-                      onClick={descargarInstalador}
-                      disabled={descargando}
-                    >
-                      {descargando ? <><span className="ipdf-spinner ipdf-spinner-oscuro" /> Preparando…</> : <><FaDownload /> Descargar BuscadorPDF_HCO.zip</>}
-                    </button>
-                  </div>
-                  {errorZip && <div className="ipdf-error">{errorZip}</div>}
-                </li>
-                <li>
-                  Doble clic en <code>registrar_buscador.bat</code>. Verifica Python y SumatraPDF, instala
-                  Flask + pypdf y registra el botón. Al final abre el buscador para probar.
-                </li>
-                <li>Vuelve aquí y pulsa <b>«Abrir Buscador PDF»</b>.</li>
-              </ol>
-            </section>
+            {/* 3. REGLAS + INSTALACIÓN */}
+            <div className="ipdf-grid">
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2>Reglas de impresión</h2>
+                  <span className={`ipdf-tag ${esDefault ? 'tag-default' : 'tag-personal'}`}>
+                    {esDefault ? 'Por defecto' : 'Personalizadas'}
+                  </span>
+                </div>
+                <p className="panel-sub">
+                  Elige cómo se imprime cada PDF según su número de páginas. Se guardan para tu usuario
+                  y se envían al buscador cada vez que lo abres.
+                </p>
 
-            <section className="ipdf-reglas">
-              <span className="ipdf-regla r-simplex">1 pág → normal</span>
-              <span className="ipdf-regla r-duplex">2 págs → dúplex</span>
-              <span className="ipdf-regla r-mixto">3 págs → 1-2 dúplex + 3 normal</span>
-              <span className="ipdf-regla r-nup">4+ págs → 2 por cara · dúplex</span>
-            </section>
+                <div className="tabla-reglas">
+                  <div className="fila-regla fila-head">
+                    <span>Páginas del PDF</span>
+                    <span>Modo de impresión</span>
+                    <span>Resultado</span>
+                  </div>
+                  {TRAMOS.map((t) => (
+                    <div className="fila-regla" key={t.key}>
+                      <span className="regla-tramo">{t.label}</span>
+                      <select
+                        value={reglas[t.key]}
+                        onChange={(e) => setReglas({ ...reglas, [t.key]: e.target.value })}
+                        className={reglas[t.key] !== REGLAS_DEFAULT[t.key] ? 'select-modificado' : ''}
+                      >
+                        {MODOS.map((m) => (
+                          <option key={m.key} value={m.key}>
+                            {m.label}{m.key === REGLAS_DEFAULT[t.key] ? ' (default)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <span className={`ipdf-regla r-${reglas[t.key]}`}>{detalleTramo(t.key, reglas[t.key])}</span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="filters-actions-row">
+                  <button type="button" className="btn-action-primary" onClick={guardarReglas} disabled={!hayCambios}>
+                    <FaSave /> Guardar reglas
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-action-secondary"
+                    onClick={restaurarDefault}
+                    disabled={mismasReglas(reglas, REGLAS_DEFAULT)}
+                  >
+                    <FaUndo /> Restaurar por defecto
+                  </button>
+                  {hayCambios && <span className="ipdf-pendiente">Cambios sin guardar</span>}
+                  {aviso && <span className="ipdf-aviso-ok"><FaCheckCircle /> {aviso}</span>}
+                </div>
+              </section>
+
+              <section className="panel-card">
+                <div className="panel-header">
+                  <h2>Instalación (una sola vez por laptop). Puede ayudarse con Equipo de proyectos BPE.</h2> 
+                </div>
+                <ol className="ipdf-pasos">
+                  <li>
+                    Ten instalados <b>Python 3.8+</b>{' '}
+                    (<a href="https://www.python.org/downloads/" target="_blank" rel="noreferrer">python.org</a>,
+                    marca «Add python.exe to PATH») y <b>SumatraPDF</b>{' '}
+                    (<a href="https://www.sumatrapdfreader.org/download-free-pdf-viewer" target="_blank" rel="noreferrer">sumatrapdfreader.org</a>). 
+                  </li>
+                  <li>
+                    Descarga el instalador y descomprime el .zip:
+                    <div>
+                      <button
+                        type="button"
+                        className="btn-action-primary ipdf-btn-zip"
+                        onClick={descargarInstalador}
+                        disabled={descargando}
+                      >
+                        {descargando
+                          ? <><span className="ipdf-spinner" /> Preparando…</>
+                          : <><FaDownload /> Descargar BuscadorPDF_HCO.zip</>}
+                      </button>
+                    </div>
+                    {errorZip && <div className="ipdf-error">{errorZip}</div>}
+                  </li>
+                  <li>
+                    Doble clic en <code>registrar_buscador.bat</code>: verifica Python y SumatraPDF, instala
+                    Flask + pypdf y registra el botón. Al final abre el buscador para probar.
+                  </li>
+                  <li>Vuelve aquí y pulsa <b>«Abrir Buscador PDF»</b>.</li>
+                </ol>
+              </section>
+            </div>
           </>
         )}
       </div>

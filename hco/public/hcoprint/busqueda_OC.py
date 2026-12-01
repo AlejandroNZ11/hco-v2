@@ -6,11 +6,14 @@ r"""
  Carpeta de trabajo :  %USERPROFILE%\Downloads\archivos   (incluye subcarpetas)
  Visor/Impresión    :  %LOCALAPPDATA%\SumatraPDF\SumatraPDF.exe
 
- REGLAS DE IMPRESIÓN (automáticas según nº de páginas del PDF):
+ REGLAS DE IMPRESIÓN (por defecto; configurables desde la web HCO):
    1 página   ->  normal (una cara)
    2 páginas  ->  dúplex (ambas caras)
    3 páginas  ->  págs. 1-2 dúplex  +  pág. 3 normal
    4 o más    ->  2 páginas por cara y ambas caras (4 págs. por hoja física)
+   Modos disponibles por tramo: simplex, duplex, mixto, nup, nup_simplex.
+   Llegan como hcoprint://abrir/?r=simplex,duplex,mixto,nup y se guardan en
+   %APPDATA%\buscador_pdf_impresion\config.json
 
  POKA-YOKES incluidos:
    * La primera vez instala automáticamente las librerías (Flask, pypdf).
@@ -69,7 +72,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-__version__ = "1.1.0"
+__version__ = "1.3.0"
 
 # ---------------------------------------------------------------------------
 # 1) AUTO-INSTALACIÓN DE LIBRERÍAS (solo la primera vez)
@@ -146,6 +149,32 @@ def _config_path() -> Path:
     return Path(appdata) / "buscador_pdf_impresion" / "config.json"
 
 
+def _load_config() -> dict:
+    """Lee config.json (carpeta base + reglas de impresión)."""
+    try:
+        import json
+        cp = _config_path()
+        if cp.is_file():
+            data = json.loads(cp.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_config(**changes) -> None:
+    """Actualiza solo las claves indicadas de config.json (no borra las demás)."""
+    try:
+        import json
+        data = _load_config()
+        data.update(changes)
+        _config_path().parent.mkdir(parents=True, exist_ok=True)
+        _config_path().write_text(json.dumps(data, indent=2, ensure_ascii=False),
+                                  encoding="utf-8")
+    except Exception:
+        pass  # si no se puede guardar, al menos aplica para esta sesión
+
+
 def get_base_dir() -> Path:
     """Carpeta de búsqueda activa.
     Prioridad: variable de entorno > carpeta guardada desde la web >
@@ -157,15 +186,9 @@ def get_base_dir() -> Path:
     if os.environ.get("BUSCADOR_BASE_DIR"):
         _CURRENT_BASE = Path(os.environ["BUSCADOR_BASE_DIR"])
     else:
-        try:
-            import json
-            cp = _config_path()
-            if cp.is_file():
-                saved = json.loads(cp.read_text(encoding="utf-8")).get("base_dir")
-                if saved:
-                    _CURRENT_BASE = Path(saved)
-        except Exception:
-            pass
+        saved = _load_config().get("base_dir")
+        if saved:
+            _CURRENT_BASE = Path(saved)
     return _CURRENT_BASE
 
 
@@ -174,14 +197,64 @@ def set_base_dir(new_dir) -> Path:
     global _CURRENT_BASE
     p = Path(os.path.expandvars(str(new_dir).strip().strip('"').strip("'").strip()))
     _CURRENT_BASE = p
-    try:
-        import json
-        _config_path().parent.mkdir(parents=True, exist_ok=True)
-        _config_path().write_text(
-            json.dumps({"base_dir": str(p)}, indent=2), encoding="utf-8")
-    except Exception:
-        pass  # si no se puede guardar, al menos aplica para esta sesión
+    _save_config(base_dir=str(p))
     return p
+
+
+# ---------------------------------------------------------------------------
+# 2.1) REGLAS DE IMPRESIÓN CONFIGURABLES
+#      Se eligen por tramo de páginas: 1, 2, 3 y 4-o-más.
+#      Se pueden cambiar desde la web HCO (viajan en hcoprint://abrir/?r=...)
+#      y quedan guardadas en config.json de este usuario de Windows.
+# ---------------------------------------------------------------------------
+PRINT_MODES = {
+    "simplex": "Normal · una cara",
+    "duplex": "Dúplex · ambas caras",
+    "mixto": "Dúplex + última hoja normal",
+    "nup": "2 páginas por cara · dúplex (4 pág/hoja)",
+    "nup_simplex": "2 páginas por cara · una cara",
+}
+RULE_BUCKETS = ("1", "2", "3", "4")          # "4" = 4 páginas o más
+DEFAULT_RULES = {"1": "simplex", "2": "duplex", "3": "mixto", "4": "nup"}
+_CURRENT_RULES = None
+
+
+def _clean_rules(raw):
+    """Valida reglas recibidas (dict o lista de 4). Devuelve dict o None."""
+    if isinstance(raw, str):
+        raw = [x.strip() for x in raw.split(",")]
+    if isinstance(raw, (list, tuple)):
+        if len(raw) != len(RULE_BUCKETS):
+            return None
+        raw = dict(zip(RULE_BUCKETS, raw))
+    if not isinstance(raw, dict):
+        return None
+    rules = {}
+    for b in RULE_BUCKETS:
+        mode = str(raw.get(b, "")).strip().lower()
+        if mode not in PRINT_MODES:
+            return None
+        rules[b] = mode
+    return rules
+
+
+def get_rules() -> dict:
+    """Reglas activas: las guardadas en config.json o las de fábrica."""
+    global _CURRENT_RULES
+    if _CURRENT_RULES is None:
+        _CURRENT_RULES = _clean_rules(_load_config().get("rules")) or dict(DEFAULT_RULES)
+    return _CURRENT_RULES
+
+
+def set_rules(raw):
+    """Aplica y guarda nuevas reglas. Devuelve el dict aplicado o None si es inválido."""
+    global _CURRENT_RULES
+    rules = _clean_rules(raw)
+    if rules is None:
+        return None
+    _CURRENT_RULES = rules
+    _save_config(rules=rules)
+    return rules
 
 # Ruta esperada de SumatraPDF (se buscan alternativas automáticamente)
 _SUMATRA_EXPECTED = Path(_LOCALAPPDATA) / "SumatraPDF" / "SumatraPDF.exe"
@@ -319,14 +392,18 @@ def count_pages(path):
 
 
 def rule_for(pages):
-    """Regla de impresión según el número de páginas."""
-    if pages == 1:
-        return {"key": "simplex", "text": "Normal · una cara"}
-    if pages == 2:
-        return {"key": "duplex", "text": "Dúplex · ambas caras"}
-    if pages == 3:
-        return {"key": "mixto", "text": "Págs 1-2 dúplex + pág 3 normal"}
-    return {"key": "nup", "text": "2 páginas por cara · dúplex (4 pág/hoja)"}
+    """Regla de impresión según el número de páginas (reglas configurables)."""
+    bucket = str(min(max(int(pages), 1), 4))
+    mode = get_rules().get(bucket, DEFAULT_RULES[bucket])
+    text = PRINT_MODES[mode]
+    if mode == "mixto":                       # texto concreto para este PDF
+        if pages == 1:
+            text = "Normal · una cara"
+        elif pages % 2 == 0:
+            text = "Dúplex · ambas caras"
+        else:
+            text = "Págs 1-{} dúplex + pág {} normal".format(pages - 1, pages)
+    return {"key": mode, "text": text}
 
 
 def _found_row(query, path, base):
@@ -438,18 +515,27 @@ def make_nup(src_path, out_dir):
     return out_path
 
 
-def build_print_jobs(path, pages, tmp_dir):
-    """Traduce la regla de impresión a trabajos SumatraPDF.
+def build_print_jobs(path, pages, tmp_dir, mode=None):
+    """Traduce el modo de impresión a trabajos SumatraPDF.
 
     Cada trabajo = (print-settings, archivo a imprimir).
     """
-    if pages == 1:
-        return [("1,simplex", path)]
-    if pages == 2:
-        return [("1-2,duplex", path)]
-    if pages == 3:
-        return [("1-2,duplex", path), ("3,simplex", path)]
-    return [("duplex", make_nup(path, tmp_dir))]      # 4 o más
+    if mode is None:
+        mode = rule_for(pages)["key"]
+    if mode == "simplex":
+        return [("simplex", path)]
+    if mode == "duplex":
+        return [("duplex", path)]
+    if mode == "mixto":                       # pares dúplex + última hoja normal
+        if pages == 1:
+            return [("simplex", path)]
+        if pages % 2 == 0:
+            return [("duplex", path)]
+        return [("1-{},duplex".format(pages - 1), path),
+                ("{},simplex".format(pages), path)]
+    if mode == "nup_simplex":
+        return [("simplex", make_nup(path, tmp_dir))]
+    return [("duplex", make_nup(path, tmp_dir))]      # "nup"
 
 
 def send_to_printer(pdf_path, printer, settings):
@@ -490,176 +576,247 @@ HTML_PAGE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Buscador &amp; Impresor de PDFs</title>
+<title>Buscador &amp; Impresor de PDFs · HCO</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-<script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config = { corePlugins: { preflight: false } };</script>
 <style>
-  body { font-family:'DM Sans','Segoe UI',Arial,sans-serif; background:#F4F6FB; color:#051039; }
-  .card-cma { background:#fff; border:1px solid rgba(5,16,57,.08); border-radius:16px;
-              box-shadow:0 8px 24px rgba(5,16,57,.06); }
-  .chip { background:rgba(255,255,255,.14); color:#fff; border-radius:999px;
-          padding:4px 12px; font-size:12px; white-space:nowrap; }
-  .btn-cma-red { background:#FF0000; color:#fff; border:none; border-radius:10px; font-weight:700; }
-  .btn-cma-red:hover:not(:disabled) { background:#d40000; color:#fff; }
-  .btn-cma-red:disabled { background:#f3b4b4; }
-  .btn-cma-blue { background:#051039; color:#fff; border:none; border-radius:10px; font-weight:700; }
-  .btn-cma-blue:hover:not(:disabled) { background:#0a1d5c; color:#fff; }
-  .btn-cma-ghost { background:#fff; color:#051039; border:1px solid rgba(5,16,57,.25);
-                   border-radius:10px; font-weight:600; }
-  .btn-cma-ghost:hover:not(:disabled) { background:rgba(5,16,57,.06); }
-  .badge-pages { background:#051039; color:#fff; border-radius:999px; padding:2px 10px;
-                font-size:12px; font-weight:700; white-space:nowrap; }
-  .badge-rule { border-radius:999px; padding:2px 10px; font-size:12px; font-weight:700; white-space:nowrap; }
+  /* Misma línea visual que HCO (Tracking LUP / MHE / Anomalías) */
+  body { font-family:'Inter','Segoe UI',Arial,sans-serif; background:#f4f7fb; color:#102033; }
+
+  .hco-topbar { background:linear-gradient(90deg,#0b2a55 0%,#0f4c81 100%); color:#fff;
+                padding:10px 16px; display:flex; align-items:center; gap:12px; }
+  .hco-topbar .logo { width:36px; height:36px; border-radius:10px; background:#fff; color:#e30613;
+                      display:grid; place-items:center; font-size:20px; flex-shrink:0; }
+  .hco-topbar .ttl { font-weight:800; font-size:15px; line-height:1.1; }
+  .hco-topbar .sub { font-size:11px; opacity:.8; }
+
+  .page { padding:12px 14px 20px; }
+
+  .card-hco { background:#fff; border:1px solid #e2e8f0; border-radius:14px;
+              box-shadow:0 2px 8px rgba(15,23,42,.03); }
+
+  /* 1. TÍTULO + KPI */
+  .top-summary-grid { display:grid; grid-template-columns:1fr auto; gap:12px; margin-bottom:12px; }
+  .hero-card { padding:16px 18px; display:flex; flex-direction:column; justify-content:center; min-width:0; }
+  .module-pill { background:#eef2f8; color:#1e3a6d; padding:3px 10px; border-radius:999px; font-size:10px;
+                 font-weight:800; letter-spacing:.4px; margin-bottom:6px; align-self:flex-start; }
+  .hero-card h1 { margin:0 0 4px; font-size:20px; font-weight:800; color:#0b2239; }
+  .hero-card p { margin:0; color:#64748b; font-size:12.5px; line-height:1.4; }
+  .kpi-container-card { padding:10px; display:flex; gap:8px; }
+  .kpi-blue-box { background:linear-gradient(180deg,#0d5cab 0%,#094787 100%); color:#fff; border-radius:10px;
+                  min-width:105px; padding:10px 12px; display:flex; flex-direction:column; align-items:center;
+                  justify-content:center; text-align:center; box-shadow:0 4px 10px rgba(9,71,135,.18); }
+  .kpi-box-title { font-size:9.5px; font-weight:800; text-transform:uppercase; letter-spacing:.3px;
+                   opacity:.95; margin-bottom:4px; }
+  .kpi-box-value { font-size:26px; font-weight:800; line-height:1; }
+
+  /* 2. BARRA DE CONFIGURACIÓN */
+  .config-bar { padding:10px 14px; margin-bottom:12px; display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .cfg-chip { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px; border-radius:8px;
+              background:#f8fafc; border:1px solid #dbe2ea; font-size:12px; font-weight:600; color:#1e293b;
+              max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .cfg-chip.ok { background:#dcfce7; border-color:#bbf7d0; color:#166534; }
+  .cfg-chip.bad { background:#fee2e2; border-color:#fecaca; color:#b91c1c; }
+  .cfg-label { font-size:11px; font-weight:700; color:#334155; }
+  #selPrinter { height:34px; font-size:12px; border-radius:8px; border-color:#dbe2ea; background-color:#f8fafc;
+                width:auto; min-width:240px; }
+
+  /* BOTONES */
+  .btn-hco, .btn-hco-sec, .btn-hco-red { height:34px; padding:0 14px; border-radius:8px; font-size:12px;
+      font-weight:700; display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+  .btn-hco { background:#0f4c81; color:#fff; border:none; }
+  .btn-hco:hover:not(:disabled) { background:#145d9b; color:#fff; }
+  .btn-hco-sec { background:#fff; color:#0f4c81; border:1px solid #cbd5e1; }
+  .btn-hco-sec:hover:not(:disabled) { background:#f1f5f9; color:#0f4c81; }
+  .btn-hco-red { background:#e30613; color:#fff; border:none; }
+  .btn-hco-red:hover:not(:disabled) { background:#c10510; color:#fff; }
+  .btn-hco-red:disabled, .btn-hco:disabled { background:#cbd5e1; color:#64748b; }
+
+  /* PANELES */
+  .panel { padding:14px 16px; }
+  .panel-title { font-size:13px; font-weight:800; color:#0b2239; letter-spacing:.3px; margin:0;
+                 text-transform:uppercase; }
+  .panel-sub { font-size:12px; color:#64748b; margin:4px 0 10px; }
+  #txtQueries { font-size:13px; border-radius:10px; border-color:#dbe2ea; background:#f8fafc; }
+  #txtQueries:focus { background:#fff; border-color:#0f4c81; box-shadow:none; }
+
+  .list-box { flex-grow:1; overflow:auto; padding:6px 2px; max-height:calc(100vh - 470px); min-height:260px; }
+  .badge-count { background:#0f4c81; color:#fff; border-radius:999px; padding:2px 10px; font-size:11px; font-weight:800; }
+  .badge-pages { background:#0b2239; color:#fff; border-radius:999px; padding:2px 10px;
+                 font-size:11px; font-weight:700; white-space:nowrap; }
+  .badge-rule { border-radius:999px; padding:2px 10px; font-size:11px; font-weight:700; white-space:nowrap; }
   .rule-simplex { background:#e0f2fe; color:#075985; }
   .rule-duplex { background:#e0e7ff; color:#3730a3; }
   .rule-mixto  { background:#f3e8ff; color:#6b21a8; }
   .rule-nup    { background:#fef3c7; color:#92400e; }
+  .rule-nup_simplex { background:#dcfce7; color:#166534; }
   .rule-error  { background:#fee2e2; color:#b91c1c; }
-  .badge-printed { background:#248280; color:#fff; border-radius:999px; padding:2px 10px;
+  .badge-printed { background:#0f766e; color:#fff; border-radius:999px; padding:2px 10px;
                    font-size:11px; font-weight:700; white-space:nowrap; }
-  .badge-pending { background:#fdf0d5; color:#9a6b00; border-radius:999px; padding:2px 10px;
-                   font-size:12px; font-weight:700; }
-  .row-item:hover { background:rgba(99,138,168,.08); }
-  .icon-btn { border:none; background:transparent; color:#38596E; border-radius:8px; padding:4px 7px; }
-  .icon-btn:hover { background:rgba(5,16,57,.08); color:#051039; }
-  .empty-state { color:#638AA8; border:2px dashed rgba(99,138,168,.4); border-radius:12px;
-                 padding:28px 16px; text-align:center; font-size:14px; }
-  .plan-file { border-left:3px solid #051039; }
+  .badge-pending { background:#fef3c7; color:#92400e; border-radius:999px; padding:2px 10px;
+                   font-size:11px; font-weight:800; }
+  .row-item { border-bottom:1px solid #f1f5f9; }
+  .row-item:hover { background:#f8fafc; }
+  .icon-btn { border:none; background:transparent; color:#0f4c81; border-radius:8px; padding:4px 7px; }
+  .icon-btn:hover { background:#eef2f8; }
+  .empty-state { color:#64748b; border:2px dashed #dbe2ea; border-radius:12px;
+                 padding:28px 16px; text-align:center; font-size:13px; }
+  .plan-file { border-left:3px solid #0f4c81; }
+
+  /* REGLAS */
+  .rules-bar { padding:10px 14px; margin-top:12px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .rules-bar .cfg-label { margin-right:4px; }
+
+  #alertZone .alert { font-size:12.5px; border-radius:12px; padding:10px 14px; margin-bottom:12px;
+                      border:1px solid #fecaca; background:#fef2f2; color:#991b1b; }
+  #alertZone code { font-size:11.5px; }
+
+  .modal-header-hco { background:linear-gradient(90deg,#0b2a55 0%,#0f4c81 100%); color:#fff;
+                      border-radius:14px 14px 0 0; }
+
+  @media (max-width: 992px) {
+    .top-summary-grid { grid-template-columns:1fr; }
+    .kpi-container-card { overflow-x:auto; }
+    .list-box { max-height:none; }
+  }
 </style>
 </head>
 <body class="d-flex flex-column min-vh-100">
 
-<nav class="navbar py-0" style="background:#051039;">
-  <div class="container-fluid px-4 py-3 d-flex align-items-center gap-3 flex-wrap">
-    <span class="text-white fw-bold" style="font-size:1.1rem; letter-spacing:.5px;">
-      <i class="bi bi-file-earmark-pdf-fill me-2" style="color:#FF0000;"></i>
-      BUSCADOR &amp; IMPRESOR DE PDFs
-    </span>
-    <div class="ms-auto d-flex align-items-center gap-2 flex-wrap">
-      <span class="chip" id="chipFolder" title="Carpeta de búsqueda"><i class="bi bi-folder2-open me-1"></i>…</span>
-      <button type="button" id="btnEditPath" class="chip border-0"
-              title="Cambiar la carpeta de búsqueda" style="cursor:pointer; background:rgba(255,255,255,.25);">
-        <i class="bi bi-pencil-square me-1"></i>Cambiar carpeta
-      </button>
-      <span class="chip" id="chipSumatra"><i class="bi bi-printer me-1"></i>…</span>
-      <select id="selPrinter" class="form-select form-select-sm"
-              style="width:auto; background:#0a1d5c; color:#fff; border-color:#38596E;">
-        <option>Cargando impresoras…</option>
-      </select>
-    </div>
+<header class="hco-topbar">
+  <div class="logo"><i class="bi bi-file-earmark-pdf-fill"></i></div>
+  <div>
+    <div class="ttl">HCO · Buscador &amp; Impresor de PDFs</div>
+    <div class="sub">Herramienta local · se ejecuta en esta laptop</div>
   </div>
-</nav>
+</header>
 
-<div class="container-xl py-4 flex-grow-1">
+<main class="page flex-grow-1 container-fluid">
+  <!-- 1. TÍTULO + KPI -->
+  <div class="top-summary-grid">
+    <section class="card-hco hero-card">
+      <span class="module-pill">EXCELENCIA OPERATIVA / IMPRESIÓN</span>
+      <h1>Buscador e Impresor de PDFs</h1>
+      <p>Pega los números de orden o nombres de archivo, revisa el plan de impresión y envíalo a la
+         impresora con SumatraPDF según las reglas configuradas en HCO.</p>
+    </section>
+    <section class="card-hco kpi-container-card">
+      <div class="kpi-blue-box"><span class="kpi-box-title">PDF en carpeta</span><strong class="kpi-box-value" id="kpiTotal">0</strong></div>
+      <div class="kpi-blue-box"><span class="kpi-box-title">Encontrados</span><strong class="kpi-box-value" id="kpiFound">0</strong></div>
+      <div class="kpi-blue-box"><span class="kpi-box-title">Pendientes</span><strong class="kpi-box-value" id="kpiMissing">0</strong></div>
+      <div class="kpi-blue-box"><span class="kpi-box-title">Impresos</span><strong class="kpi-box-value" id="kpiPrinted">0</strong></div>
+    </section>
+  </div>
+
+  <!-- 2. CONFIGURACIÓN: CARPETA · SUMATRA · IMPRESORA -->
+  <section class="card-hco config-bar">
+    <span class="cfg-label">Carpeta</span>
+    <span class="cfg-chip" id="chipFolder" title="Carpeta de búsqueda"><i class="bi bi-folder2-open"></i>…</span>
+    <button type="button" id="btnEditPath" class="btn-hco-sec" title="Cambiar la carpeta de búsqueda">
+      <i class="bi bi-pencil-square"></i> Cambiar carpeta
+    </button>
+    <span class="cfg-label ms-lg-3">SumatraPDF</span>
+    <span class="cfg-chip" id="chipSumatra"><i class="bi bi-printer"></i>…</span>
+    <span class="cfg-label ms-lg-auto">Impresora</span>
+    <select id="selPrinter" class="form-select form-select-sm">
+      <option>Cargando impresoras…</option>
+    </select>
+  </section>
+
   <div id="alertZone"></div>
 
-  <!-- PASO 1: BÚSQUEDA -->
-  <div class="card-cma p-4 mb-4">
-    <div class="d-flex align-items-baseline justify-content-between flex-wrap gap-2 mb-2">
-      <h1 class="h6 fw-bold mb-0" style="letter-spacing:1px;">1 · BUSCAR ARCHIVOS</h1>
-      <span class="small" style="color:#638AA8;" id="hintTotal"></span>
+  <!-- 3. BÚSQUEDA -->
+  <section class="card-hco panel mb-3">
+    <div class="d-flex align-items-baseline justify-content-between flex-wrap gap-2">
+      <h2 class="panel-title"><i class="bi bi-search me-1"></i> 1 · Buscar archivos</h2>
+      <span class="small text-secondary" id="hintTotal"></span>
     </div>
-    <p class="small mb-2" style="color:#38596E;">
-      Pega los <b>números de orden o nombres de archivo</b> (uno por línea). Se busca dentro de
-      <b>%USERPROFILE%\Downloads\archivos</b>, incluyendo todas sus subcarpetas.
-      Si la ruta cambia, usa el botón <b>«Cambiar carpeta»</b> de la barra superior.
+    <p class="panel-sub">
+      Pega los <b>números de orden o nombres de archivo</b> (uno por línea). Se busca en la carpeta
+      configurada, incluyendo todas sus subcarpetas.
     </p>
-    <textarea id="txtQueries" class="form-control mb-3" rows="5" spellcheck="false"
+    <textarea id="txtQueries" class="form-control mb-2" rows="4" spellcheck="false"
       placeholder="4501234567&#10;OC-2026-001&#10;orden_compra_abc&#10;…"></textarea>
     <div class="d-flex gap-2 flex-wrap align-items-center">
-      <button id="btnSearch" class="btn btn-cma-red px-4">
-        <i class="bi bi-search me-1"></i> Buscar
-      </button>
-      <button id="btnAll" class="btn btn-cma-blue px-3">
-        <i class="bi bi-stack me-1"></i> Todos los PDF
-      </button>
-      <button id="btnClear" class="btn btn-cma-ghost px-3">
-        <i class="bi bi-eraser me-1"></i> Limpiar
-      </button>
-      <span class="small ms-auto" style="color:#638AA8;">Atajo: <b>Ctrl + Enter</b></span>
+      <button id="btnSearch" class="btn-hco-red"><i class="bi bi-search"></i> Buscar</button>
+      <button id="btnAll" class="btn-hco"><i class="bi bi-stack"></i> Todos los PDF</button>
+      <button id="btnClear" class="btn-hco-sec"><i class="bi bi-eraser"></i> Limpiar</button>
+      <span class="small ms-auto text-secondary">Atajo: <b>Ctrl + Enter</b></span>
     </div>
-  </div>
+  </section>
 
-  <div class="row g-4">
-    <!-- PASO 2: ENCONTRADOS -->
-    <div class="col-lg-7">
-      <div class="card-cma p-3 d-flex flex-column" style="min-height:430px;">
-        <div class="d-flex align-items-center gap-2 px-2 pb-2 border-bottom">
-          <h2 class="h6 fw-bold mb-0" style="letter-spacing:1px;">
-            <i class="bi bi-check-circle-fill me-1" style="color:#248280;"></i> ENCONTRADOS
-          </h2>
-          <span class="badge-pages" id="countFound">0</span>
+  <div class="row g-3">
+    <!-- 4. ENCONTRADOS -->
+    <div class="col-xl-8 col-lg-7">
+      <section class="card-hco panel d-flex flex-column h-100">
+        <div class="d-flex align-items-center gap-2 pb-2 border-bottom">
+          <h2 class="panel-title"><i class="bi bi-check-circle-fill me-1" style="color:#16a34a;"></i> Encontrados</h2>
+          <span class="badge-count" id="countFound">0</span>
           <div class="form-check ms-auto mb-0">
             <input class="form-check-input" type="checkbox" id="chkAll">
-            <label class="form-check-label small" for="chkAll">Seleccionar todo</label>
+            <label class="form-check-label small fw-semibold" for="chkAll">Seleccionar todo</label>
           </div>
         </div>
-        <div id="listFound" class="flex-grow-1 px-1 py-2 overflow-auto" style="max-height:62vh;"></div>
-        <div class="px-2 pt-2 border-top">
-          <button id="btnPrintSelected" class="btn btn-cma-red w-100 py-2" disabled>
-            <i class="bi bi-printer-fill me-1"></i> Imprimir seleccionados (<span id="selCount">0</span>)
+        <div id="listFound" class="list-box"></div>
+        <div class="pt-2 border-top">
+          <button id="btnPrintSelected" class="btn-hco-red w-100 justify-content-center" style="height:40px;font-size:13px;" disabled>
+            <i class="bi bi-printer-fill"></i> Imprimir seleccionados (<span id="selCount">0</span>)
           </button>
         </div>
-      </div>
+      </section>
     </div>
 
-    <!-- PASO 3: NO ENCONTRADOS -->
-    <div class="col-lg-5">
-      <div class="card-cma p-3 d-flex flex-column" style="min-height:430px;">
-        <div class="d-flex align-items-center gap-2 px-2 pb-2 border-bottom">
-          <h2 class="h6 fw-bold mb-0" style="letter-spacing:1px;">
-            <i class="bi bi-clock-history me-1" style="color:#9a6b00;"></i> NO ENCONTRADOS
-          </h2>
+    <!-- 5. NO ENCONTRADOS -->
+    <div class="col-xl-4 col-lg-5">
+      <section class="card-hco panel d-flex flex-column h-100">
+        <div class="d-flex align-items-center gap-2 pb-2 border-bottom">
+          <h2 class="panel-title"><i class="bi bi-clock-history me-1" style="color:#b45309;"></i> No encontrados</h2>
           <span class="badge-pending" id="countMissing">0</span>
           <div class="ms-auto d-flex gap-2">
-            <button id="btnRescanPending" class="btn btn-cma-ghost btn-sm px-2" title="Vuelve a buscar los pendientes">
+            <button id="btnRescanPending" class="btn-hco-sec" title="Vuelve a buscar los pendientes">
               <i class="bi bi-arrow-clockwise"></i> Volver a buscar
             </button>
-            <button id="btnCopyPending" class="btn btn-cma-ghost btn-sm px-2" title="Copiar lista al portapapeles">
+            <button id="btnCopyPending" class="btn-hco-sec" title="Copiar lista al portapapeles">
               <i class="bi bi-clipboard"></i>
             </button>
           </div>
         </div>
-        <div id="listMissing" class="flex-grow-1 px-1 py-2 overflow-auto" style="max-height:62vh;"></div>
-        <div class="px-2 pt-2 border-top small" style="color:#638AA8;">
+        <div id="listMissing" class="list-box"></div>
+        <div class="pt-2 border-top small text-secondary">
           <i class="bi bi-info-circle me-1"></i>
-          Cuando suban la orden de compra a la carpeta, presiona
-          <b>«Volver a buscar»</b> y los que ya aparecieron pasarán al panel izquierdo.
+          Cuando suban la orden de compra a la carpeta, presiona <b>«Volver a buscar»</b>.
         </div>
-      </div>
+      </section>
     </div>
   </div>
 
-  <!-- LEYENDA DE REGLAS -->
-  <div class="d-flex gap-2 flex-wrap mt-4 justify-content-center">
-    <span class="badge-rule rule-simplex">1 pág → normal (una cara)</span>
-    <span class="badge-rule rule-duplex">2 págs → dúplex</span>
-    <span class="badge-rule rule-mixto">3 págs → 1-2 dúplex + 3 normal</span>
-    <span class="badge-rule rule-nup">4+ págs → 2 por cara · dúplex</span>
-  </div>
-</div>
+  <!-- 6. REGLAS ACTIVAS (se actualizan solas cuando cambian en HCO) -->
+  <section class="card-hco rules-bar">
+    <span class="cfg-label"><i class="bi bi-sliders me-1"></i>Reglas activas:</span>
+    <span id="legendRules" class="d-flex flex-wrap gap-2"></span>
+    <span class="small text-secondary ms-auto">Se configuran en HCO › Buscador e Impresor PDF</span>
+  </section>
+</main>
 
-<footer class="text-center py-3 small" style="color:#38596E;">
-  CMA CGM · Herramienta interna · BETTER WAYS
+<footer class="text-center py-2 small text-secondary">
+  HCO · Herramienta interna · BETTER WAYS
 </footer>
 
 <!-- MODAL DE CONFIRMACIÓN -->
 <div class="modal fade" id="printModal" data-bs-backdrop="static" tabindex="-1">
   <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content rounded-4" style="border:none;">
-      <div class="modal-header text-white" style="background:#051039; border-radius:16px 16px 0 0;">
+    <div class="modal-content" style="border:none;border-radius:14px;">
+      <div class="modal-header modal-header-hco">
         <h5 class="modal-title fw-bold"><i class="bi bi-printer-fill me-2"></i>Confirmar impresión</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" id="modalCloseBtn"></button>
       </div>
       <div class="modal-body" id="modalBody"></div>
       <div class="modal-footer" id="modalFooter">
-        <button class="btn btn-cma-ghost px-3" data-bs-dismiss="modal">Cancelar</button>
-        <button id="btnConfirmPrint" class="btn btn-cma-red px-4">
-          <i class="bi bi-printer-fill me-1"></i> Confirmar impresión
+        <button class="btn-hco-sec" data-bs-dismiss="modal">Cancelar</button>
+        <button id="btnConfirmPrint" class="btn-hco-red">
+          <i class="bi bi-printer-fill"></i> Confirmar impresión
         </button>
       </div>
     </div>
@@ -669,8 +826,8 @@ HTML_PAGE = r"""<!doctype html>
 <!-- MODAL CAMBIAR CARPETA -->
 <div class="modal fade" id="pathModal" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content rounded-4" style="border:none;">
-      <div class="modal-header text-white" style="background:#051039; border-radius:16px 16px 0 0;">
+    <div class="modal-content" style="border:none;border-radius:14px;">
+      <div class="modal-header modal-header-hco">
         <h5 class="modal-title fw-bold"><i class="bi bi-folder2-open me-2"></i>Carpeta de búsqueda</h5>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
@@ -679,18 +836,18 @@ HTML_PAGE = r"""<!doctype html>
           Ruta completa de la carpeta (se crea si no existe; acepta %USERPROFILE%):
         </label>
         <input id="txtPath" class="form-control" spellcheck="false"
-               placeholder="C:\Users\AGHT5ZZ\Downloads\archivos">
-        <div class="small mt-2" style="color:#638AA8;">
+               placeholder="C:\Users\usuario\Downloads\archivos">
+        <div class="small mt-2 text-secondary">
           <i class="bi bi-info-circle me-1"></i>La carpeta queda guardada para las próximas ejecuciones.
           Al cambiarla, la lista de resultados se limpia (pertenecen a la carpeta anterior).
         </div>
       </div>
       <div class="modal-footer">
-        <button id="btnResetPath" class="btn btn-cma-ghost px-3" title="Vuelve a %USERPROFILE%\Downloads\archivos">
+        <button id="btnResetPath" class="btn-hco-sec" title="Vuelve a %USERPROFILE%\Downloads\archivos">
           Ruta por defecto
         </button>
-        <button id="btnSavePath" class="btn btn-cma-blue px-3">
-          <i class="bi bi-check2 me-1"></i> Guardar
+        <button id="btnSavePath" class="btn-hco">
+          <i class="bi bi-check2"></i> Guardar
         </button>
       </div>
     </div>
@@ -700,7 +857,7 @@ HTML_PAGE = r"""<!doctype html>
 <!-- AVISO FLOTANTE -->
 <div id="toast" class="position-fixed bottom-0 end-0 p-3" style="z-index:2000;">
   <div id="toastBox" class="toast align-items-center text-white border-0 rounded-3"
-       role="alert" style="background:#051039;">
+       role="alert" style="background:#0f4c81;">
     <div class="d-flex">
       <div class="toast-body fw-semibold" id="toastMsg"></div>
       <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
@@ -712,7 +869,8 @@ HTML_PAGE = r"""<!doctype html>
 <script>
 "use strict";
 
-const state = { found: {}, missing: [], printed: {}, sumatraOk: false, printing: false, baseDir: "" };
+const state = { found: {}, missing: [], printed: {}, sumatraOk: false, printing: false, baseDir: "",
+                rulesSig: "", modes: null, lastSearch: null };
 const $ = (id) => document.getElementById(id);
 
 async function api(url, body) {
@@ -727,7 +885,7 @@ async function api(url, body) {
 
 function toast(msg, type) {
   const box = $("toastBox");
-  box.style.background = type === "error" ? "#b91c1c" : type === "warn" ? "#9a6b00" : "#051039";
+  box.style.background = type === "error" ? "#b91c1c" : type === "warn" ? "#b45309" : "#0f4c81";
   $("toastMsg").textContent = msg;
   bootstrap.Toast.getOrCreateInstance(box, { delay: 3800 }).show();
 }
@@ -743,18 +901,24 @@ async function loadStatus() {
   try {
     const s = await api("/api/status");
     state.baseDir = s.base_dir;
-    $("chipFolder").innerHTML = '<i class="bi bi-folder2-open me-1"></i>' +
-      s.base_dir.replace(/\\/g, "…").split("…").slice(-2).join("\\");
+    $("chipFolder").innerHTML = '<i class="bi bi-folder2-open"></i>' +
+      s.base_dir.split("\\").slice(-2).join("\\");
     $("chipFolder").title = s.base_dir;
     state.sumatraOk = s.sumatra_ok;
-    $("chipSumatra").innerHTML =
-      '<i class="bi bi-printer me-1"></i>SumatraPDF ' +
-      (s.sumatra_ok ? '<span style="color:#00E0A4;">✓</span>' : '<span style="color:#FF6B6B;">✗</span>');
+    $("chipSumatra").className = "cfg-chip " + (s.sumatra_ok ? "ok" : "bad");
+    $("chipSumatra").innerHTML = s.sumatra_ok
+      ? '<i class="bi bi-check-circle-fill"></i> Instalado'
+      : '<i class="bi bi-x-circle-fill"></i> No encontrado';
+    $("chipSumatra").title = s.sumatra || s.sumatra_expected;
     if (!s.sumatra_ok) {
       showAlert("<b>SumatraPDF no encontrado.</b> Se esperaba en:<br><code>" +
         s.sumatra_expected + "</code><br>Instálalo ahí o define la variable <code>BUSCADOR_SUMATRA</code> con la ruta completa.");
     }
     $("hintTotal").textContent = s.pdf_total + " PDF en la carpeta";
+    $("kpiTotal").textContent = s.pdf_total;
+    state.modes = s.modes;
+    state.rulesSig = JSON.stringify(s.rules);
+    renderLegend(s.rules, s.modes);
     const sel = $("selPrinter");
     sel.innerHTML = "";
     (s.printers.length ? s.printers : ["(impresora por defecto)"]).forEach((p) => {
@@ -768,13 +932,23 @@ async function loadStatus() {
   }
 }
 
-const RULE_BADGE = { simplex: "rule-simplex", duplex: "rule-duplex",
-                     mixto: "rule-mixto", nup: "rule-nup", error: "rule-error" };
+const RULE_BADGE = { simplex: "rule-simplex", duplex: "rule-duplex", mixto: "rule-mixto",
+                     nup: "rule-nup", nup_simplex: "rule-nup_simplex", error: "rule-error" };
+
+function renderLegend(rules, modes) {
+  if (!rules || !modes) return;
+  const tramos = [["1", "1 pág"], ["2", "2 págs"], ["3", "3 págs"], ["4", "4+ págs"]];
+  $("legendRules").innerHTML = tramos.map(([k, label]) =>
+    '<span class="badge-rule ' + (RULE_BADGE[rules[k]] || "rule-error") + '">' +
+    label + " → " + (modes[rules[k]] || rules[k]) + "</span>").join("");
+}
 
 function renderFound() {
   const box = $("listFound");
   const items = Object.values(state.found).sort((a, b) => a.name.localeCompare(b.name));
   $("countFound").textContent = items.length;
+  $("kpiFound").textContent = items.length;
+  $("kpiPrinted").textContent = Object.keys(state.printed).length;
   if (!items.length) {
     box.innerHTML = '<div class="empty-state">Aún no hay resultados.<br>Pega nombres y presiona <b>Buscar</b>.</div>';
     updateSelCount(); return;
@@ -809,6 +983,7 @@ function renderFound() {
 function renderMissing() {
   const box = $("listMissing");
   $("countMissing").textContent = state.missing.length;
+  $("kpiMissing").textContent = state.missing.length;
   if (!state.missing.length) {
     box.innerHTML = '<div class="empty-state">Sin pendientes.<br>Los archivos que no se encuentren aparecerán aquí.</div>';
     return;
@@ -851,6 +1026,7 @@ async function doSearch(opts) {
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Buscando…';
   try {
     const data = await api("/api/search", { queries: queries, all: all });
+    if (!merge) state.lastSearch = { queries: queries, all: all };
     const newFound = {};
     data.found.forEach((f) => (newFound[f.path] = f));
     state.found = merge ? Object.assign(state.found, newFound) : newFound;
@@ -897,7 +1073,7 @@ async function executePrint(paths) {
   $("modalFooter").style.display = "none";
   $("modalBody").innerHTML =
     '<div class="text-center py-4">' +
-    '<div class="spinner-border mb-3" style="color:#051039;"></div>' +
+    '<div class="spinner-border mb-3" style="color:#0f4c81;"></div>' +
     '<div class="fw-semibold">Imprimiendo ' + paths.length + " archivo" + (paths.length > 1 ? "s" : "") +
     "…<br><span class='small' style='color:#638AA8;'>No cierres esta ventana.</span></div></div>";
   try {
@@ -949,8 +1125,29 @@ async function changePath(body) {
   } catch (e) { toast(e.message, "error"); }
 }
 
+// Reglas en vivo: si cambian desde HCO, se actualiza la leyenda y el plan de impresión
+async function watchRules() {
+  try {
+    const r = await api("/api/rules");
+    const sig = JSON.stringify(r.rules);
+    if (state.rulesSig && sig !== state.rulesSig) {
+      state.rulesSig = sig;
+      renderLegend(r.rules, r.modes || state.modes);
+      toast("Reglas de impresión actualizadas desde HCO.", "ok");
+      if (state.lastSearch && !state.printing) {
+        const data = await api("/api/search", state.lastSearch);
+        state.found = {};
+        data.found.forEach((f) => (state.found[f.path] = f));
+        state.missing = data.missing.map((m) => m.query);
+        renderFound(); renderMissing();
+      }
+    }
+  } catch (e) { /* el servidor puede estar ocupado imprimiendo */ }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   loadStatus();
+  setInterval(watchRules, 3000);
   $("btnEditPath").onclick = () => {
     $("txtPath").value = state.baseDir || "";
     bootstrap.Modal.getOrCreateInstance($("pathModal")).show();
@@ -1020,7 +1217,27 @@ def api_status():
         "sumatra_ok": SUMATRA is not None,
         "printers": printers,
         "default_printer": default_printer,
+        "rules": get_rules(),
+        "rules_default": DEFAULT_RULES,
+        "modes": PRINT_MODES,
     })
+
+
+@app.get("/api/rules")
+def api_rules_get():
+    """Reglas activas (la interfaz las consulta para actualizarse sola)."""
+    return jsonify({"rules": get_rules(), "modes": PRINT_MODES})
+
+
+@app.post("/api/rules")
+def api_rules():
+    """Cambia las reglas de impresión (las envía la web HCO o otra copia)."""
+    data = request.get_json(silent=True) or {}
+    raw = DEFAULT_RULES if data.get("default") else data.get("rules")
+    rules = set_rules(raw)
+    if rules is None:
+        return jsonify({"error": "Reglas inválidas"}), 400
+    return jsonify({"ok": True, "rules": rules})
 
 
 @app.get("/api/ping")
@@ -1128,7 +1345,7 @@ def api_print():
                 "detail": "",
             }
             try:
-                for settings, target in build_print_jobs(path, pages, tmp_dir):
+                for settings, target in build_print_jobs(path, pages, tmp_dir, rule["key"]):
                     send_to_printer(target, printer, settings)
                 ok_count += 1
             except Exception as exc:
@@ -1422,7 +1639,7 @@ def _relaunch_without_console() -> None:
     if not pythonw.is_file():
         return                      # pythonw no disponible -> continúa con consola
     subprocess.Popen(
-        [str(pythonw), os.path.abspath(sys.argv[0] or __file__)],
+        [str(pythonw), os.path.abspath(sys.argv[0] or __file__)] + sys.argv[1:],
         env=dict(os.environ, BUSCADOR_KEEP_CONSOLE="1"),
         creationflags=_NO_WINDOW, close_fds=True)
     sys.exit(0)
@@ -1469,14 +1686,84 @@ def _find_running_instance():
     return None
 
 
+def _rules_from_argv():
+    """Reglas enviadas por la web HCO: hcoprint://abrir/?r=simplex,duplex,mixto,nup
+
+    Windows pasa la URL completa como argumento. Devuelve dict validado o None."""
+    from urllib.parse import parse_qs, urlparse
+    for arg in sys.argv[1:]:
+        if not arg.lower().startswith("hcoprint:"):
+            continue
+        try:
+            values = parse_qs(urlparse(arg).query).get("r")
+        except Exception:
+            values = None
+        if values:
+            return _clean_rules(values[0])
+    return None
+
+
+def _push_rules(base_url, rules) -> bool:
+    """Envía las reglas a una copia que ya está abierta."""
+    import json
+    import urllib.request
+    try:
+        req = urllib.request.Request(
+            base_url + "/api/rules",
+            data=json.dumps({"rules": rules}).encode("utf-8"),
+            headers={"Content-Type": "application/json"}, method="POST")
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            return resp.status == 200
+    except Exception:
+        return False
+
+
+def _ensure_protocol() -> None:
+    """Poka-yoke: registra/repara hcoprint:// (HKCU, sin admin) apuntando a
+    ESTE archivo, para que el botón de la web HCO siempre lo encuentre."""
+    if os.name != "nt":
+        return
+    try:
+        import winreg
+        if getattr(sys, "frozen", False):
+            command = '"{}" "%1"'.format(sys.executable)
+        else:
+            exe = Path(sys.executable)
+            pyw = exe.with_name("pythonw.exe")
+            command = '"{}" "{}" "%1"'.format(pyw if pyw.is_file() else exe,
+                                              Path(__file__).resolve())
+        base = r"Software\Classes\hcoprint"
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base) as k:
+            winreg.SetValueEx(k, "", 0, winreg.REG_SZ, "URL:Buscador PDF HCO")
+            winreg.SetValueEx(k, "URL Protocol", 0, winreg.REG_SZ, "")
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, base + r"\shell\open\command") as k:
+            try:
+                current = winreg.QueryValueEx(k, "")[0]
+            except OSError:
+                current = None
+            if current != command:
+                winreg.SetValueEx(k, "", 0, winreg.REG_SZ, command)
+    except Exception as exc:
+        print("  No se pudo registrar hcoprint:// :", exc)
+
+
 def main():
     _relaunch_without_console()      # nunca muestra la ventana negra
     _setup_windowless_logging()
+    _ensure_protocol()               # el botón de la web siempre apunta aquí
+
+    # Reglas enviadas desde la web HCO (si vienen en el protocolo)
+    web_rules = _rules_from_argv()
+    if web_rules:
+        set_rules(web_rules)
+        print("  Reglas recibidas de la web: {}".format(web_rules))
 
     # Poka-yoke: si ya hay una copia abierta, solo se muestra en el navegador
     existing = _find_running_instance()
     if existing:
         print("  Ya hay un buscador abierto en {} — se reutiliza.".format(existing))
+        if web_rules:
+            _push_rules(existing, web_rules)
         _open_browser(existing)
         return
 
@@ -1496,6 +1783,7 @@ def main():
     print("  Carpeta de búsqueda : {}".format(get_base_dir()))
     print("  SumatraPDF          : {}".format(SUMATRA if SUMATRA else "NO ENCONTRADO ✗"))
     print("  Interfaz            : {}".format(url))
+    print("  Reglas              : {}".format(get_rules()))
     print("=" * 70)
     print("  Abre el navegador en unos segundos (Ctrl+C para salir)\n")
     threading.Timer(1.0, _open_browser, args=(url,)).start()

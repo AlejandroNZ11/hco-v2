@@ -1,168 +1,288 @@
-/* Estilos encapsulados: solo aplican dentro de <div class="hco-impresion-pdf"> */
+/* Estilos encapsulados: solo aplican dentro de <div class="hco-impresion-pdf">
+   Misma línea visual que Tracking LUP / MHE / Anomalías. */
 
 .hco-impresion-pdf {
+  width: 100%;
+
   .ipdf-page {
+    width: 100%;
+    max-width: 100%;
     box-sizing: border-box;
-    max-width: 980px;
-    margin: 0 auto;
-    padding: 16px 12px 32px;
-    color: #051039;
+    overflow-x: hidden;
+    padding: 12px 10px;
+    color: #102033;
+    background-color: #f4f7fb;
     min-height: calc(100vh - 110px);
   }
 
-  .ipdf-volver {
+  /* 1. TÍTULO + KPI */
+  .top-summary-grid {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 12px;
+    margin-bottom: 12px;
+    align-items: stretch;
+  }
+
+  .hero-card {
+    background: #ffffff;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    padding: 16px 18px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .module-pill {
+    background: #eef2f8;
+    color: #1e3a6d;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    margin-bottom: 6px;
+    display: inline-block;
+  }
+
+  .hero-card h1 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    font-weight: 800;
+    color: #0b2239;
+    line-height: 1.2;
+  }
+
+  .hero-card p {
+    margin: 0;
+    color: #64748b;
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+
+  .kpi-container-card {
+    background: #ffffff;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    padding: 10px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    display: flex;
+    gap: 8px;
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .kpi-blue-box {
+    background: linear-gradient(180deg, #0d5cab 0%, #094787 100%);
+    color: #ffffff;
+    border-radius: 10px;
+    min-width: 115px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    box-shadow: 0 4px 10px rgba(9, 71, 135, 0.18);
+  }
+  .kpi-blue-box.kpi-ok { background: linear-gradient(180deg, #16a34a 0%, #15803d 100%); box-shadow: 0 4px 10px rgba(21, 128, 61, 0.2); }
+  .kpi-blue-box.kpi-off { background: linear-gradient(180deg, #64748b 0%, #475569 100%); box-shadow: 0 4px 10px rgba(71, 85, 105, 0.2); }
+
+  .kpi-box-title {
+    font-size: 9.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    opacity: 0.95;
+    margin-bottom: 4px;
+    line-height: 1.15;
+  }
+
+  .kpi-box-value { font-size: 26px; font-weight: 800; line-height: 1; }
+  .kpi-box-texto { font-size: 15px; letter-spacing: 0.3px; }
+
+  /* TARJETAS */
+  .panel-card {
+    background: #ffffff;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    min-width: 0;
+  }
+
+  .panel-header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .panel-header h2 { margin: 0; font-size: 14px; font-weight: 800; color: #0b2239; }
+  .panel-sub { margin: 0 0 12px; color: #64748b; font-size: 12px; line-height: 1.4; }
+
+  /* 2. BARRA DE ACCIÓN */
+  .ipdf-accion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .ipdf-accion-botones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+  .btn-action-primary,
+  .btn-action-secondary {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 700;
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    border: 1px solid rgba(5, 16, 57, 0.2);
-    background: #fff;
-    color: #051039;
-    border-radius: 10px;
-    padding: 6px 12px;
-    font-weight: 600;
-    font-size: 13px;
     cursor: pointer;
-    margin-bottom: 12px;
+    text-decoration: none;
+    transition: background 0.2s, border-color 0.2s;
+    white-space: nowrap;
   }
-
-  .ipdf-hero {
-    display: flex;
-    gap: 16px;
-    align-items: center;
-    background: linear-gradient(135deg, #051039 0%, #0a1d5c 100%);
-    color: #fff;
-    border-radius: 16px;
-    padding: 20px 22px;
-    margin-bottom: 16px;
+  .btn-action-primary { background: #0f4c81; color: #ffffff; border: none; }
+  .btn-action-primary:hover { background: #145d9b; }
+  .btn-action-secondary { background: #ffffff; color: #0f4c81; border: 1px solid #cbd5e1; }
+  .btn-action-secondary:hover { background: #f1f5f9; border-color: #94a3b8; }
+  .btn-action-primary:disabled,
+  .btn-action-primary:disabled:hover {
+    background: #cbd5e1;
+    color: #64748b;
+    cursor: not-allowed;
   }
-  .ipdf-hero h1 { font-size: 1.3rem; font-weight: 700; margin: 0 0 6px; }
-  .ipdf-hero p { margin: 0; font-size: 14px; opacity: 0.9; line-height: 1.5; }
-  .ipdf-hero code { color: #ffd2d2; background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 6px; }
-  .ipdf-hero-icono {
-    flex-shrink: 0;
-    width: 56px;
-    height: 56px;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.12);
-    display: grid;
-    place-items: center;
-    font-size: 28px;
-    color: #ff4d4d;
-  }
+  .btn-action-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
 
-  .ipdf-card {
-    background: #fff;
-    border: 1px solid rgba(5, 16, 57, 0.08);
-    border-radius: 16px;
-    box-shadow: 0 8px 24px rgba(5, 16, 57, 0.06);
-    padding: 20px 22px;
-    margin-bottom: 16px;
-  }
-  .ipdf-card h2 { font-size: 1rem; font-weight: 700; margin: 0 0 10px; letter-spacing: 0.3px; }
+  .btn-abrir { height: 40px; padding: 0 20px; font-size: 13.5px; background: #e30613; }
+  .btn-abrir:hover { background: #c10510; }
+  .btn-abrir:disabled,
+  .btn-abrir:disabled:hover { background: #f19aa0; color: #fff; cursor: progress; }
 
-  .ipdf-accion { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
-
-  .ipdf-btn-principal {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    min-width: 280px;
-    border: none;
-    border-radius: 12px;
-    background: #e30613;
-    color: #fff;
-    font-weight: 700;
-    font-size: 1.1rem;
-    padding: 14px 28px;
-    cursor: pointer;
-    box-shadow: 0 6px 18px rgba(227, 6, 19, 0.3);
-    transition: background 0.15s, transform 0.15s;
-  }
-  .ipdf-btn-principal:hover:not(:disabled) { background: #c10510; transform: translateY(-1px); }
-  .ipdf-btn-principal:disabled { opacity: 0.75; cursor: progress; }
-
-  .ipdf-btn-secundario {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 8px;
-    border: none;
-    border-radius: 10px;
-    background: #051039;
-    color: #fff;
-    font-weight: 600;
-    font-size: 14px;
-    padding: 9px 16px;
-    cursor: pointer;
-  }
-  .ipdf-btn-secundario:disabled { opacity: 0.7; cursor: progress; }
-
-  .ipdf-estado { width: 100%; display: flex; justify-content: center; }
+  .ipdf-estado { display: flex; min-width: 0; }
   .ipdf-chip {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    gap: 6px 8px;
-    font-size: 13.5px;
-    border-radius: 12px;
-    padding: 8px 14px;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 7px 12px;
     background: #eef2f8;
     color: #38596e;
-    max-width: 640px;
   }
   .ipdf-chip-info { background: #e0e7ff; color: #3730a3; }
   .ipdf-chip-ok { background: #dcfce7; color: #166534; }
   .ipdf-chip-warn { background: #fef3c7; color: #92400e; }
 
-  .ipdf-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    border: none;
-    background: transparent;
-    color: inherit;
-    font-weight: 700;
-    text-decoration: underline;
-    cursor: pointer;
-    padding: 0;
-    font-size: inherit;
+  /* 3. REGLAS + INSTALACIÓN */
+  .ipdf-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
   }
+  .ipdf-grid .panel-card { margin-bottom: 0; }
 
-  .ipdf-pasos { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
-  .ipdf-pasos li { margin-bottom: 10px; }
-  .ipdf-pasos code { background: #eef2f8; padding: 1px 6px; border-radius: 6px; }
-  .ipdf-pasos a { color: #0a4fa3; }
+  .ipdf-tag { border-radius: 999px; padding: 2px 10px; font-size: 10.5px; font-weight: 800; }
+  .tag-default { background: #eef2f8; color: #1e3a6d; }
+  .tag-personal { background: #fef3c7; color: #92400e; }
 
-  .ipdf-error { margin-top: 6px; color: #b91c1c; font-size: 13px; font-weight: 600; }
+  .tabla-reglas {
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .fila-regla {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 10px;
+    align-items: center;
+    padding: 8px 12px;
+    border-top: 1px solid #eef2f6;
+  }
+  .fila-regla:first-child { border-top: none; }
+  .fila-head {
+    background: #0f4c81;
+    color: #ffffff;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+  }
+  .regla-tramo { font-size: 12.5px; font-weight: 800; color: #0b2239; }
+  .fila-regla select {
+    height: 34px;
+    padding: 0 8px;
+    border-radius: 8px;
+    border: 1px solid #dbe2ea;
+    background-color: #f8fafc;
+    color: #1e293b;
+    font-size: 12px;
+    outline: none;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .fila-regla select:focus { border-color: #0f4c81; background-color: #ffffff; }
+  .fila-regla select.select-modificado { border-color: #f59e0b; background-color: #fffbeb; }
 
-  .ipdf-aviso { display: flex; gap: 14px; align-items: center; }
-  .ipdf-aviso p { margin: 0; font-size: 14px; color: #38596e; }
-  .ipdf-aviso-icono { font-size: 34px; color: #638aa8; flex-shrink: 0; }
-
-  .ipdf-reglas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
-  .ipdf-regla { border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
+  .ipdf-regla {
+    justify-self: start;
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 11px;
+    font-weight: 700;
+  }
   .r-simplex { background: #e0f2fe; color: #075985; }
   .r-duplex { background: #e0e7ff; color: #3730a3; }
   .r-mixto { background: #f3e8ff; color: #6b21a8; }
   .r-nup { background: #fef3c7; color: #92400e; }
+  .r-nup_simplex { background: #dcfce7; color: #166534; }
+
+  .filters-actions-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .ipdf-pendiente { font-size: 11.5px; font-weight: 700; color: #b45309; }
+  .ipdf-aviso-ok { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #166534; }
+
+  .ipdf-pasos { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.55; color: #334155; }
+  .ipdf-pasos li { margin-bottom: 10px; }
+  .ipdf-pasos code { background: #eef2f8; padding: 1px 6px; border-radius: 6px; font-size: 11.5px; }
+  .ipdf-pasos a { color: #0f4c81; font-weight: 600; }
+  .ipdf-btn-zip { margin-top: 6px; }
+  .ipdf-error { margin-top: 6px; color: #b91c1c; font-size: 12px; font-weight: 600; }
+
+  .ipdf-bloqueo { display: flex; gap: 14px; align-items: center; padding: 22px 20px; }
+  .ipdf-bloqueo h2 { margin: 0 0 4px; font-size: 15px; font-weight: 800; color: #0b2239; }
+  .ipdf-bloqueo p { margin: 0; font-size: 12.5px; color: #64748b; }
+  .ipdf-bloqueo-icono { font-size: 30px; color: #94a3b8; flex-shrink: 0; }
 
   .ipdf-spinner {
-    width: 16px;
-    height: 16px;
+    width: 14px;
+    height: 14px;
     border: 2px solid rgba(255, 255, 255, 0.4);
     border-top-color: #fff;
     border-radius: 50%;
     display: inline-block;
     animation: ipdf-giro 0.8s linear infinite;
   }
-  .ipdf-chip-info .ipdf-spinner,
   .ipdf-spinner-oscuro { border-color: rgba(55, 48, 163, 0.25); border-top-color: #3730a3; }
 
+  @media (max-width: 1100px) {
+    .ipdf-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (max-width: 900px) {
+    .top-summary-grid { grid-template-columns: 1fr; }
+    .kpi-container-card { overflow-x: auto; }
+  }
+
   @media (max-width: 600px) {
-    .ipdf-hero { flex-direction: column; align-items: flex-start; }
-    .ipdf-btn-principal { min-width: 0; width: 100%; }
+    .fila-regla { grid-template-columns: 1fr; gap: 6px; }
+    .fila-head { display: none; }
   }
 }
 

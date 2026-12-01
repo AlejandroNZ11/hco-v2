@@ -1,0 +1,169 @@
+/* Estilos encapsulados: solo aplican dentro de <div class="hco-impresion-pdf"> */
+
+.hco-impresion-pdf {
+  .ipdf-page {
+    box-sizing: border-box;
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 16px 12px 32px;
+    color: #051039;
+    min-height: calc(100vh - 110px);
+  }
+
+  .ipdf-volver {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid rgba(5, 16, 57, 0.2);
+    background: #fff;
+    color: #051039;
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+    margin-bottom: 12px;
+  }
+
+  .ipdf-hero {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    background: linear-gradient(135deg, #051039 0%, #0a1d5c 100%);
+    color: #fff;
+    border-radius: 16px;
+    padding: 20px 22px;
+    margin-bottom: 16px;
+  }
+  .ipdf-hero h1 { font-size: 1.3rem; font-weight: 700; margin: 0 0 6px; }
+  .ipdf-hero p { margin: 0; font-size: 14px; opacity: 0.9; line-height: 1.5; }
+  .ipdf-hero code { color: #ffd2d2; background: rgba(255, 255, 255, 0.1); padding: 1px 6px; border-radius: 6px; }
+  .ipdf-hero-icono {
+    flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.12);
+    display: grid;
+    place-items: center;
+    font-size: 28px;
+    color: #ff4d4d;
+  }
+
+  .ipdf-card {
+    background: #fff;
+    border: 1px solid rgba(5, 16, 57, 0.08);
+    border-radius: 16px;
+    box-shadow: 0 8px 24px rgba(5, 16, 57, 0.06);
+    padding: 20px 22px;
+    margin-bottom: 16px;
+  }
+  .ipdf-card h2 { font-size: 1rem; font-weight: 700; margin: 0 0 10px; letter-spacing: 0.3px; }
+
+  .ipdf-accion { display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+
+  .ipdf-btn-principal {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-width: 280px;
+    border: none;
+    border-radius: 12px;
+    background: #e30613;
+    color: #fff;
+    font-weight: 700;
+    font-size: 1.1rem;
+    padding: 14px 28px;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(227, 6, 19, 0.3);
+    transition: background 0.15s, transform 0.15s;
+  }
+  .ipdf-btn-principal:hover:not(:disabled) { background: #c10510; transform: translateY(-1px); }
+  .ipdf-btn-principal:disabled { opacity: 0.75; cursor: progress; }
+
+  .ipdf-btn-secundario {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    border: none;
+    border-radius: 10px;
+    background: #051039;
+    color: #fff;
+    font-weight: 600;
+    font-size: 14px;
+    padding: 9px 16px;
+    cursor: pointer;
+  }
+  .ipdf-btn-secundario:disabled { opacity: 0.7; cursor: progress; }
+
+  .ipdf-estado { width: 100%; display: flex; justify-content: center; }
+  .ipdf-chip {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 8px;
+    font-size: 13.5px;
+    border-radius: 12px;
+    padding: 8px 14px;
+    background: #eef2f8;
+    color: #38596e;
+    max-width: 640px;
+  }
+  .ipdf-chip-info { background: #e0e7ff; color: #3730a3; }
+  .ipdf-chip-ok { background: #dcfce7; color: #166534; }
+  .ipdf-chip-warn { background: #fef3c7; color: #92400e; }
+
+  .ipdf-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+    padding: 0;
+    font-size: inherit;
+  }
+
+  .ipdf-pasos { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.6; }
+  .ipdf-pasos li { margin-bottom: 10px; }
+  .ipdf-pasos code { background: #eef2f8; padding: 1px 6px; border-radius: 6px; }
+  .ipdf-pasos a { color: #0a4fa3; }
+
+  .ipdf-error { margin-top: 6px; color: #b91c1c; font-size: 13px; font-weight: 600; }
+
+  .ipdf-aviso { display: flex; gap: 14px; align-items: center; }
+  .ipdf-aviso p { margin: 0; font-size: 14px; color: #38596e; }
+  .ipdf-aviso-icono { font-size: 34px; color: #638aa8; flex-shrink: 0; }
+
+  .ipdf-reglas { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .ipdf-regla { border-radius: 999px; padding: 3px 12px; font-size: 12px; font-weight: 700; }
+  .r-simplex { background: #e0f2fe; color: #075985; }
+  .r-duplex { background: #e0e7ff; color: #3730a3; }
+  .r-mixto { background: #f3e8ff; color: #6b21a8; }
+  .r-nup { background: #fef3c7; color: #92400e; }
+
+  .ipdf-spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(255, 255, 255, 0.4);
+    border-top-color: #fff;
+    border-radius: 50%;
+    display: inline-block;
+    animation: ipdf-giro 0.8s linear infinite;
+  }
+  .ipdf-chip-info .ipdf-spinner,
+  .ipdf-spinner-oscuro { border-color: rgba(55, 48, 163, 0.25); border-top-color: #3730a3; }
+
+  @media (max-width: 600px) {
+    .ipdf-hero { flex-direction: column; align-items: flex-start; }
+    .ipdf-btn-principal { min-width: 0; width: 100%; }
+  }
+}
+
+@keyframes ipdf-giro { to { transform: rotate(360deg); } }

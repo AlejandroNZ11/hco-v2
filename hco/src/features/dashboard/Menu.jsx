@@ -20,6 +20,7 @@ import {
   FaUsers,
   FaTools,
   FaLock, // <-- Agregado para el bloqueo
+  FaPrint,
 } from "react-icons/fa";
 
 import "./Menu.css";
@@ -398,6 +399,16 @@ function MenuContenido() {
             buttonText: "Entrar",
             image: "/img/toma_lotes.png",
             url: "/toma/lotes",
+            estado: "Activo",
+          },
+          {
+            title: "Buscador e Impresor PDF",
+            description: "Buscar órdenes de compra e imprimirlas con SumatraPDF (solo laptop).",
+            Icon: FaPrint,
+            accent: "accent-slate",
+            buttonText: "Entrar",
+            image: "/img/generar_rdr.png",
+            url: "/impresion_pdf",
             estado: "Activo",
           },
         ],

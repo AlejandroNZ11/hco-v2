@@ -22,12 +22,16 @@ import {
   esPendienteEnvio,
   normalizar,
   sumarDiasFecha,
+  fechaPlanPermitida,
+  primerDiaFuturo,
+  MESES_FUTURO,
   urlImagenDrive,
   TIPOS_TARJETA,
   NIVELES_RIESGO,
   EMPRESAS_RESPONSABLES,
   DIAS_MAX_FECHA_PLAN,
 } from '../../services/anomaliasService';
+import FechaPlanPicker from './FechaPlanPicker';
 import './registroanomalia.css';
 
 const DESC_MIN = 10;
@@ -238,7 +242,21 @@ function RegistroAnomaliaContenido() {
   const primeraGuardada = soloFecha(original?.fecha_planificada);
   const segundaGuardada = soloFecha(original?.segunda_fecha_planificada);
   const terceraGuardada = soloFecha(original?.tercera_fecha_planificada_elevacion);
-  const maxFecha = esSuper ? undefined : sumarDiasFecha(hoy, DIAS_MAX_FECHA_PLAN);
+  // Fechas permitidas: hasta DIAS_MAX_FECHA_PLAN días, o a más de MESES_FUTURO meses (FUTURO). El super admin no tiene límite.
+  const limitarFechas = !esSuper;
+  const fechaFueraDeRango = (valor, guardada) => limitarFechas && valor && valor !== guardada && !fechaPlanPermitida(valor, hoy);
+  const textoRangoFechas = `${sumarDiasFecha(hoy, DIAS_MAX_FECHA_PLAN).split('-').reverse().join('/')} o desde el ${primerDiaFuturo(hoy).split('-').reverse().join('/')}`;
+  const permitidoCalendario = (f) => !limitarFechas || fechaPlanPermitida(f, hoy);
+  const saltosCalendario = limitarFechas ? [{ texto: `+${MESES_FUTURO} meses`, fecha: primerDiaFuturo(hoy) }] : [];
+  const ayudaFecha = (valor, guardada) => {
+    if (fechaFueraDeRango(valor, guardada)) {
+      return <small className="fecha-plan-ayuda error">Solo hasta {DIAS_MAX_FECHA_PLAN} días o a más de {MESES_FUTURO} meses (hasta el {textoRangoFechas}).</small>;
+    }
+    if (valor && valor >= primerDiaFuturo(hoy)) {
+      return <small className="fecha-plan-ayuda futuro">Más de {MESES_FUTURO} meses: la anomalía quedará en estado FUTURO.</small>;
+    }
+    return null;
+  };
 
   const habilitaPrimera = puedeAnalizar && !cancelando && !segundaGuardada && (!primeraGuardada || primeraGuardada >= hoy || esSuper);
   const habilitaSegunda = puedeReprogramar && !cancelando && primeraGuardada && primeraGuardada < hoy && !terceraGuardada && !(segundaGuardada && segundaGuardada < hoy);
@@ -492,6 +510,10 @@ function RegistroAnomaliaContenido() {
       if (esTarjetaSeguridad && !form.nivel_riesgo) return ['Nivel de riesgo', 'Las tarjetas de SEGURIDAD requieren nivel de riesgo.'];
       if (!form.fecha_planificada) return ['Fecha planificada', 'Seleccione la fecha planificada.'];
     }
+    const rangoMsg = `Elija una fecha dentro de los próximos ${DIAS_MAX_FECHA_PLAN} días o a más de ${MESES_FUTURO} meses (estado FUTURO).`;
+    if (fechaFueraDeRango(form.fecha_planificada, primeraGuardada)) return ['Fecha planificada', rangoMsg];
+    if (fechaFueraDeRango(form.segunda_fecha_planificada, segundaGuardada)) return ['Segunda fecha', rangoMsg];
+    if (fechaFueraDeRango(form.tercera_fecha_planificada_elevacion, terceraGuardada)) return ['Fecha de elevación', rangoMsg];
     if (form.segunda_fecha_planificada !== segundaGuardada || form.comentario_segunda_fecha_planificada !== (original?.comentario_segunda_fecha_planificada || '')) {
       if (form.segunda_fecha_planificada && !comentarioOk(form.comentario_segunda_fecha_planificada)) {
         return ['Comentario de 2ª fecha', `La segunda fecha planificada requiere comentario (${COMENTARIO_MIN} a ${COMENTARIO_MAX} caracteres).`];
@@ -1008,15 +1030,16 @@ function RegistroAnomaliaContenido() {
                     {!habilitaPrimera && primeraGuardada && <FaLock className="plan-lock" />}
                   </div>
                   <div className={cls(habilitaPrimera)}>
-                    <label>Fecha {badge({editable: habilitaPrimera, texto: habilitaPrimera && maxFecha ? `HASTA ${DIAS_MAX_FECHA_PLAN} DÍAS` : undefined})}</label>
-                    <input
-                      type="date"
-                      min={hoy}
-                      max={maxFecha}
+                    <label>Fecha {badge({editable: habilitaPrimera, texto: habilitaPrimera && limitarFechas ? `${DIAS_MAX_FECHA_PLAN} DÍAS O +${MESES_FUTURO} MESES` : undefined})}</label>
+                    <FechaPlanPicker
+                      hoy={hoy}
                       value={form.fecha_planificada}
-                      onChange={(e) => set('fecha_planificada', e.target.value)}
+                      onChange={(v) => set('fecha_planificada', v)}
+                      permitido={permitidoCalendario}
+                      saltos={saltosCalendario}
                       disabled={!habilitaPrimera}
                     />
+                    {habilitaPrimera && ayudaFecha(form.fecha_planificada, primeraGuardada)}
                   </div>
                 </div>
 
@@ -1028,14 +1051,15 @@ function RegistroAnomaliaContenido() {
                   </div>
                   <div className={cls(habilitaSegunda)}>
                     <label>Fecha {badge({editable: habilitaSegunda, texto: habilitaSegunda ? 'REPROGRAMAR' : undefined})}</label>
-                    <input
-                      type="date"
-                      min={hoy}
-                      max={maxFecha}
+                    <FechaPlanPicker
+                      hoy={hoy}
                       value={form.segunda_fecha_planificada}
-                      onChange={(e) => set('segunda_fecha_planificada', e.target.value)}
+                      onChange={(v) => set('segunda_fecha_planificada', v)}
+                      permitido={permitidoCalendario}
+                      saltos={saltosCalendario}
                       disabled={!habilitaSegunda}
                     />
+                    {habilitaSegunda && ayudaFecha(form.segunda_fecha_planificada, segundaGuardada)}
                   </div>
                   <div className={cls(habilitaSegunda && form.segunda_fecha_planificada)}>
                     <label>Comentario {badge({editable: habilitaSegunda && !!form.segunda_fecha_planificada})}</label>
@@ -1058,14 +1082,15 @@ function RegistroAnomaliaContenido() {
                   </div>
                   <div className={cls(habilitaTercera)}>
                     <label>Fecha {badge({editable: habilitaTercera, texto: habilitaTercera ? 'ELEVAR' : undefined})}</label>
-                    <input
-                      type="date"
-                      min={hoy}
-                      max={maxFecha}
+                    <FechaPlanPicker
+                      hoy={hoy}
                       value={form.tercera_fecha_planificada_elevacion}
-                      onChange={(e) => set('tercera_fecha_planificada_elevacion', e.target.value)}
+                      onChange={(v) => set('tercera_fecha_planificada_elevacion', v)}
+                      permitido={permitidoCalendario}
+                      saltos={saltosCalendario}
                       disabled={!habilitaTercera}
                     />
+                    {habilitaTercera && ayudaFecha(form.tercera_fecha_planificada_elevacion, terceraGuardada)}
                   </div>
                   <div className={cls(habilitaTercera && form.tercera_fecha_planificada_elevacion)}>
                     <label>Comentario {badge({editable: habilitaTercera && !!form.tercera_fecha_planificada_elevacion})}</label>

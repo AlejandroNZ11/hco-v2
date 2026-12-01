@@ -84,6 +84,22 @@ export const sumarMesesFecha = (fechaStr, meses) => {
   return d.toISOString().slice(0, 10);
 };
 
+/** Meses hacia adelante a partir de los cuales la anomalía queda como FUTURO. */
+export const MESES_FUTURO = 3;
+
+/** Primer día que cuenta como FUTURO (hoy + 3 meses + 1 día). */
+export const primerDiaFuturo = (hoy = obtenerFechaCortaLima()) => sumarDiasFecha(sumarMesesFecha(hoy, MESES_FUTURO), 1);
+
+/**
+ * Fecha planificada permitida: dentro de los próximos DIAS_MAX_FECHA_PLAN días
+ * o a más de MESES_FUTURO meses (estado FUTURO). El tramo intermedio no se permite.
+ */
+export const fechaPlanPermitida = (fecha, hoy = obtenerFechaCortaLima()) => {
+  const f = soloFecha(fecha);
+  if (!f) return true;
+  return f <= sumarDiasFecha(hoy, DIAS_MAX_FECHA_PLAN) || f >= primerDiaFuturo(hoy);
+};
+
 /** Fecha planificada que manda hoy: 3ª (elevación) → 2ª → 1ª. */
 export const fechaPlanVigente = (d) =>
   soloFecha(d?.tercera_fecha_planificada_elevacion) ||
@@ -110,7 +126,7 @@ export const calcularEstadoAnomalia = (d, hoy = obtenerFechaCortaLima()) => {
   const vigente = fechaPlanVigente(d);
   if (!vigente) return 'ANOMALIA';
   if (vigente < hoy) return 'ATRASADO';
-  if (vigente > sumarMesesFecha(hoy, 3)) return 'FUTURO';
+  if (vigente > sumarMesesFecha(hoy, MESES_FUTURO)) return 'FUTURO';
   return 'EN PROCESO';
 };
 

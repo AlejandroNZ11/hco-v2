@@ -971,3 +971,59 @@
     }
   }
 }
+
+/* Ayuda bajo las fechas planificadas (rango permitido / estado FUTURO) */
+.fecha-plan-ayuda {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.fecha-plan-ayuda.error { color: #c0392b; }
+.fecha-plan-ayuda.futuro { color: #6d28d9; }
+
+/* Calendario de fecha planificada: días no permitidos en gris y bloqueados */
+.hco-registro-anomalia .fpp { position: relative; }
+.hco-registro-anomalia .fpp-campo { position: relative; cursor: pointer; }
+.hco-registro-anomalia .fpp-campo.disabled { cursor: not-allowed; }
+.hco-registro-anomalia .fpp-campo input { cursor: inherit; padding-right: 34px; }
+.hco-registro-anomalia .fpp-icono {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  color: #475569; pointer-events: none; font-size: 14px;
+}
+.hco-registro-anomalia .fpp-pop {
+  position: absolute; z-index: 50; top: calc(100% + 4px); left: 0;
+  width: 260px; padding: 10px; background: #fff;
+  border: 1px solid #cbd5e1; border-radius: 10px;
+  box-shadow: 0 12px 24px rgba(15, 23, 42, 0.18);
+}
+.hco-registro-anomalia .fpp-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-weight: 800; font-size: 13px; color: #0f172a; margin-bottom: 6px;
+}
+.hco-registro-anomalia .fpp-head button {
+  border: 0; background: transparent; width: 28px; height: 28px; border-radius: 6px;
+  color: #0f4c81; display: inline-flex; align-items: center; justify-content: center;
+}
+.hco-registro-anomalia .fpp-head button:hover:not(:disabled) { background: #e8f0f8; }
+.hco-registro-anomalia .fpp-head button:disabled { color: #cbd5e1; }
+.hco-registro-anomalia .fpp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.hco-registro-anomalia .fpp-dow { text-align: center; font-size: 11px; font-weight: 700; color: #475569; padding: 4px 0; }
+.hco-registro-anomalia .fpp-dia {
+  height: 30px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  font-size: 13px; font-weight: 600; color: #0f172a;
+}
+.hco-registro-anomalia .fpp-dia:hover:not(:disabled) { background: #e8f0f8; }
+.hco-registro-anomalia .fpp-dia.hoy { border-color: #94a3b8; }
+.hco-registro-anomalia .fpp-dia.sel { background: #0f4c81; color: #fff; }
+.hco-registro-anomalia .fpp-dia:disabled {
+  color: #cbd5e1; background: #f8fafc; cursor: not-allowed; text-decoration: line-through;
+}
+.hco-registro-anomalia .fpp-pie {
+  display: flex; justify-content: space-between; gap: 6px; margin-top: 8px; flex-wrap: wrap;
+}
+.hco-registro-anomalia .fpp-pie button {
+  border: 0; background: transparent; color: #0f4c81; font-size: 12px; font-weight: 700; padding: 4px 6px; border-radius: 6px;
+}
+.hco-registro-anomalia .fpp-pie button:hover { background: #e8f0f8; }

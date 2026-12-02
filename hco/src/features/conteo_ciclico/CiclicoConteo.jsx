@@ -19,7 +19,6 @@ import ModalAgregarLinea from './ModalAgregarLinea';
 import './ciclico.css';
 
 const ESPERA_ENVIO_MS = 700; // tras dejar de escribir, se manda al servidor
-const MAX_VISIBLES = 300;
 
 const TEXTO_GUARDADO = {
   ok: '✓ Guardado',
@@ -332,7 +331,7 @@ function Contenido() {
       {esMovil ? (
         <div className="cc-tarjetas">
           {!visibles.length && <div className="cc-tarjeta-vacia">{vacio}</div>}
-          {visibles.slice(0, MAX_VISIBLES).map((l, idx) => {
+          {visibles.map((l, idx) => {
             const qty = valorQty(l);
             const err = borradores[l.uuid]?.error;
             const nueva = l.line_status === 'N';
@@ -404,7 +403,7 @@ function Contenido() {
                   </td>
                 </tr>
               )}
-              {visibles.slice(0, MAX_VISIBLES).map((l, idx) => {
+              {visibles.map((l, idx) => {
                 const qty = valorQty(l);
                 const err = borradores[l.uuid]?.error;
                 const nueva = l.line_status === 'N';
@@ -435,11 +434,6 @@ function Contenido() {
               })}
             </tbody>
           </table>
-        </div>
-      )}
-      {visibles.length > MAX_VISIBLES && (
-        <div className="cc-aviso info" style={{ marginTop: 10 }}>
-          Se muestran {MAX_VISIBLES} de {visibles.length} líneas. Use el buscador o "Pendientes" para encontrar las demás.
         </div>
       )}
 

@@ -89,7 +89,7 @@ const tipoKey = (tipo: unknown): TipoKey | "" => {
 
 const TIPO_LABEL: Record<TipoKey, string> = {
   seguridad: "SEGURIDAD",
-  operacion: "OPERACION",
+  operacion: "OPERACIÓN",
   noConformidad: "NO CONFORMIDAD",
 };
 
@@ -128,116 +128,246 @@ interface Lider {
 }
 
 /* ════════════════════════════ HTML ════════════════════════════ */
+// Diseño con la paleta de Tailwind y componentes estilo Bootstrap 5 (card, badge, table-striped,
+// list-group). Todo va en estilos inline y tablas: Outlook y Gmail ignoran las clases y los <style>.
 
-const F = "font-family:Arial,Helvetica,sans-serif;";
+const FUENTE = "'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+const F = `font-family:${FUENTE};`;
 
-const tarjetaResumen = (titulo: string, valor: number, color: string) =>
-  `<td width="33%" valign="top" style="padding:6px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-      <tr><td bgcolor="${color}" align="center" style="${F}background-color:${color};color:#ffffff;font-size:14px;font-weight:bold;padding:6px;">${esc(titulo)}</td></tr>
-      <tr><td bgcolor="${color}" align="center" style="${F}background-color:${color};color:#ffffff;font-size:36px;font-weight:bold;padding:18px 6px;">${valor}</td></tr>
+// Paleta (Tailwind)
+const C = {
+  fondo: "#f1f5f9", // slate-100
+  borde: "#e2e8f0", // slate-200
+  bordeSuave: "#f1f5f9",
+  texto: "#0f172a", // slate-900
+  texto2: "#334155", // slate-700
+  muted: "#64748b", // slate-500
+  cabecera: "#0f172a",
+  zebra: "#f8fafc", // slate-50
+};
+
+type Tono = { fg: string; bg: string; borde: string };
+const TONO = {
+  rojo: { fg: "#b91c1c", bg: "#fef2f2", borde: "#fecaca" } as Tono,
+  ambar: { fg: "#b45309", bg: "#fffbeb", borde: "#fde68a" } as Tono,
+  azul: { fg: "#1d4ed8", bg: "#eff6ff", borde: "#bfdbfe" } as Tono,
+  verde: { fg: "#15803d", bg: "#f0fdf4", borde: "#bbf7d0" } as Tono,
+  rosa: { fg: "#be185d", bg: "#fdf2f8", borde: "#fbcfe8" } as Tono,
+  gris: { fg: "#475569", bg: "#f8fafc", borde: "#e2e8f0" } as Tono,
+};
+
+const TONO_TIPO: Record<TipoKey, Tono> = {
+  seguridad: TONO.verde,
+  operacion: TONO.azul,
+  noConformidad: TONO.rosa,
+};
+
+const TIPO_TITULO: Record<TipoKey, string> = {
+  seguridad: "Seguridad",
+  operacion: "Operación",
+  noConformidad: "No conformidad",
+};
+
+// Badge "subtle" de Bootstrap 5
+const badge = (texto: string, t: Tono, size = 11) =>
+  `<span style="${F}display:inline-block;background-color:${t.bg};color:${t.fg};border:1px solid ${t.borde};border-radius:999px;padding:3px 10px;font-size:${size}px;line-height:16px;font-weight:700;white-space:nowrap;">${esc(texto)}</span>`;
+
+const diasEntre = (desde: string, hasta: string) =>
+  Math.round((Date.parse(hasta + "T00:00:00Z") - Date.parse(desde + "T00:00:00Z")) / 86400000);
+
+const condicionFecha = (fechaPlan: string, hoy: string) => {
+  const d = diasEntre(hoy, fechaPlan);
+  if (d < 0) return { texto: `${-d} día${d === -1 ? "" : "s"} vencido`, color: TONO.rojo.fg };
+  if (d === 0) return { texto: "Vence hoy", color: TONO.ambar.fg };
+  if (d === 1) return { texto: "Vence mañana", color: TONO.azul.fg };
+  return { texto: `En ${d} días`, color: TONO.azul.fg };
+};
+
+// Tarjeta KPI (card con borde superior de color)
+const kpi = (titulo: string, valor: number, color: string, sub: string) =>
+  `<td class="kpi" width="33%" valign="top" style="padding:0 6px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;">
+      <tr><td bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid ${C.borde};border-top:4px solid ${color};border-radius:12px;padding:16px 18px;">
+        <div style="${F}font-size:11px;line-height:14px;font-weight:700;letter-spacing:1.2px;color:${C.muted};text-transform:uppercase;">${esc(titulo)}</div>
+        <div style="${F}font-size:34px;line-height:40px;font-weight:800;color:${color};padding-top:6px;">${valor}</div>
+        <div style="${F}font-size:12px;line-height:16px;color:${C.muted};">${esc(sub)}</div>
+      </td></tr>
     </table>
   </td>`;
 
-const th = (t: string, w: string) =>
-  `<th width="${w}" style="${F}width:${w};padding:6px 8px;border:1px solid #b7b7b7;font-size:12px;text-align:center;color:#ffffff;background-color:#081641;">${esc(t)}</th>`;
+const th = (t: string, w: string, align = "left") =>
+  `<th width="${w}" align="${align}" style="${F}width:${w};padding:10px 12px;background-color:${C.zebra};border-bottom:1px solid ${C.borde};font-size:11px;line-height:14px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};text-align:${align};">${esc(t)}</th>`;
 
-const td = (t: string, w: string, align = "center", chip?: string) => {
-  const contenido = chip
-    ? `<span style="background-color:${chip};color:#000000;font-weight:bold;padding:2px 4px;display:inline-block;">${esc(t)}</span>`
-    : esc(t);
-  return `<td width="${w}" style="${F}width:${w};padding:5px 8px;border:1px solid #b7b7b7;text-align:${align};vertical-align:middle;font-size:12px;color:#000000;word-break:break-word;">${contenido}</td>`;
-};
+const celda = (contenido: string, i: number, align = "left") =>
+  `<td valign="top" align="${align}" style="${F}padding:10px 12px;border-bottom:1px solid ${C.bordeSuave};background-color:${i % 2 ? C.zebra : "#ffffff"};font-size:13px;line-height:19px;color:${C.texto2};text-align:${align};word-break:break-word;">${contenido}</td>`;
 
-function tablaSeccion(tituloHtml: string, items: Item[]) {
+// Card de sección (card-header + table-striped)
+function tablaSeccion(tipo: TipoKey, atrasado: boolean, subtitulo: string, items: Item[], hoy: string) {
   if (!items.length) return "";
+  const tonoEstado = atrasado ? TONO.rojo : TONO.azul;
+
   const filas = items
-    .map((it) => {
-      const chip = it.atrasado ? "#ff0000" : "#ffff00";
+    .map((it, i) => {
+      const cond = condicionFecha(it.fechaPlan, hoy);
       return `<tr>
-        ${td(it.idAnomalia, "8%")}
-        ${td(TIPO_LABEL[it.tipo], "12%", "center", chip)}
-        ${td(it.ubicacion, "12%")}
-        ${td(it.zona, "10%")}
-        ${td(it.descripcion, "27%", "left")}
-        ${td(it.responsable, "17%")}
-        ${td(ddmmyyyy(it.fechaPlan), "8%")}
-        ${td(it.atrasado ? "Atrasado" : "En Proceso", "6%", "center", chip)}
+        ${celda(`<span style="font-family:Consolas,'Courier New',monospace;font-weight:700;color:${C.texto};">${esc(it.idAnomalia)}</span>`, i)}
+        ${celda(`<div style="font-weight:600;color:${C.texto};">${esc(it.ubicacion || "-")}</div><div style="font-size:12px;color:${C.muted};">${esc(it.zona || "")}</div>`, i)}
+        ${celda(esc(it.descripcion || "-"), i)}
+        ${celda(esc(it.responsable || "-"), i)}
+        ${celda(`<div style="font-weight:600;color:${C.texto};white-space:nowrap;">${ddmmyyyy(it.fechaPlan)}</div><div style="font-size:12px;font-weight:700;color:${cond.color};white-space:nowrap;">${esc(cond.texto)}</div>`, i)}
       </tr>`;
     })
     .join("");
 
-  return `<div style="margin-top:26px;margin-bottom:40px;">
-    <p style="${F}font-size:18px;color:#2b2b2b;margin:0 0 14px;">${tituloHtml} <span style="color:#64748b;font-size:14px;">(${items.length})</span></p>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:100%;">
-      <tr>
-        ${th("ID_anomalia", "8%")}${th("Tipo de Tarjeta", "12%")}${th("Ubicación", "12%")}${th("Zona", "10%")}
-        ${th("Descripción", "27%")}${th("Responsable", "17%")}${th("Fecha Plan", "8%")}${th("Estado", "6%")}
-      </tr>
-      ${filas}
+  return `<tr><td class="px" style="padding:0 28px 20px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid ${C.borde};border-radius:12px;overflow:hidden;">
+      <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:14px 16px;border-bottom:1px solid ${C.borde};border-left:4px solid ${tonoEstado.fg};">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+          <td valign="middle">
+            ${badge(TIPO_LABEL[tipo], TONO_TIPO[tipo])}&nbsp;
+            ${badge(atrasado ? "Atrasado" : "En proceso", tonoEstado)}
+            <div style="${F}padding-top:8px;font-size:15px;line-height:20px;font-weight:700;color:${C.texto};">Tarjetas de ${TIPO_TITULO[tipo].toLowerCase()} ${atrasado ? "atrasadas" : "en proceso"}</div>
+            ${subtitulo ? `<div style="${F}font-size:12px;line-height:16px;color:${C.muted};padding-top:2px;">${esc(subtitulo)}</div>` : ""}
+          </td>
+          <td valign="middle" align="right" width="60">
+            <span style="${F}display:inline-block;min-width:28px;text-align:center;background-color:${tonoEstado.fg};color:#ffffff;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:800;">${items.length}</span>
+          </td>
+        </tr></table>
+      </td></tr>
+      <tr><td style="padding:0;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:100%;">
+          <tr>${th("ID", "11%")}${th("Ubicación", "18%")}${th("Descripción", "35%")}${th("Responsable", "20%")}${th("Fecha plan", "16%")}</tr>
+          ${filas}
+        </table>
+      </td></tr>
     </table>
-  </div>`;
+  </td></tr>`;
 }
 
 function construirHtml(p: {
+  hoy: string;
   fechaReporte: string;
   fechaLimite: string;
   resumen: { atrasado: number; enProceso: number; vencenHoy: number };
   grupos: Record<"atrasado" | "enProceso", Record<TipoKey, Item[]>>;
   lideres: Lider[];
 }) {
-  const { fechaReporte, fechaLimite, resumen, grupos, lideres } = p;
-  const rango = `(vencen del ${fechaReporte} al ${fechaLimite})`;
+  const { hoy, fechaReporte, fechaLimite, resumen, grupos, lideres } = p;
+  const tipos: TipoKey[] = ["seguridad", "operacion", "noConformidad"];
 
+  const fechaLarga = (() => {
+    const t = new Intl.DateTimeFormat("es-PE", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" })
+      .format(new Date(hoy + "T12:00:00Z"));
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  })();
+
+  // Líderes (list-group)
   const lideresHtml = lideres.length
-    ? `<p style="${F}font-size:16px;font-weight:bold;color:#2b2b2b;margin:24px 0 10px;">Líderes con anomalías en estado Atrasado:</p>
-       <ul style="${F}margin-top:0;color:#2b2b2b;line-height:1.9;">
-         ${lideres
-           .map((l) =>
-             l.correo
-               ? `<li><span style="background-color:#e2e8f0;padding:4px 8px;border-radius:4px;font-weight:bold;">${esc(l.jefe)} – <a href="mailto:${esc(l.correo)}" style="color:#0f4c81;text-decoration:none;">${esc(l.correo)}</a></span></li>`
-               : `<li><span style="background-color:#fee2e2;padding:4px 8px;border-radius:4px;font-weight:bold;color:#b91c1c;">⚠️ ${esc(l.jefe)}: ${esc(l.motivo ?? "sin correo_3m")}</span></li>`,
-           )
-           .join("")}
-       </ul>`
-    : `<p style="${F}font-size:16px;font-weight:bold;color:#2b2b2b;margin:24px 0 10px;">No hay líderes con anomalías atrasadas.</p>`;
+    ? lideres
+        .map((l, i) => {
+          const ultimo = i === lideres.length - 1;
+          const borde = ultimo ? "" : `border-bottom:1px solid ${C.bordeSuave};`;
+          return l.correo
+            ? `<tr><td style="${F}padding:10px 14px;${borde}font-size:13px;line-height:18px;color:${C.texto};">
+                 <b>${esc(l.jefe)}</b><br><a href="mailto:${esc(l.correo)}" style="color:#2563eb;text-decoration:none;font-size:12px;">${esc(l.correo)}</a>
+               </td></tr>`
+            : `<tr><td bgcolor="${TONO.rojo.bg}" style="${F}padding:10px 14px;${borde}background-color:${TONO.rojo.bg};font-size:13px;line-height:18px;color:${TONO.rojo.fg};">
+                 <b>⚠️ ${esc(l.jefe)}</b><br><span style="font-size:12px;">${esc(l.motivo ?? "sin correo_3m")}</span>
+               </td></tr>`;
+        })
+        .join("")
+    : `<tr><td style="${F}padding:12px 14px;font-size:13px;color:${TONO.verde.fg};background-color:${TONO.verde.bg};">✓ No hay líderes con anomalías atrasadas.</td></tr>`;
 
-  let secciones =
-    tablaSeccion("Tarjetas de <b>seguridad</b> en estado Atrasado", grupos.atrasado.seguridad) +
-    tablaSeccion("Tarjetas de <b>operación</b> en estado Atrasado (sin afectación al Radar QHSE)", grupos.atrasado.operacion) +
-    tablaSeccion("Tarjetas de <b>no conformidad</b> en estado Atrasado", grupos.atrasado.noConformidad) +
-    tablaSeccion(`Tarjetas de <b>seguridad</b> En proceso ${rango}`, grupos.enProceso.seguridad) +
-    tablaSeccion(`Tarjetas de <b>operación</b> En proceso ${rango}`, grupos.enProceso.operacion) +
-    tablaSeccion(`Tarjetas de <b>no conformidad</b> En proceso ${rango}`, grupos.enProceso.noConformidad);
+  let secciones = "";
+  for (const t of tipos) secciones += tablaSeccion(t, true, t === "operacion" ? "Sin afectación al Radar QHSE" : "", grupos.atrasado[t], hoy);
+  for (const t of tipos) secciones += tablaSeccion(t, false, `Vencen del ${fechaReporte} al ${fechaLimite}`, grupos.enProceso[t], hoy);
 
   if (!secciones) {
-    secciones = `<p style="${F}font-size:15px;color:#2b2b2b;margin-top:25px;">No existen anomalías de tipo OPERACION, SEGURIDAD o NO CONFORMIDAD en estado EN PROCESO o ATRASADO con fecha planificada vencida o que venza en los próximos días.</p>`;
+    secciones = `<tr><td class="px" style="padding:0 28px 20px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;"><tr>
+        <td bgcolor="${TONO.verde.bg}" style="${F}background-color:${TONO.verde.bg};border:1px solid ${TONO.verde.borde};border-radius:12px;padding:16px 18px;font-size:14px;line-height:21px;color:${TONO.verde.fg};">
+          <b>✓ Todo al día.</b> No hay tarjetas de seguridad, operación o no conformidad atrasadas ni por vencer hasta el ${esc(fechaLimite)}.
+        </td>
+      </tr></table>
+    </td></tr>`;
   }
 
   return `<!DOCTYPE html>
-<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Revisión de Anomalías</title></head>
-<body style="margin:0;padding:0;background-color:#ffffff;">
-<div style="${F}background-color:#ffffff;padding:14px;color:#2b2b2b;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin:0 0 26px 0;">
-    <tr>
-      ${tarjetaResumen("ATRASADO", resumen.atrasado, "#d32f2f")}
-      ${tarjetaResumen("EN PROCESO", resumen.enProceso, "#3b82f6")}
-      ${tarjetaResumen("VENCEN HOY", resumen.vencenHoy, "#f59e0b")}
-    </tr>
-  </table>
+<html lang="es" xmlns="http://www.w3.org/1999/xhtml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<meta name="x-apple-disable-message-reformatting">
+<title>Revisión de Anomalías ${esc(fechaReporte)}</title>
+<!--[if gte mso 9]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+<style>
+  table, td { mso-table-lspace:0pt; mso-table-rspace:0pt; }
+  @media only screen and (max-width:640px) {
+    .px { padding-left:14px !important; padding-right:14px !important; }
+    .kpi { display:block !important; width:100% !important; padding:0 0 10px 0 !important; box-sizing:border-box; }
+  }
+</style>
+</head>
+<body bgcolor="${C.fondo}" style="margin:0;padding:0;background-color:${C.fondo};">
 
-  <p style="${F}font-size:16px;margin:0 0 22px;">Estimados líderes,</p>
-  <p style="${F}font-size:16px;margin:0 0 24px;">Por favor revisar el estatus de las tarjetas de anomalías.</p>
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;mso-hide:all;">
+  ${resumen.atrasado} atrasadas · ${resumen.enProceso} en proceso · ${resumen.vencenHoy} vencen hoy
+</div>
 
-  ${lideresHtml}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.fondo}" style="background-color:${C.fondo};">
+<tr><td align="center" style="padding:28px 10px;">
+
+<!--[if mso]><table role="presentation" width="760" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+<table role="presentation" width="760" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"
+       style="width:100%;max-width:760px;background-color:#ffffff;border:1px solid ${C.borde};border-radius:16px;overflow:hidden;">
+
+  <!-- Cabecera -->
+  <tr><td class="px" bgcolor="${C.cabecera}" style="background-color:${C.cabecera};padding:26px 28px;">
+    <div style="${F}font-size:11px;line-height:14px;font-weight:700;letter-spacing:1.6px;color:#94a3b8;text-transform:uppercase;">HCO · Sistema de Tarjetas de Anomalías</div>
+    <div style="${F}font-size:26px;line-height:32px;font-weight:800;color:#ffffff;padding-top:8px;">Revisión de Anomalías</div>
+    <div style="${F}font-size:14px;line-height:20px;color:#cbd5e1;padding-top:4px;">${esc(fechaLarga)}</div>
+  </td></tr>
+
+  <!-- Saludo -->
+  <tr><td class="px" style="${F}padding:24px 28px 8px;font-size:15px;line-height:23px;color:${C.texto2};">
+    Estimados líderes,<br>
+    Por favor revisar el estatus de las tarjetas de anomalías.
+  </td></tr>
+
+  <!-- KPIs -->
+  <tr><td class="px" style="padding:14px 22px 22px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+      ${kpi("Atrasado", resumen.atrasado, "#dc2626", "Fecha plan vencida")}
+      ${kpi("En proceso", resumen.enProceso, "#2563eb", `Hasta el ${fechaLimite}`)}
+      ${kpi("Vencen hoy", resumen.vencenHoy, "#d97706", fechaReporte)}
+    </tr></table>
+  </td></tr>
+
+  <!-- Líderes -->
+  <tr><td class="px" style="padding:0 28px 22px;">
+    <div style="${F}font-size:13px;line-height:18px;font-weight:700;color:${C.texto};padding-bottom:8px;">Líderes con anomalías atrasadas</div>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid ${C.borde};border-radius:10px;overflow:hidden;">
+      ${lideresHtml}
+    </table>
+  </td></tr>
+
   ${secciones}
 
-  <div style="${F}margin-top:22px;font-size:14px;color:#2b2b2b;line-height:1.45;">
-    <p>Gracias.<br>Saludos cordiales</p>
-    <p style="font-size:12px;color:#64748b;">Correo enviado automáticamente desde HCO – Sistema de Tarjetas de Anomalías. Por favor no responder a este correo.</p>
-  </div>
-</div>
-</body></html>`;
+  <!-- Pie -->
+  <tr><td class="px" bgcolor="${C.zebra}" style="${F}background-color:${C.zebra};border-top:1px solid ${C.borde};padding:18px 28px;font-size:12px;line-height:18px;color:${C.muted};">
+    Gracias. Saludos cordiales.<br>
+    Correo enviado automáticamente desde HCO · Por favor no responder a este correo.
+  </td></tr>
+
+</table>
+<!--[if mso]></td></tr></table><![endif]-->
+
+</td></tr>
+</table>
+</body>
+</html>`;
 }
 
 /* ════════════════════════════ CORREO ════════════════════════════ */
@@ -403,7 +533,7 @@ Deno.serve(async (req) => {
     if (!destinatarios.length) return json({ ok: false, error: "No hay destinatarios" }, 500);
 
     const fechaReporte = ddmmyyyy(hoy);
-    const html = construirHtml({ fechaReporte, fechaLimite: ddmmyyyy(limite), resumen, grupos, lideres });
+    const html = construirHtml({ hoy, fechaReporte, fechaLimite: ddmmyyyy(limite), resumen, grupos, lideres });
     const texto = [
       "Estimados líderes,",
       "",

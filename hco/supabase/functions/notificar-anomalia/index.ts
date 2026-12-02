@@ -38,7 +38,7 @@ const fecha = (v: unknown) => {
 };
 
 async function enviarGmail(para: string[], asunto: string, html: string, texto: string) {
-  const user = (Deno.env.get("GMAIL_USER") ?? "").trim();
+  const user = (Deno.env.get("GMAIL_USER") || "3m.hco.peru@gmail.com").trim();
   const pass = (Deno.env.get("GMAIL_APP_PASSWORD") ?? "").replace(/\s+/g, "");
   if (!user || !pass) throw new Error("Faltan los secretos GMAIL_USER y/o GMAIL_APP_PASSWORD en Supabase.");
 

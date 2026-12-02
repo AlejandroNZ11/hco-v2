@@ -436,6 +436,13 @@ entrypoint = "./functions/subir-drive/index.ts"
 # For example, if you want to serve static HTML pages in your function:
 # static_files = [ "./functions/subir-drive/*.html" ]
 
+[functions.reporte-diario-anomalias]
+enabled = true
+# La llama pg_cron con la cabecera x-cron-secret (no un usuario con sesión)
+verify_jwt = false
+import_map = "./functions/reporte-diario-anomalias/deno.json"
+entrypoint = "./functions/reporte-diario-anomalias/index.ts"
+
 [functions.rdr-imagen]
 enabled = true
 verify_jwt = false

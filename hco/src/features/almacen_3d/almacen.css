@@ -196,3 +196,68 @@
 .alm-contador-lado { flex: 0 0 auto; text-align: right; display: flex; flex-direction: column; gap: 2px; }
 .alm-contador-lado b { font-size: 13px; color: #0f172a; }
 .alm-contador-lado small { font-size: 10.5px; color: #64748b; white-space: nowrap; }
+
+/* ---------- "Solo almacén": 3D a pantalla completa ---------- */
+body.alm-sin-scroll { overflow: hidden; }
+.alm-3d-cont.completo {
+  position: fixed; inset: 0; z-index: 3000; background: #eef2f7; border-radius: 0;
+}
+.alm-3d-cont.completo .alm-3d { height: 100vh; height: 100dvh; min-height: 0; border-radius: 0; }
+.alm-3d-cont.completo .alm-3d-barra { top: max(10px, env(safe-area-inset-top)); }
+.alm-3d-cont.completo .alm-3d-pad { bottom: max(40px, calc(env(safe-area-inset-bottom) + 24px)); }
+.alm-3d-barra .alm-btn { box-shadow: 0 2px 8px rgba(15, 23, 42, 0.12); }
+
+/* Textos de ayuda según el dispositivo */
+.alm-solo-tactil { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .alm-solo-mouse { display: none; }
+  .alm-solo-tactil { display: inline; }
+}
+
+/* ---------- Celular ---------- */
+@media (max-width: 680px) {
+  .alm-wrapper { padding: 8px 8px 20px; }
+
+  /* Cabecera compacta: título arriba, buscador a todo el ancho, botones en fila deslizable */
+  .alm-header { gap: 8px; margin-bottom: 8px; }
+  .alm-titulo { gap: 8px; width: 100%; }
+  .alm-icono { width: 36px; height: 36px; font-size: 1.05rem; border-radius: 10px; }
+  .alm-titulo h1 { font-size: 1.1rem; }
+  .alm-titulo p { font-size: 0.76rem; gap: 4px; }
+  .alm-acciones { width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  .alm-acciones::-webkit-scrollbar { display: none; }
+  .alm-acciones > * { flex: 0 0 auto; }
+  .alm-buscar { flex: 1 0 170px; }
+  .alm-buscar input { width: 100%; min-width: 0; font-size: 16px; } /* 16px: el iPhone no hace zoom al escribir */
+  .alm-btn { padding: 8px 10px; font-size: 0.8rem; white-space: nowrap; }
+
+  /* Pestañas en una fila deslizable; la leyenda va debajo */
+  .alm-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 5px; margin-bottom: 8px; }
+  .alm-tabs::-webkit-scrollbar { display: none; }
+  .alm-tabs > button, .alm-tabs > select { flex: 0 0 auto; }
+  .alm-tabs > button { padding: 6px 12px; font-size: 0.8rem; }
+  .alm-leyenda { flex: 0 0 auto; flex-wrap: nowrap; margin-left: 4px; font-size: 0.72rem; white-space: nowrap; }
+
+  /* Carrusel: se desliza con el dedo, sin flechas */
+  .alm-actividades { margin-bottom: 8px; }
+  .alm-act-flecha { display: none; }
+  .alm-act { min-width: 0; padding: 8px 12px; font-size: 12.5px; }
+  .alm-act small { font-size: 9px; }
+
+  /* Lienzos a la altura de la pantalla */
+  .alm-3d { height: calc(100dvh - 250px); min-height: 360px; }
+  .alm-scroll { max-height: calc(100dvh - 230px); }
+  .alm-3d-barra { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; }
+  .alm-3d-barra .alm-btn { padding: 7px 10px; font-size: 0.78rem; }
+  .alm-3d-ayuda { left: 8px; right: 8px; bottom: 8px; font-size: 0.68rem; text-align: center; }
+
+  /* Controles de caminar más grandes para el dedo; subir/bajar a la izquierda */
+  .alm-3d-pad { right: 10px; bottom: 36px; grid-template-columns: repeat(3, 52px); gap: 6px; }
+  .alm-3d-pad button { width: 52px; height: 52px; font-size: 1.25rem; border-radius: 12px; }
+  .alm-3d-pad-alt { right: auto; left: 10px; grid-template-columns: 52px; }
+
+  /* Paneles debajo del lienzo, a todo el ancho */
+  .alm-cuerpo { gap: 8px; }
+  .alm-panel { padding: 10px; }
+  .alm-contadores-lista li { padding: 8px; }
+}

@@ -252,6 +252,41 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
   const contRef = useRef(null);
   const motor = useRef(null);
   const [caminando, setCaminando] = useState(false);
+  // "Solo almacén": el 3D ocupa toda la pantalla (sin cabecera, pestañas ni paneles)
+  const marcoRef = useRef(null);
+  const [completo, setCompleto] = useState(false);
+
+  const alternarCompleto = () => {
+    const el = marcoRef.current;
+    if (!completo) {
+      setCompleto(true);
+      // Pantalla completa real si el navegador lo permite (oculta la barra del navegador en Android);
+      // si no (iPhone), igual queda a toda la pantalla con CSS.
+      el?.requestFullscreen?.().catch(() => {});
+    } else {
+      setCompleto(false);
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    }
+  };
+
+  useEffect(() => {
+    // Si el usuario sale con el botón "atrás" o Esc del navegador, salir también del modo
+    const alCambiar = () => !document.fullscreenElement && setCompleto(false);
+    const alTecla = (e) => e.key === 'Escape' && setCompleto(false);
+    document.addEventListener('fullscreenchange', alCambiar);
+    window.addEventListener('keydown', alTecla);
+    return () => {
+      document.removeEventListener('fullscreenchange', alCambiar);
+      window.removeEventListener('keydown', alTecla);
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    };
+  }, []);
+
+  useEffect(() => {
+    // Sin scroll de la página de fondo mientras el 3D ocupa toda la pantalla
+    document.body.classList.toggle('alm-sin-scroll', completo);
+    return () => document.body.classList.remove('alm-sin-scroll');
+  }, [completo]);
 
   // ---- Crear el motor una sola vez ----
   useEffect(() => {
@@ -1190,11 +1225,15 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
   );
 
   return (
-    <div className="alm-3d-cont">
+    <div ref={marcoRef} className={`alm-3d-cont ${completo ? 'completo' : ''}`}>
       <div ref={contRef} className="alm-3d" />
       <div className="alm-3d-barra">
         <button type="button" className={`alm-btn ${caminando ? '' : 'alm-btn-sec'}`} onClick={() => setCaminando((v) => !v)}>
           {caminando ? '🛩 Vista aérea' : '🚶 Caminar'}
+        </button>
+        <button type="button" className={`alm-btn ${completo ? '' : 'alm-btn-sec'}`} onClick={alternarCompleto}
+          title={completo ? 'Volver a la página' : 'Ver solo el almacén, a pantalla completa'}>
+          {completo ? '✕ Salir' : '⛶ Solo almacén'}
         </button>
       </div>
       {caminando ? (
@@ -1206,10 +1245,16 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
           <div className="alm-3d-pad alm-3d-pad-alt">
             {boton('subir', '⤒', 'Subir (E)')}{boton('bajar', '⤓', 'Bajar (Q)')}
           </div>
-          <div className="alm-3d-ayuda">↑↓ / W S caminar (mantén para acelerar) · ←→ / A D girar · arrastra para mirar · E/Q subir y bajar · clic en una ubicación para verla</div>
+          <div className="alm-3d-ayuda">
+            <span className="alm-solo-mouse">↑↓ / W S caminar (mantén para acelerar) · ←→ / A D girar · arrastra para mirar · E/Q subir y bajar · clic en una ubicación para verla</span>
+            <span className="alm-solo-tactil">Mantén ▲▼ para caminar · ◀▶ girar · arrastra para mirar</span>
+          </div>
         </>
       ) : (
-        <div className="alm-3d-ayuda">Arrastra para girar · rueda para zoom · clic derecho para mover · “Caminar” para recorrer a pie</div>
+        <div className="alm-3d-ayuda">
+          <span className="alm-solo-mouse">Arrastra para girar · rueda para zoom · clic derecho para mover · “Caminar” para recorrer a pie</span>
+          <span className="alm-solo-tactil">1 dedo girar · pellizca zoom · 2 dedos mover</span>
+        </div>
       )}
     </div>
   );

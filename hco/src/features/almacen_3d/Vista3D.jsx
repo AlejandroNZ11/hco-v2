@@ -139,6 +139,91 @@ const crearApilador = () => {
   return g;
 };
 
+// Operario como el uniforme de planta: casco blanco, polo rojo con cinta reflectiva, pantalón negro
+// con cintas en las piernas, zapatos de seguridad y bolso cruzado. Mide ~1.75 m y mira hacia +Z.
+const crearTrabajador = () => {
+  const g = new THREE.Group();
+  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...extra });
+  const rojo = mat('#dc2626');
+  const negro = mat('#1f2937');
+  const piel = mat('#c68b59');
+  const blanco = mat('#f8fafc', { roughness: 0.4 });
+  const cinta = mat('#d9f99d', { emissive: '#a3e635', emissiveIntensity: 0.35, roughness: 0.3 });
+  const plata = mat('#cbd5e1', { metalness: 0.6, roughness: 0.3 });
+  const pieza = (geo, m, x, y, z, rx = 0, rz = 0) => {
+    const o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z);
+    o.rotation.set(rx, 0, rz);
+    g.add(o);
+    return o;
+  };
+  // piernas, cintas reflectivas y zapatos
+  [-0.11, 0.11].forEach((x) => {
+    pieza(new THREE.BoxGeometry(0.17, 0.82, 0.2), negro, x, 0.47, 0);
+    [0.3, 0.4].forEach((y) => pieza(new THREE.BoxGeometry(0.18, 0.04, 0.21), y === 0.3 ? plata : cinta, x, y, 0));
+    pieza(new THREE.BoxGeometry(0.18, 0.09, 0.3), negro, x, 0.045, 0.04);
+  });
+  // torso (polo rojo) con cinta reflectiva a la altura del pecho
+  pieza(new THREE.BoxGeometry(0.46, 0.6, 0.26), rojo, 0, 1.18, 0);
+  pieza(new THREE.BoxGeometry(0.47, 0.05, 0.27), cinta, 0, 1.1, 0);
+  pieza(new THREE.BoxGeometry(0.47, 0.025, 0.27), plata, 0, 1.1, 0.002);
+  // bolso cruzado (correa azul en diagonal y bolso a la cadera)
+  pieza(new THREE.BoxGeometry(0.06, 0.72, 0.02), mat('#1e3a8a'), 0.02, 1.2, 0.14, 0, 0.75);
+  pieza(new THREE.BoxGeometry(0.2, 0.16, 0.1), mat('#1e3a8a'), 0.24, 0.95, 0.1);
+  // brazos: manga roja y antebrazo
+  [-1, 1].forEach((s) => {
+    pieza(new THREE.BoxGeometry(0.13, 0.24, 0.16), rojo, s * 0.3, 1.36, 0, 0, s * 0.12);
+    pieza(new THREE.BoxGeometry(0.1, 0.36, 0.11), piel, s * 0.33, 1.05, 0.02, 0, s * 0.08);
+  });
+  // cuello, cabeza y casco
+  pieza(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 12), piel, 0, 1.52, 0);
+  pieza(new THREE.SphereGeometry(0.12, 18, 14), piel, 0, 1.63, 0);
+  pieza(new THREE.SphereGeometry(0.14, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), blanco, 0, 1.68, 0);
+  pieza(new THREE.CylinderGeometry(0.17, 0.17, 0.015, 20), blanco, 0, 1.68, 0.02);
+  return g;
+};
+
+// Cartel del contador: nombre arriba y "ficha · % · hace X" abajo.
+const cartelPersona = (titulo, sub, color) => {
+  const c = document.createElement('canvas');
+  const g0 = c.getContext('2d');
+  g0.font = 'bold 34px Segoe UI, Arial';
+  const w1 = g0.measureText(titulo).width;
+  g0.font = '600 26px Segoe UI, Arial';
+  const w = Math.max(200, Math.ceil(Math.max(w1, g0.measureText(sub).width)) + 48);
+  c.width = w;
+  c.height = 112;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(15,23,42,0.9)';
+  g.beginPath();
+  g.roundRect(4, 4, w - 8, 92, 14);
+  g.fill();
+  g.fillStyle = color;
+  g.fillRect(4, 4, 12, 92); // franja de color (activo / inactivo)
+  // piquito hacia abajo
+  g.fillStyle = 'rgba(15,23,42,0.9)';
+  g.beginPath();
+  g.moveTo(w / 2 - 12, 96);
+  g.lineTo(w / 2 + 12, 96);
+  g.lineTo(w / 2, 110);
+  g.fill();
+  g.textAlign = 'center';
+  g.fillStyle = '#fff';
+  g.font = 'bold 34px Segoe UI, Arial';
+  g.fillText(titulo, w / 2 + 4, 42);
+  g.fillStyle = '#cbd5e1';
+  g.font = '600 26px Segoe UI, Arial';
+  g.fillText(sub, w / 2 + 4, 80);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  const alto = 0.75;
+  s.scale.set(alto * (w / 112), alto, 1);
+  s.center.set(0.5, 0);
+  s.renderOrder = 12;
+  return s;
+};
+
 const liberar = (obj) => {
   obj.traverse((o) => {
     o.geometry?.dispose?.();
@@ -163,7 +248,7 @@ const caja = (sx, sy, sz, color, x, y, z, opciones = {}) => {
   return m;
 };
 
-export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar, onHover }) {
+export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar, onHover, personas = null, enfoque = null }) {
   const contRef = useRef(null);
   const motor = useRef(null);
   const [caminando, setCaminando] = useState(false);
@@ -236,6 +321,11 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         camera.lookAt(camera.position.clone().add(dir));
       } else {
         controls.update();
+      }
+      // Pulso de los anillos bajo los contadores
+      if (m.anillos?.length) {
+        const k = 1 + 0.18 * Math.sin(performance.now() / 260);
+        m.anillos.forEach((a) => a.scale.set(k, k, 1));
       }
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
@@ -958,6 +1048,109 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     m.camera.position.set(xPasillo, Math.max(pos.y + 0.6, ALTURA_OJOS), pos.z - Math.max(4, c.h * 2.5));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seleccion, cfg, ocupacion]);
+
+  // ---- Contadores (actividad Cíclico): operario en el pasillo frente a la ubicación que cuenta ----
+  // Dónde se para una persona para una ubicación: pegado a la cara del rack, del lado de su pasillo.
+  const posPersona = (m, cod) => {
+    const { F, A, xRack, cajas, dist } = m.dims;
+    const [a, b] = cod.split('-');
+    const r = leerRack(a);
+    const c = cajas[cod];
+    if (xRack[r] == null || !c) return null;
+    const lado = ladoDe(cfg, dist, r);
+    return {
+      x: lado < 0 ? xRack[r] - 0.65 : xRack[r] + F + 0.65,
+      z: c.z ?? (filaDe(cfg, r, +b) - 0.5) * A,
+      lado,
+      caja: c,
+      xCaja: xRack[r] + F / 2,
+    };
+  };
+
+  useEffect(() => {
+    const m = motor.current;
+    if (!m || !m.dims) return;
+    if (m.grupoPersonas) {
+      m.scene.remove(m.grupoPersonas);
+      liberar(m.grupoPersonas);
+      m.grupoPersonas = null;
+      m.anillos = [];
+    }
+    if (!personas?.length) return;
+    const grupo = new THREE.Group();
+    const anillos = [];
+    const porUbic = {};
+    personas.forEach((pe) => {
+      const pos = posPersona(m, pe.ubic);
+      if (!pos) return;
+      const k = (porUbic[pe.ubic] = (porUbic[pe.ubic] ?? -1) + 1); // varias personas en el mismo sitio
+      const z = pos.z + k * 0.75;
+      const color = pe.inactivo ? '#94a3b8' : '#22c55e';
+
+      const t = crearTrabajador();
+      t.position.set(pos.x, 0, z);
+      t.rotation.y = (-pos.lado * Math.PI) / 2; // mirando al rack
+      if (pe.inactivo) {
+        t.traverse((o) => {
+          if (o.material) {
+            o.material.transparent = true;
+            o.material.opacity = 0.4;
+          }
+        });
+      }
+      grupo.add(t);
+
+      // anillo en el piso que late
+      const anillo = new THREE.Mesh(
+        new THREE.RingGeometry(0.38, 0.5, 32),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      anillo.rotation.x = -Math.PI / 2;
+      anillo.position.set(pos.x, 0.03, z);
+      grupo.add(anillo);
+      if (!pe.inactivo) anillos.push(anillo);
+
+      // ubicación que está contando, resaltada en el rack (nivel exacto)
+      if (k === 0) {
+        const c = pos.caja;
+        const marca = new THREE.Mesh(
+          new THREE.BoxGeometry(m.dims.F + 0.12, c.h + 0.06, (c.l ?? m.dims.A) + 0.06),
+          new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false }),
+        );
+        marca.position.set(pos.xCaja, c.y0 + c.h / 2, pos.z);
+        marca.add(new THREE.LineSegments(
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(m.dims.F + 0.14, c.h + 0.08, (c.l ?? m.dims.A) + 0.08)),
+          new THREE.LineBasicMaterial({ color: pe.inactivo ? '#475569' : '#15803d' }),
+        ));
+        grupo.add(marca);
+      }
+
+      const cartel = cartelPersona(pe.nombre, pe.sub, color);
+      cartel.position.set(pos.x, 2.05 + k * 0.9, z);
+      grupo.add(cartel);
+    });
+    m.scene.add(grupo);
+    m.grupoPersonas = grupo;
+    m.anillos = anillos;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [personas, cfg, ocupacion, clientes, modoColor]);
+
+  // ---- Ir con la cámara hasta un contador (clic en la lista) ----
+  useEffect(() => {
+    const m = motor.current;
+    if (!m || !m.dims || !enfoque?.ubic) return;
+    const pos = posPersona(m, enfoque.ubic);
+    if (!pos) return;
+    if (m.walk.activo) {
+      m.camera.position.set(pos.x + pos.lado * 1.2, ALTURA_OJOS, pos.z - 4);
+      m.walk.yaw = Math.atan2(-pos.lado * 1.2, 4);
+      m.walk.pitch = 0;
+      return;
+    }
+    m.controls.target.set(pos.x, 1, pos.z);
+    m.camera.position.set(pos.x + pos.lado * 5, 6, pos.z - 7);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enfoque]);
 
   // ---- Entrar / salir del modo caminar ----
   useEffect(() => {

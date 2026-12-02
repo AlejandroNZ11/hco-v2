@@ -1,5 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FaWarehouse, FaSave, FaSearch, FaFileExcel, FaFileUpload, FaLock, FaTimes, FaUndoAlt } from 'react-icons/fa';
+import {
+  FaWarehouse, FaSave, FaSearch, FaFileExcel, FaFileUpload, FaLock, FaTimes, FaUndoAlt,
+  FaClipboardCheck, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight,
+} from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { cargarConfigAlmacen, guardarConfigAlmacen } from '../../services/almacenService';
 import {
@@ -8,6 +11,8 @@ import {
 } from './almacenModelo';
 import { AlzadoRack, Planta } from './Vista2D';
 import EditorConfig from './EditorConfig';
+import ContadoresCiclico from './ContadoresCiclico';
+import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import './almacen.css';
 
 const Vista3D = lazy(() => import('./Vista3D'));
@@ -18,6 +23,16 @@ const VISTAS = [
   ['3d', '3D'],
   ['config', 'Configurar'],
 ];
+
+// Carrusel de actividades sobre el almacén. Solo "Cíclico" está lista; el resto llegará después.
+const ACTIVIDADES = [
+  { k: 'ciclico', t: 'Cíclico', icono: FaClipboardCheck, lista: true },
+  { k: 'recepcion', t: 'Recepción', icono: FaTruckLoading },
+  { k: 'picking', t: 'Picking', icono: FaDolly },
+  { k: 'despacho', t: 'Despacho', icono: FaShippingFast },
+  { k: 'reposicion', t: 'Reposición', icono: FaExchangeAlt },
+];
+const MSG_SIN_ACCESO_ACT = 'Solo administradores y supervisores pueden ver la actividad de los contadores.';
 
 const MSG_SIN_ACCESO = 'No tienes acceso: solo el rol Superadministrador puede configurar el almacén.';
 
@@ -84,6 +99,11 @@ export default function Almacen3D() {
   const modoColor = 'cliente'; // futuro: condición, rotación
   const [tip, setTip] = useState(null);
   const archivoRef = useRef(null);
+  const carruselRef = useRef(null);
+  const [verActividades] = useState(() => obtenerUsuarioCiclico().esAdmin);
+  const [actividad, setActividad] = useState(null); // 'ciclico' | null
+  const [personas, setPersonas] = useState(null);
+  const [enfoque, setEnfoque] = useState(null);
 
   useEffect(() => {
     cargarConfigAlmacen().then((r) => {
@@ -119,6 +139,19 @@ export default function Almacen3D() {
   };
 
   const descartar = () => setCfgInterno(JSON.parse(guardada));
+
+  const elegirActividad = (a) => {
+    if (!a.lista) return setAviso(`${a.t}: próximamente.`);
+    if (!verActividades) return setAviso(MSG_SIN_ACCESO_ACT);
+    if (actividad === a.k) return setActividad(null);
+    setActividad(a.k);
+    if (vista !== '3d') setVista('3d');
+  };
+  const moverCarrusel = (d) => carruselRef.current?.scrollBy({ left: d * 220, behavior: 'smooth' });
+  const enfocar = useCallback((ubic) => {
+    setVista('3d');
+    setEnfoque({ ubic, n: Date.now() }); // n = repetir el mismo enfoque
+  }, []);
 
   const seleccionarUbicacion = useCallback((cod) => {
     const { rack: r, prof: p } = separarCodigo(cod);
@@ -274,6 +307,27 @@ export default function Almacen3D() {
         )}
       </nav>
 
+      <div className="alm-actividades">
+        <button type="button" className="alm-act-flecha" onClick={() => moverCarrusel(-1)} aria-label="Anterior"><FaChevronLeft /></button>
+        <div className="alm-act-pista" ref={carruselRef}>
+          {ACTIVIDADES.map((a) => {
+            const Icono = a.icono;
+            const bloqueada = a.lista && !verActividades;
+            return (
+              <button key={a.k} type="button" onClick={() => elegirActividad(a)}
+                className={`alm-act ${actividad === a.k ? 'activo' : ''} ${a.lista ? '' : 'pronto'}`}
+                title={!a.lista ? 'Próximamente' : bloqueada ? MSG_SIN_ACCESO_ACT : `Ver ${a.t} en el almacén`}>
+                <Icono className="alm-act-icono" />
+                <span>{a.t}</span>
+                {!a.lista && <small>Próximamente</small>}
+                {bloqueada && <FaLock className="alm-act-candado" />}
+              </button>
+            );
+          })}
+        </div>
+        <button type="button" className="alm-act-flecha" onClick={() => moverCarrusel(1)} aria-label="Siguiente"><FaChevronRight /></button>
+      </div>
+
       <div className="alm-cuerpo">
         <main className="alm-lienzo">
           {vista === 'planta' && (
@@ -288,11 +342,16 @@ export default function Almacen3D() {
           {vista === '3d' && (
             <Suspense fallback={<p className="alm-cargando">Cargando 3D…</p>}>
               <Vista3D cfg={cfg} ocupacion={ocupacion} clientes={clientes} modoColor={modoColor}
-                seleccion={seleccion} onSeleccionar={seleccionarUbicacion} onHover={hover3d} />
+                seleccion={seleccion} onSeleccionar={seleccionarUbicacion} onHover={hover3d}
+                personas={actividad === 'ciclico' ? personas : null} enfoque={enfoque} />
             </Suspense>
           )}
           {vista === 'config' && puedeConfigurar && <EditorConfig cfg={cfg} setCfg={setCfg} />}
         </main>
+
+        {actividad === 'ciclico' && verActividades && vista !== 'config' && (
+          <ContadoresCiclico validas={validas} onPersonas={setPersonas} onEnfocar={enfocar} onCerrar={() => setActividad(null)} />
+        )}
 
         {selProf && vista !== 'config' && infoSel && (
           <aside className="alm-panel">

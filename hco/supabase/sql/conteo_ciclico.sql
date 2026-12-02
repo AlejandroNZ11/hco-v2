@@ -865,6 +865,10 @@ $$;
 --    Se mantiene solo con triggers; ninguna RPC cambia.
 -- ---------------------------------------------------------------------------------
 alter table public.ciclico_fichas add column if not exists lineas_pendientes integer not null default 0;
+-- Dónde está el contador: ubicación de la última línea que contó (o la primera de la ficha si aún
+-- no cuenta nada) y cuándo. Se llenan solas con los triggers; se vacían al salir de En progreso.
+alter table public.ciclico_fichas add column if not exists ultima_ubic text;
+alter table public.ciclico_fichas add column if not exists ultima_ubic_en timestamptz;
 
 create or replace function public.ciclico_pendientes_de(p_load_code text, p_conteo smallint, p_estado smallint)
 returns integer
@@ -889,6 +893,11 @@ set search_path = public
 as $$
 begin
   new.lineas_pendientes := public.ciclico_pendientes_de(new.load_code, new.check_status, new.order_status);
+  -- La posición del contador solo vale mientras la ficha está En progreso
+  if new.order_status <> 2 then
+    new.ultima_ubic := null;
+    new.ultima_ubic_en := null;
+  end if;
   return new;
 end;
 $$;
@@ -908,6 +917,30 @@ begin
      set lineas_pendientes = public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status)
    where f.load_code in (select distinct load_code from nuevas)
      and f.lineas_pendientes is distinct from public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status);
+
+  -- Última ubicación contada (para ver al contador en el Almacén 3D).
+  -- Solo avanza: un envío viejo que llega tarde (sin internet) no la hace retroceder.
+  update public.ciclico_fichas f
+     set ultima_ubic = u.ubic_code, ultima_ubic_en = u.t
+    from (
+      select distinct on (n.load_code) n.load_code, n.ubic_code,
+             case n.check_status when 1 then n.date_time_1 when 2 then n.date_time_2 else n.date_time_3 end as t
+        from nuevas n
+        join public.ciclico_fichas f2 on f2.load_code = n.load_code and f2.check_status = n.check_status
+       where (case n.check_status when 1 then n.check1_qty when 2 then n.check2_qty else n.check3_qty end) is not null
+       order by n.load_code, t desc nulls last
+    ) u
+   where f.load_code = u.load_code and f.order_status = 2 and u.t is not null
+     and (f.ultima_ubic_en is null or u.t > f.ultima_ubic_en);
+
+  -- Recién tomada y sin nada contado: se ubica en la primera línea de la ficha
+  update public.ciclico_fichas f
+     set ultima_ubic = (
+           select l.ubic_code from public.ciclico_lineas l
+            where l.load_code = f.load_code and l.check_status = f.check_status
+            order by l.id limit 1)
+   where f.load_code in (select distinct load_code from nuevas)
+     and f.order_status = 2 and f.ultima_ubic is null;
   return null;
 end;
 $$;
@@ -923,3 +956,24 @@ drop function if exists public.ciclico_pendientes_de(text, smallint);
 update public.ciclico_fichas f
    set lineas_pendientes = public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status)
  where f.lineas_pendientes is distinct from public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status);
+
+-- Posición inicial de los contadores que ya están En progreso
+update public.ciclico_fichas f
+   set ultima_ubic = x.ubic_code, ultima_ubic_en = x.t
+  from (
+    select distinct on (l.load_code) l.load_code, l.ubic_code,
+           case l.check_status when 1 then l.date_time_1 when 2 then l.date_time_2 else l.date_time_3 end as t
+      from public.ciclico_lineas l
+      join public.ciclico_fichas f2 on f2.load_code = l.load_code and f2.check_status = l.check_status
+     where f2.order_status = 2
+       and (case l.check_status when 1 then l.check1_qty when 2 then l.check2_qty else l.check3_qty end) is not null
+     order by l.load_code, t desc nulls last
+  ) x
+ where f.load_code = x.load_code and f.ultima_ubic is null;
+
+update public.ciclico_fichas f
+   set ultima_ubic = (
+         select l.ubic_code from public.ciclico_lineas l
+          where l.load_code = f.load_code and l.check_status = f.check_status
+          order by l.id limit 1)
+ where f.order_status = 2 and f.ultima_ubic is null;

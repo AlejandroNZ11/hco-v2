@@ -350,11 +350,16 @@
 
   @media (max-width: 992px) {
     .cc-texto-extra { display: none; }
-    .cc-top { gap: 8px; margin-bottom: 8px; }
+    /* Tablet: título + avance arriba, estados en una fila debajo a todo el ancho */
+    .cc-top { grid-template-columns: 1fr; gap: 8px; margin-bottom: 8px; }
     .cc-hero { padding: 10px 14px; }
     .cc-hero h1 { font-size: 18px; }
-    .cc-kpis { padding: 8px; }
-    .cc-kpi { padding: 6px 8px; min-width: 80px; }
+    .cc-hero-cuerpo { flex-wrap: wrap; gap: 10px 16px; }
+    .cc-hero-info { flex: 1 1 180px; }
+    .cc-avance-dia { flex: 1 1 320px; max-width: 460px; margin: 0; padding: 8px 12px; gap: 10px; }
+    .cc-avance-dia-pct { font-size: 26px; min-width: 64px; }
+    .cc-kpis { padding: 8px; flex-wrap: nowrap; }
+    .cc-kpi { padding: 6px 8px; min-width: 0; flex: 1 1 0; }
     .cc-kpi strong { font-size: 20px; }
     .cc-leyenda { margin-bottom: 8px; padding: 6px 16px; }
     .cc-card { margin-bottom: 8px; }
@@ -389,7 +394,10 @@
     .cc-kpi .cc-texto-corto { display: block; font-size: 10px; font-weight: 700; }
     .cc-kpi .cc-kpi-pct { font-size: 9.5px; }
     .cc-hero-cuerpo { flex-direction: column; align-items: stretch; gap: 6px; }
-    .cc-avance-dia { flex-basis: auto; width: 100%; padding: 8px 10px; gap: 10px; }
+    /* En columna, el flex-basis de tablet se volvería ALTO: aquí cada bloque mide lo que su contenido */
+    .cc-hero-info { flex: none; }
+    .cc-avance-dia { flex: none; width: 100%; max-width: none; padding: 8px 10px; gap: 10px; }
+    .cc-avance-dia-chips span { font-size: 10px; padding: 1px 6px; }
     .cc-avance-dia-pct { font-size: 22px; min-width: 52px; }
     .cc-card { padding: 8px 10px; margin-bottom: 6px; }
 

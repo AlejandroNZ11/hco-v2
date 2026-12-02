@@ -60,7 +60,8 @@ const porcentaje = (parte, total) => (total > 0 ? Math.round((parte * 100) / tot
 
 function BarraAvance({ valor, alto = 8 }) {
   const v = Math.max(0, Math.min(100, valor));
-  const color = v >= 100 ? '#16a34a' : v >= 50 ? '#2563eb' : v > 0 ? '#f59e0b' : '#cbd5e1';
+  // Semáforo: rojo < 50% · amarillo 50–99% · verde 100%
+  const color = v >= 100 ? '#16a34a' : v >= 50 ? '#f59e0b' : '#dc2626';
   return (
     <div className="cc-barra" style={{ height: alto }} role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
       <div className="cc-barra-relleno" style={{ width: `${v}%`, background: color }} />

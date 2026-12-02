@@ -19,6 +19,7 @@ import { visionRoutes } from "./visionRoutes";
 import { almacenRoutes } from "./almacenRoutes";
 import { ciclicoRoutes } from "./ciclicoRoutes";
 import { impresionPdfRoutes } from "./impresionPdfRoutes";
+import { versionesItRoutes } from "./versionesItRoutes";
 
 export const router = createBrowserRouter([
   {
@@ -44,6 +45,7 @@ export const router = createBrowserRouter([
       ...almacenRoutes,
       ...ciclicoRoutes,
       ...impresionPdfRoutes,
+      ...versionesItRoutes,
     
     ],
   },

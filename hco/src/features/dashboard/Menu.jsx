@@ -21,6 +21,7 @@ import {
   FaTools,
   FaLock, // <-- Agregado para el bloqueo
   FaPrint,
+  FaFileAlt,
 } from "react-icons/fa";
 
 import "./Menu.css";
@@ -327,6 +328,17 @@ function MenuContenido() {
             url: "/impresion_pdf",
             estado: "Activo",
             permisos: "ADMIN, SUPERVISOR, SUPERADMIN",
+          },
+          {
+            title: "Versiones de IT",
+            description: "Dar seguimiento a versiones de Instructivo de Trabajo.",
+            Icon: FaFileAlt,
+            accent: "accent-blue",
+            buttonText: "Entrar",
+            image: "/img/version_it.png",
+            url: "/versiones_it/tracking",
+            estado: "Activo",
+            permisos: "SUPERVISOR, SUPERADMIN",
           },
           {
             title: "Oficina Logística",

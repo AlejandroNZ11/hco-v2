@@ -30,7 +30,45 @@ const fechaDia = (f) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
-const ICONO_ESTADO = { 1: FaMinusCircle, 2: FaPlayCircle, 3: FaTimesCircle, 4: FaCheckCircle };
+/** La ficha ya no necesita más conteos: Conforme, o No conforme tras el 3er conteo. */
+const fichaCerrada = (f) => f.order_status === 4 || (f.order_status === 3 && Number(f.check_status) >= 3);
+/** No conforme en 1er/2do conteo: falta recontar sus faltantes/sobrantes en el siguiente conteo. */
+const faltaRecontar = (f) => f.order_status === 3 && Number(f.check_status) < 3;
+
+/**
+ * Líneas hechas de la ficha según los conteos. Las líneas por recontar (No conforme en 1er o 2do
+ * conteo) siguen pendientes, así que la ficha solo llega a 100% cuando ya no requiere otro conteo.
+ */
+function avanceFicha(f) {
+  const total = Number(f.lineas) || 0;
+  if (f.lineas_pendientes !== undefined && f.lineas_pendientes !== null) {
+    return Math.min(total, Math.max(0, total - Number(f.lineas_pendientes)));
+  }
+  if (fichaCerrada(f)) return total; // aún sin el dato del servidor
+  if (f.order_status === 1 && Number(f.check_status) === 1) return 0;
+  return null;
+}
+
+/** Qué le falta a la ficha, en palabras. */
+function etapaFicha(f) {
+  if (fichaCerrada(f)) return { texto: 'Cerrada', clase: 'ok' };
+  if (faltaRecontar(f)) return { texto: `Falta ${nombreConteo(Number(f.check_status) + 1)}`, clase: 'error' };
+  return { texto: `En ${nombreConteo(f.check_status)}`, clase: 'info' };
+}
+
+const porcentaje = (parte, total) => (total > 0 ? Math.round((parte * 100) / total) : 0);
+
+function BarraAvance({ valor, alto = 8 }) {
+  const v = Math.max(0, Math.min(100, valor));
+  const color = v >= 100 ? '#16a34a' : v >= 50 ? '#2563eb' : v > 0 ? '#f59e0b' : '#cbd5e1';
+  return (
+    <div className="cc-barra" style={{ height: alto }} role="progressbar" aria-valuenow={v} aria-valuemin={0} aria-valuemax={100}>
+      <div className="cc-barra-relleno" style={{ width: `${v}%`, background: color }} />
+    </div>
+  );
+}
+
+const ICONO_ESTADO ={ 1: FaMinusCircle, 2: FaPlayCircle, 3: FaTimesCircle, 4: FaCheckCircle };
 const COLOR_ICONO = { 1: '#6c757d', 2: '#ffc107', 3: '#dc3545', 4: '#198754' };
 
 /** Círculo de estado (mismo diseño que el sistema anterior). conTexto muestra además el nombre. */
@@ -131,6 +169,22 @@ function Contenido() {
     return c;
   }, [base]);
 
+  // Avance del día: líneas contadas de las fichas registradas hoy
+  const avanceDia = useMemo(() => {
+    const hoy = fechaDia(new Date());
+    const r = { fichas: 0, total: 0, hechas: 0, cerradas: 0, recontar: 0, enCurso: 0 };
+    (fichas || []).forEach((f) => {
+      if (fechaDia(f.registry_date) !== hoy) return;
+      r.fichas += 1;
+      r.total += Number(f.lineas) || 0;
+      r.hechas += avanceFicha(f) || 0;
+      if (fichaCerrada(f)) r.cerradas += 1;
+      else if (faltaRecontar(f)) r.recontar += 1;
+      else r.enCurso += 1;
+    });
+    return { ...r, pct: porcentaje(r.hechas, r.total) };
+  }, [fichas]);
+
   const filtradas = useMemo(
     () => (filtros.estado === 'all' ? base : base.filter((f) => String(f.order_status) === filtros.estado)),
     [base, filtros.estado],
@@ -188,7 +242,7 @@ function Contenido() {
     ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo, 'No conf.'],
     ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo, 'Conforme'],
   ];
-  const columnas = usuario.esAdmin ? 11 : 8;
+  const columnas = usuario.esAdmin ? 13 : 10;
 
   return (
     <div className="cc-page">
@@ -200,11 +254,35 @@ function Contenido() {
             {online ? <IndicadorEnVivo estado={estadoRealtime} /> : <span className="cc-pill warn">Sin internet · datos guardados</span>}
             {actualizando && <span className="cc-pill warn">Actualizando…</span>}
           </div>
-          <h1>Conteo Cíclico</h1>
-          <p>
-            Toque el estado de una ficha para contarla.
-            <span className="cc-texto-extra"> El conteo es ciego: no se muestra la cantidad del sistema.</span>
-          </p>
+          <div className="cc-hero-cuerpo">
+            <div className="cc-hero-info">
+              <h1>Conteo Cíclico</h1>
+              <p>
+                Toque el estado de una ficha para contarla.
+                <span className="cc-texto-extra"> El conteo es ciego: no se muestra la cantidad del sistema.</span>
+              </p>
+            </div>
+            <div
+              className="cc-avance-dia"
+              title="Líneas hechas de las fichas registradas hoy. Las líneas que deben recontarse en el 2do o 3er conteo siguen pendientes hasta contarlas."
+            >
+              <div className="cc-avance-dia-pct">{avanceDia.pct}%</div>
+              <div className="cc-avance-dia-cuerpo">
+                <div className="cc-avance-dia-cab">
+                  <span>Avance del día</span>
+                  <b>{avanceDia.fichas ? `${avanceDia.hechas} / ${avanceDia.total} líneas` : 'Sin fichas hoy'}</b>
+                </div>
+                <BarraAvance valor={avanceDia.pct} alto={10} />
+                {avanceDia.fichas > 0 && (
+                  <div className="cc-avance-dia-chips">
+                    <span className="ok">{avanceDia.cerradas} cerrada(s)</span>
+                    <span className="info">{avanceDia.enCurso} en conteo</span>
+                    {avanceDia.recontar > 0 && <span className="error">{avanceDia.recontar} por recontar</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
         </section>
         <section className="cc-card cc-kpis">
           {kpiDef.map(([k, t, color, fondo, corto]) => (
@@ -219,6 +297,7 @@ function Contenido() {
               <span className="cc-texto-largo">{t}</span>
               <span className="cc-texto-corto">{corto}</span>
               <strong>{kpis[k] || 0}</strong>
+              <em className="cc-kpi-pct">{porcentaje(kpis[k] || 0, kpis.all)}%</em>
             </div>
           ))}
         </section>
@@ -308,6 +387,8 @@ function Contenido() {
                 <th>Estado</th>
                 <th>Ficha</th>
                 {usuario.esAdmin && <th>Líneas</th>}
+                <th>Avance</th>
+                <th>% Avance</th>
                 <th>Conteo</th>
                 <th>Registrado</th>
                 <th>1er conteo</th>
@@ -332,6 +413,9 @@ function Contenido() {
               )}
               {visibles.map((f, i) => {
                 const mia = f.order_status === 2 && f.order_by === usuario.dni;
+                const hechas = avanceFicha(f);
+                const pct = hechas === null ? null : porcentaje(hechas, Number(f.lineas) || 0);
+                const etapa = etapaFicha(f);
                 return (
                   <tr key={f.load_code}>
                     <td><b>{(pag - 1) * POR_PAGINA + i + 1}</b></td>
@@ -353,6 +437,20 @@ function Contenido() {
                       <span className="cc-sub">{f.load_code}</span>
                     </td>
                     {usuario.esAdmin && <td><b style={{ color: '#1d4ed8' }}>{f.lineas}</b></td>}
+                    <td><b style={{ color: '#0f766e' }}>{hechas === null ? '—' : hechas}</b></td>
+                    <td>
+                      {pct === null ? (
+                        '—'
+                      ) : (
+                        <div className="cc-avance-celda">
+                          <div className="cc-avance-celda-fila">
+                            <BarraAvance valor={pct} />
+                            <span>{pct}%</span>
+                          </div>
+                          <small className={`cc-etapa ${etapa.clase}`}>{etapa.texto}</small>
+                        </div>
+                      )}
+                    </td>
                     <td>{nombreConteo(f.check_status)}</td>
                     <td>{formatearFechaHora(f.registry_date)}</td>
                     <td>{formatearFechaHora(f.check1_fin)}</td>

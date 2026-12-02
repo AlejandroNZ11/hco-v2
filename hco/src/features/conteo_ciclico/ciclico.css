@@ -46,6 +46,31 @@
   .cc-kpi span { font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase; }
   .cc-texto-corto { display: none; }
   .cc-kpi strong { font-size: 24px; font-weight: 800; line-height: 1.1; }
+  .cc-kpi .cc-kpi-pct { font-style: normal; font-size: 11px; font-weight: 700; opacity: 0.8; line-height: 1.1; }
+
+  /* Avance: barra, avance del día y celda de la tabla */
+  .cc-barra { width: 100%; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+  .cc-barra-relleno { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
+  .cc-hero-cuerpo { display: flex; align-items: center; gap: 20px; }
+  .cc-hero-info { flex: 1 1 auto; min-width: 0; }
+  .cc-avance-dia {
+    flex: 0 1 460px; margin: 0 auto; display: flex; align-items: center; gap: 14px;
+    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 16px;
+  }
+  .cc-avance-dia-pct { font-size: 30px; font-weight: 800; color: #0b2239; line-height: 1; min-width: 74px; text-align: center; }
+  .cc-avance-dia-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .cc-avance-dia-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .cc-avance-dia-cab span { font-size: 10.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.4px; }
+  .cc-avance-dia-cab b { font-size: 12px; color: #334155; white-space: nowrap; }
+  .cc-avance-dia-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .cc-avance-dia-chips span, .cc-etapa { font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+  .cc-avance-dia-chips .ok, .cc-etapa.ok { background: #dcfce7; color: #15803d; }
+  .cc-avance-dia-chips .info, .cc-etapa.info { background: #e0ecf8; color: #0f4c81; }
+  .cc-avance-dia-chips .error, .cc-etapa.error { background: #fee2e2; color: #b91c1c; }
+  .cc-avance-celda { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 120px; }
+  .cc-avance-celda-fila { display: flex; align-items: center; gap: 6px; width: 100%; }
+  .cc-avance-celda-fila .cc-barra { flex: 1; }
+  .cc-avance-celda-fila span { font-size: 11.5px; font-weight: 700; color: #334155; min-width: 34px; text-align: right; }
 
   /* Filtros y botones */
   .cc-filtros { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 8px; margin-bottom: 10px; align-items: end; }
@@ -362,6 +387,10 @@
     .cc-kpi span { text-transform: none; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cc-kpi .cc-texto-largo { display: none; }
     .cc-kpi .cc-texto-corto { display: block; font-size: 10px; font-weight: 700; }
+    .cc-kpi .cc-kpi-pct { font-size: 9.5px; }
+    .cc-hero-cuerpo { flex-direction: column; align-items: stretch; gap: 6px; }
+    .cc-avance-dia { flex-basis: auto; width: 100%; padding: 8px 10px; gap: 10px; }
+    .cc-avance-dia-pct { font-size: 22px; min-width: 52px; }
     .cc-card { padding: 8px 10px; margin-bottom: 6px; }
 
     /* Conteo */

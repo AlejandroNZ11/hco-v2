@@ -852,3 +852,74 @@ begin
   end loop;
 end;
 $$;
+
+
+-- ---------------------------------------------------------------------------------
+-- 9. Avance por ficha según los conteos (1er, 2do y 3er)
+--    lineas_pendientes = trabajo que falta para CERRAR la ficha:
+--      · líneas del conteo vigente que aún no tienen cantidad, y
+--      · si la ficha quedó No conforme y todavía puede tener otro conteo (1er o 2do),
+--        sus líneas faltantes/sobrantes: deben recontarse en el siguiente conteo.
+--    Avance = lineas - lineas_pendientes. Solo llega a 100% cuando la ficha queda
+--    Conforme, o No conforme tras el 3er conteo (ya no hay más conteos).
+--    Se mantiene solo con triggers; ninguna RPC cambia.
+-- ---------------------------------------------------------------------------------
+alter table public.ciclico_fichas add column if not exists lineas_pendientes integer not null default 0;
+
+create or replace function public.ciclico_pendientes_de(p_load_code text, p_conteo smallint, p_estado smallint)
+returns integer
+language sql
+stable
+set search_path = public
+as $$
+  select count(*)::int
+  from public.ciclico_lineas
+  where load_code = p_load_code and check_status = p_conteo
+    and (
+      (case p_conteo when 1 then check1_qty when 2 then check2_qty else check3_qty end) is null
+      or (p_estado = 3 and p_conteo < 3 and ubic_status in ('fal', 'sob'))
+    );
+$$;
+
+-- Al cambiar el conteo vigente, el estado o el total de líneas de la ficha
+create or replace function public.ciclico_ficha_avance()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.lineas_pendientes := public.ciclico_pendientes_de(new.load_code, new.check_status, new.order_status);
+  return new;
+end;
+$$;
+drop trigger if exists trg_ciclico_ficha_avance on public.ciclico_fichas;
+create trigger trg_ciclico_ficha_avance before update of check_status, order_status, lineas on public.ciclico_fichas
+  for each row execute function public.ciclico_ficha_avance();
+
+-- Al guardar cantidades (una sola recuenta por sentencia, no por línea)
+create or replace function public.ciclico_lineas_avance()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.ciclico_fichas f
+     set lineas_pendientes = public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status)
+   where f.load_code in (select distinct load_code from nuevas)
+     and f.lineas_pendientes is distinct from public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status);
+  return null;
+end;
+$$;
+drop trigger if exists trg_ciclico_lineas_avance on public.ciclico_lineas;
+create trigger trg_ciclico_lineas_avance after update on public.ciclico_lineas
+  referencing new table as nuevas
+  for each statement execute function public.ciclico_lineas_avance();
+
+-- Versión anterior (2 parámetros), si se llegó a crear
+drop function if exists public.ciclico_pendientes_de(text, smallint);
+
+-- Calcula el valor inicial de las fichas que ya existen
+update public.ciclico_fichas f
+   set lineas_pendientes = public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status)
+ where f.lineas_pendientes is distinct from public.ciclico_pendientes_de(f.load_code, f.check_status, f.order_status);

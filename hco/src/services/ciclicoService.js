@@ -164,7 +164,7 @@ async function rpc(nombre, params, { tiempoMax = TIEMPO_MAX_MS } = {}) {
 const COLUMNAS_FICHAS =
   'load_code, order_group, order_status, order_by, order_by_nombre, order_by_desde, check_status, lineas, ' +
   'registry_date, registry_by, registry_by_nombre, check1_fin, check1_fin_by, check2_fin, check2_fin_by, ' +
-  'check3_fin, check3_fin_by, updated_at';
+  'check3_fin, check3_fin_by, lineas_pendientes, updated_at';
 
 export async function refrescarFichas({ forzar = false } = {}) {
   if (!navigator.onLine) return { ok: false, offline: true };

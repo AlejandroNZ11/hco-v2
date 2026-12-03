@@ -19,6 +19,8 @@ import {
   puedeCerrarAnomalia,
   esRolAnalista,
   esRolSuperAdmin,
+  rolNormalizado,
+  esAreaBpe,
   esPendienteEnvio,
   normalizar,
   sumarDiasFecha,
@@ -233,10 +235,16 @@ function RegistroAnomaliaContenido() {
   const puedeAnalizar = esEdicion && esAnalista && (!finalizada || esSuper);
   const puedeCerrar = esEdicion && puedeCerrarAnomalia(original, currentUser);
   const puedeReprogramar = esEdicion && !finalizada && (puedeAnalizar || puedeCerrar);
-  const esValidador = ['qhse', 'bpe'].includes(normalizar(areaUsuario));
-  const puedeValidar = esEdicion && esValidador && esTarjetaSeguridad && !finalizada;
-
   const cancelando = Boolean(form.fecha_cancelacion);
+  // Una tarjeta cancelada (o que se está cancelando) ya no requiere validación de seguridad
+  const seguridadCancelada = estadoGuardado === 'CANCELADO' || cancelando;
+
+  const esValidador = ['qhse', 'bpe'].includes(normalizar(areaUsuario));
+  // BPE + supervisor y el superadmin validan en cualquier estado; el resto de validadores solo si no está finalizada
+  const validaEnCualquierEstado = esSuper || (esAreaBpe(areaUsuario) && rolNormalizado(currentUser) === 'supervisor');
+  const puedeValidar =
+    esEdicion && esTarjetaSeguridad && !seguridadCancelada &&
+    (validaEnCualquierEstado || (esValidador && !finalizada));
 
   // Fechas: la 1ª se fija al analizar; la 2ª solo si la 1ª ya venció; la 3ª solo si la 2ª ya venció
   const primeraGuardada = soloFecha(original?.fecha_planificada);
@@ -996,7 +1004,7 @@ function RegistroAnomaliaContenido() {
                 </div>
               </div>
 
-              {esTarjetaSeguridad && (
+              {esTarjetaSeguridad && !seguridadCancelada && (
                 <div className="seguridad-box">
                   <div>
                     <span className="seguridad-label">Estado de seguridad</span>

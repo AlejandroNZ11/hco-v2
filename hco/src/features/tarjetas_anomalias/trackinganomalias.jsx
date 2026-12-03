@@ -286,7 +286,7 @@ function TrackingAnomaliasContenido() {
       'N°': i + 1,
       'ID Anomalía': a.id_anomalia || 'PENDIENTE',
       Estado: a._estado,
-      'Estado Seguridad': esSeguridad(a) ? a.estado_seguridad || '' : '',
+      'Estado Seguridad': esSeguridad(a) && a._estado !== 'CANCELADO' ? a.estado_seguridad || '' : '',
       Tipo: a._tipo,
       'Fecha Registro': formatearFechaHora(a.fecha_registro),
       'Registrado por': a.usuario_registro || '',
@@ -510,7 +510,7 @@ function TrackingAnomaliasContenido() {
                       <td className="cell-id">{a.id_anomalia || 'PENDIENTE'}</td>
                       <td><span className={`badge-anomalia ${claseEstado(a._estado)}`}>{a._estado}</span></td>
                       <td>
-                        {esSeguridad(a) && a.estado_seguridad ? (
+                        {esSeguridad(a) && a.estado_seguridad && a._estado !== 'CANCELADO' ? (
                           <span className={`badge-seg ${normalizar(a.estado_seguridad) === 'validado' ? 'validado' : 'por-validar'}`}>
                             {a.estado_seguridad}
                           </span>

@@ -17,7 +17,7 @@ import nodemailer from "npm:nodemailer@6.9.10";
 
 const GERENTE = Deno.env.get("ANOMALIA_CORREO_GERENTE") ?? "aght5zz@mmm.com";
 const EHS = (Deno.env.get("ANOMALIA_CORREOS_EHS") ??
-  "lfabian.cw@mmm.com,ejaquebaca.cw@mmm.com,aght5zz@mmm.com")
+  "rvera.cw@mmm.com,ejaquebaca.cw@mmm.com,aght5zz@mmm.com")
   .split(",").map((c) => c.trim()).filter(Boolean);
 
 const cors = {

@@ -72,7 +72,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-__version__ = "1.4.0"
+__version__ = "1.5.0"
 
 # ---------------------------------------------------------------------------
 # 1) AUTO-INSTALACIÓN DE LIBRERÍAS (solo la primera vez)
@@ -282,6 +282,7 @@ _NO_WINDOW = 0x08000000 if os.name == "nt" else 0  # subprocess.CREATE_NO_WINDOW
 A4_LAND_W, A4_LAND_H = 841.89, 595.28
 
 MAX_LISTA_COMPLETA = 1000   # límite de seguridad del modo "Todos los PDF"
+MAX_COPIAS = 20             # límite de copias por PDF en una impresión
 MAX_ARCHIVOS_POR_LOTE = 200 # límite de seguridad por impresión
 
 
@@ -560,6 +561,32 @@ def search(queries, all_mode=False, base=None):
 # ---------------------------------------------------------------------------
 # 4) IMPRESIÓN CON SUMATRAPDF
 # ---------------------------------------------------------------------------
+NUP_MARGIN = 14          # pt (~5 mm) alrededor de cada página en «2 por cara»
+NUP_BORDER_WIDTH = 0.8   # pt: grosor del borde de página (print page border)
+
+
+def _draw_page_borders(writer, sheet, rects) -> None:
+    """Print page border: dibuja un marco fino alrededor de cada página
+    reducida, como la opción de Word/Adobe al imprimir 2 páginas por hoja."""
+    if not rects:
+        return
+    from pypdf.generic import ContentStream, FloatObject
+    content = sheet.get_contents()
+    if content is None:
+        content = ContentStream(None, writer)
+    ops = content.operations
+    ops.append(([], b"q"))
+    ops.append(([FloatObject(0), FloatObject(0), FloatObject(0)], b"RG"))
+    ops.append(([FloatObject(NUP_BORDER_WIDTH)], b"w"))
+    for x, y, w, h in rects:
+        ops.append(([FloatObject(round(x, 2)), FloatObject(round(y, 2)),
+                     FloatObject(round(w, 2)), FloatObject(round(h, 2))], b"re"))
+    ops.append(([], b"S"))
+    ops.append(([], b"Q"))
+    content.operations = ops
+    sheet.replace_contents(content)
+
+
 def make_nup(src_path, out_dir):
     """Reacomoda el PDF a 2 páginas por cara (hoja A4 apaisada).
 
@@ -574,8 +601,10 @@ def make_nup(src_path, out_dir):
     writer = PdfWriter()
     n = len(reader.pages)
     slot_w = A4_LAND_W / 2.0
+    margin = NUP_MARGIN                       # deja aire para que el borde no se corte
     for i in range(0, n, 2):
         sheet = writer.add_blank_page(width=A4_LAND_W, height=A4_LAND_H)
+        borders = []
         for k in (0, 1):
             idx = i + k
             if idx >= n:
@@ -584,11 +613,13 @@ def make_nup(src_path, out_dir):
             pw, ph = float(src.mediabox.width), float(src.mediabox.height)
             if pw <= 0 or ph <= 0:
                 continue
-            scale = min(slot_w / pw, A4_LAND_H / ph)
+            scale = min((slot_w - 2 * margin) / pw, (A4_LAND_H - 2 * margin) / ph)
             tx = k * slot_w + (slot_w - pw * scale) / 2.0
             ty = (A4_LAND_H - ph * scale) / 2.0
             sheet.merge_transformed_page(
                 src, Transformation().scale(scale).translate(tx, ty))
+            borders.append((tx, ty, pw * scale, ph * scale))
+        _draw_page_borders(writer, sheet, borders)
     safe_stem = "".join(ch if ch.isalnum() or ch in "-_." else "_"
                         for ch in src_path.stem[:60])
     out_path = out_dir / (safe_stem + "__2up.pdf")
@@ -742,6 +773,13 @@ HTML_PAGE = r"""<!doctype html>
                    font-size:11px; font-weight:800; }
   .row-item { border-bottom:1px solid #f1f5f9; }
   .row-item:hover { background:#f8fafc; }
+  .qty-box { display:inline-flex; align-items:center; gap:4px; margin:0 4px 0 0;
+             font-size:11px; font-weight:700; color:#38596e; }
+  .qty-file { width:54px; height:28px; border:1px solid #cbd5e1; border-radius:8px;
+              text-align:center; font-weight:700; font-size:12.5px; color:#0b2239; background:#f8fafc; }
+  .qty-file:focus { outline:none; border-color:#0f4c81; background:#fff; }
+  .badge-copies { background:#fef3c7; color:#92400e; border-radius:999px; padding:2px 8px;
+                  font-size:11px; font-weight:700; }
   .icon-btn { border:none; background:transparent; color:#0f4c81; border-radius:8px; padding:4px 7px; }
   .icon-btn:hover { background:#eef2f8; }
   .empty-state { color:#64748b; border:2px dashed #dbe2ea; border-radius:12px;
@@ -961,7 +999,8 @@ HTML_PAGE = r"""<!doctype html>
 <script>
 "use strict";
 
-const state = { found: {}, missing: [], printed: {}, sumatraOk: false, printing: false, baseDir: "",
+const MAX_COPIAS = 20;
+const state = { found: {}, missing: [], printed: {}, copies: {}, sumatraOk: false, printing: false, baseDir: "",
                 rulesSig: "", modes: null, lastSearch: null };
 const $ = (id) => document.getElementById(id);
 
@@ -1106,6 +1145,12 @@ function renderFound() {
           '<span class="badge-rule ' + RULE_BADGE[f.rule_key] + '">' + f.rule_text + "</span>" +
         "</div>" +
         '<div class="d-flex gap-1 align-items-center">' +
+          (f.error ? "" :
+            '<label class="qty-box" title="Cantidad de copias de este PDF">' +
+              '<span>Cant.</span>' +
+              '<input type="number" class="qty-file" min="1" max="' + MAX_COPIAS + '" step="1" value="' +
+                getCopies(f.path) + '" data-path="' + encodeURIComponent(f.path) + '">' +
+            "</label>") +
           (printed ? '<span class="badge-printed"><i class="bi bi-check2"></i> Impreso ' + printed + "</span>" : "") +
           '<button class="icon-btn" title="Ver archivo" onclick="viewFile(\'' + encodeURIComponent(f.path) + '\')"><i class="bi bi-eye"></i></button>' +
           (f.error ? "" : '<button class="icon-btn" title="Imprimir solo este" onclick="printOne(\'' + encodeURIComponent(f.path) + '\')"><i class="bi bi-printer"></i></button>') +
@@ -1136,6 +1181,20 @@ function updateSelCount() {
   const n = document.querySelectorAll(".sel-file:checked").length;
   $("selCount").textContent = n;
   $("btnPrintSelected").disabled = !state.sumatraOk || n === 0 || state.printing;
+}
+
+function getCopies(path) {
+  const n = parseInt(state.copies[path], 10);
+  return n >= 1 && n <= MAX_COPIAS ? n : 1;
+}
+
+function setCopiesFromInput(input) {
+  const path = decodeURIComponent(input.dataset.path);
+  let n = parseInt(input.value, 10);
+  if (!(n >= 1)) n = 1;                     // poka-yoke: vacío / 0 / negativo -> 1
+  if (n > MAX_COPIAS) n = MAX_COPIAS;
+  input.value = n;
+  state.copies[path] = n;
 }
 
 function selectedPaths() {
@@ -1191,11 +1250,14 @@ function openPrintModal(paths) {
       "<b>" + (f ? f.name : p) + "</b> — " + (f ? f.pages : "?") + " pág. → " +
       '<span class="badge-rule ' + (f ? RULE_BADGE[f.rule_key] : "rule-error") + '">' +
       (f ? f.rule_text : "desconocido") + "</span>" +
+      ' <span class="badge-copies">× ' + getCopies(p) + (getCopies(p) === 1 ? " copia" : " copias") + "</span>" +
       (state.printed[p] ? ' <span class="badge-printed">ya impreso antes</span>' : "") +
       "</li>";
   }).join("");
+  const totalCopias = paths.reduce((acc, p) => acc + getCopies(p), 0);
   $("modalBody").innerHTML =
-    "<p class='mb-2'>Se enviarán a la impresora <b>" + printerLabel() + "</b>:</p>" +
+    "<p class='mb-2'>Se enviarán a la impresora <b>" + printerLabel() + "</b> " +
+    "(" + totalCopias + (totalCopias === 1 ? " impresión" : " impresiones") + " en total):</p>" +
     '<ul class="list-unstyled mb-0">' + rows + "</ul>";
   $("modalFooter").style.display = "";
   $("btnConfirmPrint").onclick = () => executePrint(paths);
@@ -1213,7 +1275,9 @@ async function executePrint(paths) {
     '<div class="fw-semibold">Imprimiendo ' + paths.length + " archivo" + (paths.length > 1 ? "s" : "") +
     "…<br><span class='small' style='color:#638AA8;'>No cierres esta ventana.</span></div></div>";
   try {
-    const data = await api("/api/print", { files: paths, printer: $("selPrinter").value });
+    const copies = {};
+    paths.forEach((p) => (copies[p] = getCopies(p)));
+    const data = await api("/api/print", { files: paths, copies: copies, printer: $("selPrinter").value });
     const now = new Date().toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
     const html = data.results.map((r) =>
       '<div class="d-flex align-items-start gap-2 py-1 ' + (r.status === "ok" ? "" : "text-danger") + '">' +
@@ -1221,6 +1285,7 @@ async function executePrint(paths) {
         ? '<i class="bi bi-check-circle-fill" style="color:#248280;"></i>'
         : '<i class="bi bi-x-circle-fill"></i>') +
       "<div><b>" + r.name + "</b> · " + r.pages + " pág. · " + r.rule_text +
+      " · × " + (r.copies || 1) +
       (r.status === "ok" ? "" : "<br><span class='small'>" + r.detail + "</span>") +
       "</div></div>").join("");
     const okN = data.results.filter((r) => r.status === "ok").length;
@@ -1353,7 +1418,16 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".sel-file:not(:disabled)").forEach((c) => (c.checked = e.target.checked));
     updateSelCount();
   };
-  $("listFound").addEventListener("change", updateSelCount);
+  $("listFound").addEventListener("change", (e) => {
+    if (e.target.classList.contains("qty-file")) { setCopiesFromInput(e.target); return; }
+    updateSelCount();
+  });
+  $("listFound").addEventListener("input", (e) => {
+    if (e.target.classList.contains("qty-file") && e.target.value !== "") {
+      const n = parseInt(e.target.value, 10);
+      if (n >= 1 && n <= MAX_COPIAS) state.copies[decodeURIComponent(e.target.dataset.path)] = n;
+    }
+  });
   $("modalCloseBtn").addEventListener("click", () => {
     const m = bootstrap.Modal.getInstance($("printModal")); if (m) m.hide();
   });
@@ -1512,6 +1586,7 @@ def api_print():
     data = request.get_json(silent=True) or {}
     files = data.get("files") or []
     printer = (data.get("printer") or "").strip()
+    copies_map = data.get("copies") if isinstance(data.get("copies"), dict) else {}
     if not isinstance(files, list) or not files:
         return jsonify({"error": "No se recibieron archivos"}), 400
     if len(files) > MAX_ARCHIVOS_POR_LOTE:
@@ -1531,27 +1606,39 @@ def api_print():
         pages, error = count_pages(path)
         if pages is None:
             return jsonify({"error": "{}: {}".format(path.name, error)}), 400
-        jobs.append((path, pages))
+        try:
+            copies = int(copies_map.get(raw, 1))
+        except (TypeError, ValueError):
+            copies = 1
+        if not 1 <= copies <= MAX_COPIAS:
+            return jsonify({"error": "{}: la cantidad debe ser de 1 a {}".format(
+                path.name, MAX_COPIAS)}), 400
+        jobs.append((path, pages, copies))
 
     results = []
     ok_count = 0
     import tempfile
     with tempfile.TemporaryDirectory(prefix="buscador_pdf_") as tmp:
         tmp_dir = Path(tmp)
-        for path, pages in jobs:
+        for path, pages, copies in jobs:
             rule = rule_for(pages)
             entry = {
                 "path": str(path),
                 "name": path.name,
                 "pages": pages,
+                "copies": copies,
                 "rule_key": rule["key"],
                 "rule_text": rule["text"],
                 "status": "ok",
                 "detail": "",
             }
             try:
-                for settings, target in build_print_jobs(path, pages, tmp_dir, rule["key"]):
-                    send_to_printer(target, printer, settings)
+                # Cada copia es un juego completo (1-2-3, 1-2-3…): nunca se mezclan
+                # hojas entre copias aunque el plan tenga varios trabajos (mixto).
+                plan = build_print_jobs(path, pages, tmp_dir, rule["key"])
+                for _ in range(copies):
+                    for settings, target in plan:
+                        send_to_printer(target, printer, settings)
                 ok_count += 1
             except Exception as exc:
                 entry["status"] = "error"

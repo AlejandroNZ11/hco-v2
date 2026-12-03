@@ -22,6 +22,8 @@
 // Cuerpo opcional (JSON):
 //   { "forzar": true }                          → envía aunque sea sábado/domingo
 //   { "soloA": ["correo@x.com"], "forzar": true } → prueba: envía SOLO a esos correos
+//   { "soloGenerar": true }                     → NO envía: devuelve asunto, html, texto y destinatarios
+//                                                 para que lo envíe Apps Script (MailApp) desde la cuenta corporativa
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.10";
@@ -415,6 +417,7 @@ Deno.serve(async (req) => {
   try {
     const body = await req.json().catch(() => ({}));
     const forzar = body?.forzar === true;
+    const soloGenerar = body?.soloGenerar === true;
     const soloA: string[] = Array.isArray(body?.soloA) ? separarCorreos(body.soloA.join(",")) : [];
 
     if (!forzar && (diaSemanaLima() === "Sat" || diaSemanaLima() === "Sun")) {
@@ -565,6 +568,11 @@ Deno.serve(async (req) => {
     ].join("\n");
 
     const asunto = `Revisión de Anomalías ${fechaReporte}${soloA.length ? " [PRUEBA]" : ""}`;
+    if (soloGenerar) {
+      console.log("Reporte generado (lo envía Apps Script):", destinatarios.length, "destinatarios", resumen);
+      return json({ ok: true, enviado: false, asunto, html, texto, destinatarios, resumen, lideres });
+    }
+
     const info = await enviarGmail(destinatarios, asunto, html, texto);
 
     console.log("Reporte enviado:", info.messageId, destinatarios.length, "destinatarios", resumen);

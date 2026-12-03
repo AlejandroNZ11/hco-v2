@@ -69,10 +69,11 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from pathlib import Path
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 
 # ---------------------------------------------------------------------------
 # 1) AUTO-INSTALACIÓN DE LIBRERÍAS (solo la primera vez)
@@ -474,6 +475,151 @@ def count_pages(path):
         return None, "PDF ilegible ({})".format(type(exc).__name__)
 
 
+# ---------------------------------------------------------------------------
+# 3.1) ÍNDICE EN MEMORIA + CACHÉ DE PÁGINAS  (búsqueda rápida)
+#      * La carpeta se recorre UNA vez (al arrancar) y se refresca en segundo
+#        plano; buscar ya no vuelve a recorrer miles de subcarpetas.
+#      * Los nombres se normalizan una sola vez (no por cada número buscado).
+#      * Las páginas de cada PDF se guardan por (tamaño, fecha) en disco: un PDF
+#        ya contado no se vuelve a abrir (en OneDrive abrirlo = descargarlo).
+# ---------------------------------------------------------------------------
+INDEX_MAX_AGE = 30          # s: pasado esto, el índice se refresca en segundo plano
+INDEX_RETRY_MISSING = 15    # s: si falta algo y el índice tiene más de esto, se relee
+PAGE_WORKERS = 8            # PDFs leídos a la vez para contar páginas
+
+_INDEX_LOCK = threading.Lock()
+_INDEX = {"base": None, "built": 0.0, "files": [], "by_compact": {}, "refreshing": False}
+
+_PAGES_LOCK = threading.Lock()
+_PAGES_CACHE = None         # {ruta: [tamaño, mtime_ns, páginas, error]}
+_PAGES_DIRTY = False
+
+
+def _pages_cache_path() -> Path:
+    return _config_path().with_name("paginas_cache.json")
+
+
+def _load_pages_cache() -> dict:
+    global _PAGES_CACHE
+    if _PAGES_CACHE is None:
+        try:
+            import json
+            data = json.loads(_pages_cache_path().read_text(encoding="utf-8"))
+            _PAGES_CACHE = data if isinstance(data, dict) else {}
+        except Exception:
+            _PAGES_CACHE = {}
+    return _PAGES_CACHE
+
+
+def _save_pages_cache() -> None:
+    """Guarda la caché de páginas (solo si cambió). Se limita a 50 000 PDFs."""
+    global _PAGES_DIRTY
+    with _PAGES_LOCK:
+        if not _PAGES_DIRTY or _PAGES_CACHE is None:
+            return
+        data = dict(list(_PAGES_CACHE.items())[-50000:])
+        _PAGES_DIRTY = False
+    try:
+        import json
+        path = _pages_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+def count_pages_cached(path):
+    """Como count_pages, pero reutiliza el resultado si el PDF no cambió."""
+    global _PAGES_DIRTY
+    key = str(path)
+    try:
+        st = os.stat(key)
+        sig = [st.st_size, st.st_mtime_ns]
+    except OSError:
+        return count_pages(path)
+    with _PAGES_LOCK:
+        hit = _load_pages_cache().get(key)
+    if hit and hit[:2] == sig:
+        return hit[2], hit[3]
+    pages, error = count_pages(path)
+    with _PAGES_LOCK:
+        cache = _load_pages_cache()
+        cache.pop(key, None)                  # al final = más reciente
+        cache[key] = sig + [pages, error]
+        _PAGES_DIRTY = True
+    return pages, error
+
+
+def _build_index(base):
+    files = list_pdfs(base)
+    entries = [(p, _compact(p.stem)) for p in files]
+    by_compact = {}
+    for p, c in entries:
+        by_compact.setdefault(c, []).append(p)
+    return {"base": str(base), "built": time.time(), "files": entries,
+            "by_compact": by_compact}
+
+
+def _refresh_index_async(base) -> None:
+    def work():
+        try:
+            fresh = _build_index(base)
+            with _INDEX_LOCK:
+                if _INDEX["base"] == fresh["base"]:
+                    _INDEX.update(fresh)
+        finally:
+            with _INDEX_LOCK:
+                _INDEX["refreshing"] = False
+    with _INDEX_LOCK:
+        if _INDEX["refreshing"]:
+            return
+        _INDEX["refreshing"] = True
+    threading.Thread(target=work, daemon=True).start()
+
+
+def get_index(base=None, force=False) -> dict:
+    """Índice de PDFs de la carpeta base.
+
+    Si ya existe se devuelve al instante (y se refresca en segundo plano si
+    es viejo). Solo se espera el recorrido la primera vez o con force=True."""
+    if base is None:
+        base = get_base_dir()
+    with _INDEX_LOCK:
+        same = _INDEX["base"] == str(base) and _INDEX["built"]
+        if same and not force:
+            snapshot = dict(_INDEX)
+            stale = time.time() - _INDEX["built"] > INDEX_MAX_AGE
+        else:
+            snapshot = None
+    if snapshot is not None:
+        if stale:
+            _refresh_index_async(base)
+        return snapshot
+    fresh = _build_index(base)
+    with _INDEX_LOCK:
+        _INDEX.update(fresh)
+        return dict(_INDEX)
+
+
+def invalidate_index() -> None:
+    with _INDEX_LOCK:
+        _INDEX.update(base=None, built=0.0, files=[], by_compact={})
+
+
+def warm_up() -> None:
+    """Al arrancar: arma el índice en segundo plano para que la primera
+    búsqueda ya sea instantánea."""
+    def work():
+        try:
+            ensure_base_dir()
+            get_index()
+        except Exception:
+            pass
+    threading.Thread(target=work, daemon=True).start()
+
+
 def rule_for(pages):
     """Regla de impresión según el número de páginas (reglas configurables)."""
     bucket = str(min(max(int(pages), 1), 4))
@@ -489,8 +635,8 @@ def rule_for(pages):
     return {"key": mode, "text": text}
 
 
-def _found_row(query, path, base):
-    pages, error = count_pages(path)
+def _found_row(query, path, base, pages_info=None):
+    pages, error = pages_info if pages_info else count_pages_cached(path)
     rule = rule_for(pages) if pages else {"key": "error", "text": "No imprimible"}
     try:
         rel = str(path.relative_to(base))
@@ -508,53 +654,88 @@ def _found_row(query, path, base):
     }
 
 
-def search(queries, all_mode=False, base=None):
+def _match(qc, index):
+    """Mejor PDF para la consulta normalizada qc (exacta o parcial)."""
+    if not qc:
+        return None
+    exact = index["by_compact"].get(qc)
+    if exact:
+        return min(exact, key=lambda p: len(str(p)))
+    best = None
+    for p, c in index["files"]:               # nombres ya normalizados
+        if qc in c and (best is None or (len(p.stem), str(p)) < (len(best.stem), str(best))):
+            best = p
+    return best
+
+
+def _count_many(paths) -> dict:
+    """Cuenta páginas de varios PDFs a la vez (con caché)."""
+    paths = list(dict.fromkeys(paths))
+    if not paths:
+        return {}
+    if len(paths) == 1:
+        return {paths[0]: count_pages_cached(paths[0])}
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(PAGE_WORKERS, len(paths))) as pool:
+        return dict(zip(paths, pool.map(count_pages_cached, paths)))
+
+
+def search(queries, all_mode=False, base=None, fresh=False):
     """Busca los nombres indicados entre los PDF de la carpeta base.
 
     Devuelve {"found": [filas], "missing": [consultas]}.
     """
     if base is None:
         base = get_base_dir()
-    pdfs = list_pdfs(base)
-    by_compact = {}
-    for p in pdfs:
-        by_compact.setdefault(_compact(p.stem), []).append(p)
+    index = get_index(base, force=fresh)   # fresh: «Volver a buscar» relee la carpeta
 
-    found_rows = {}
+    matches = []                               # [(consulta, ruta)]
     missing = []
-
     if all_mode:
-        for p in pdfs[:MAX_LISTA_COMPLETA]:
-            found_rows[str(p)] = _found_row(p.stem, p, base)
+        matches = [(p.stem, p) for p, _c in index["files"][:MAX_LISTA_COMPLETA]]
     else:
         seen_queries = set()
+        pending = []
         for raw in queries:
             q = normalize_query(raw)
             if not q or q.lower() in seen_queries:
                 continue
             seen_queries.add(q.lower())
-            qc = _compact(q)
-            match = None
-            if qc in by_compact:                       # coincidencia exacta
-                match = sorted(by_compact[qc], key=lambda p: len(str(p)))[0]
-            else:                                      # coincidencia parcial
-                cands = [p for p in pdfs if qc and qc in _compact(p.stem)]
-                if cands:
-                    match = sorted(cands, key=lambda p: (len(p.stem), str(p)))[0]
+            pending.append((q, _compact(q)))
+        unresolved = []
+        for q, qc in pending:
+            match = _match(qc, index)
             if match is None:
-                missing.append({"query": q})
+                unresolved.append((q, qc))
             else:
-                row = _found_row(q, match, base)
-                existing = found_rows.get(str(match))
-                if existing:                           # otro nombre -> mismo archivo
-                    existing["query"] += " / " + q
+                matches.append((q, match))
+        # Poka-yoke: si falta algo y el índice no es recién hecho, se relee la
+        # carpeta una vez (p. ej. la OC se acaba de subir) antes de darla por faltante.
+        if unresolved and time.time() - index["built"] > INDEX_RETRY_MISSING:
+            index = get_index(base, force=True)
+            for q, qc in unresolved:
+                match = _match(qc, index)
+                if match is None:
+                    missing.append({"query": q})
                 else:
-                    found_rows[str(match)] = row
+                    matches.append((q, match))
+        else:
+            missing = [{"query": q} for q, _qc in unresolved]
+
+    pages = _count_many([m for _q, m in matches])
+    found_rows = {}
+    for q, match in matches:
+        existing = found_rows.get(str(match))
+        if existing:                           # otro nombre -> mismo archivo
+            existing["query"] += " / " + q
+        else:
+            found_rows[str(match)] = _found_row(q, match, base, pages[match])
+    threading.Thread(target=_save_pages_cache, daemon=True).start()
 
     return {
         "found": sorted(found_rows.values(), key=lambda r: r["name"].lower()),
         "missing": missing,
-        "pdf_total": len(pdfs),
+        "pdf_total": len(index["files"]),
     }
 
 
@@ -1220,7 +1401,7 @@ async function doSearch(opts) {
   btn.disabled = true;
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Buscando…';
   try {
-    const data = await api("/api/search", { queries: queries, all: all });
+    const data = await api("/api/search", { queries: queries, all: all, fresh: merge });
     if (!merge) state.lastSearch = { queries: queries, all: all };
     const newFound = {};
     data.found.forEach((f) => (newFound[f.path] = f));
@@ -1457,7 +1638,7 @@ def api_printers():
 def api_status():
     ensure_base_dir()
     try:
-        pdf_total = len(list_pdfs())
+        pdf_total = len(get_index()["files"])
     except Exception:
         pdf_total = 0
     return jsonify({
@@ -1524,7 +1705,7 @@ def api_search():
     if not isinstance(queries, list):
         return jsonify({"error": "Consulta inválida"}), 400
     ensure_base_dir()
-    return jsonify(search(queries, all_mode=all_mode))
+    return jsonify(search(queries, all_mode=all_mode, fresh=bool(data.get("fresh"))))
 
 
 @app.post("/api/base_dir")
@@ -1560,8 +1741,9 @@ def api_base_dir():
                                   + "\n(" + (exc.strerror or str(exc)) + ")"}), 400
 
     p = set_base_dir(target)
+    invalidate_index()
     return jsonify({"ok": True, "base_dir": str(p),
-                    "pdf_total": len(list_pdfs())})
+                    "pdf_total": len(get_index(p, force=True)["files"])})
 
 
 @app.post("/api/open")
@@ -1603,7 +1785,7 @@ def api_print():
             path = safe_under_base(raw)
         except (ValueError, FileNotFoundError) as exc:
             return jsonify({"error": "Archivo rechazado: {}".format(exc)}), 400
-        pages, error = count_pages(path)
+        pages, error = count_pages_cached(path)
         if pages is None:
             return jsonify({"error": "{}: {}".format(path.name, error)}), 400
         try:
@@ -2257,6 +2439,7 @@ def main():
     if server is None:
         _alert("No hay puertos libres entre 5050 y 5059.")
         return
+    warm_up()                        # índice listo antes de la primera búsqueda
     url = "http://127.0.0.1:{}".format(port)
     print("=" * 70)
     print("  BUSCADOR & IMPRESOR DE PDFs v{}  —  CMA CGM".format(__version__))

@@ -72,7 +72,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-__version__ = "1.3.0"
+__version__ = "1.3.2"
 
 # ---------------------------------------------------------------------------
 # 1) AUTO-INSTALACIÓN DE LIBRERÍAS (solo la primera vez)
@@ -155,7 +155,7 @@ def _load_config() -> dict:
         import json
         cp = _config_path()
         if cp.is_file():
-            data = json.loads(cp.read_text(encoding="utf-8"))
+            data = json.loads(cp.read_text(encoding="utf-8-sig"))  # tolera BOM (Notepad/PowerShell)
             return data if isinstance(data, dict) else {}
     except Exception:
         pass
@@ -192,10 +192,26 @@ def get_base_dir() -> Path:
     return _CURRENT_BASE
 
 
+def clean_path_input(raw) -> str:
+    """Limpia una ruta pegada por el usuario.
+
+    Poka-yoke: al copiar una ruta desde Propiedades > Seguridad o desde algunos
+    programas, Windows añade caracteres INVISIBLES (p. ej. U+202A) que hacen
+    que la ruta sea inválida aunque se vea bien. También quita comillas,
+    espacios duros y espacios/puntos sobrantes al final."""
+    import unicodedata
+    text = str(raw or "").replace("\u00a0", " ")
+    text = "".join(ch for ch in text if unicodedata.category(ch) not in ("Cf", "Cc"))
+    text = text.strip().strip('"').strip("'").strip()
+    if len(text) > 3:                       # "C:\" se deja tal cual
+        text = text.rstrip(" .\\/")
+    return os.path.expandvars(text)
+
+
 def set_base_dir(new_dir) -> Path:
     """Cambia la carpeta de búsqueda y la guarda para la próxima ejecución."""
     global _CURRENT_BASE
-    p = Path(os.path.expandvars(str(new_dir).strip().strip('"').strip("'").strip()))
+    p = Path(clean_path_input(new_dir))
     _CURRENT_BASE = p
     _save_config(base_dir=str(p))
     return p
@@ -294,43 +310,105 @@ def find_sumatra():
 
 SUMATRA = find_sumatra()
 
-# Caché de impresoras (se consulta una sola vez a Windows)
-_PRINTERS_CACHE = None
-_DEFAULT_PRINTER_CACHE = None
+# Caché de impresoras. Solo se guarda cuando la consulta salió bien, para que
+# un fallo (p. ej. impresora de red caída) se pueda reintentar con «↻».
+_PRINTERS_CACHE = None          # (lista, predeterminada, origen)
+_PRINTERS_LOCK = threading.Lock()
 
 
-def get_printers():
-    """Lista de impresoras instaladas + impresora por defecto (Windows)."""
-    global _PRINTERS_CACHE, _DEFAULT_PRINTER_CACHE
-    if _PRINTERS_CACHE is not None:
-        return _PRINTERS_CACHE, _DEFAULT_PRINTER_CACHE
+def _printers_winapi():
+    """Impresoras vía API de Windows (winspool.drv): instantáneo, sin PowerShell.
 
-    printers = []
+    Lista las locales y las conexiones de red del usuario SIN contactar a los
+    servidores de impresión, así una impresora de red apagada no lo cuelga."""
+    import ctypes
+    from ctypes import wintypes
+
+    winspool = ctypes.WinDLL("winspool.drv")
+    enum = winspool.EnumPrintersW
+    enum.argtypes = [wintypes.DWORD, wintypes.LPWSTR, wintypes.DWORD, ctypes.c_void_p,
+                     wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(wintypes.DWORD)]
+    enum.restype = wintypes.BOOL
+
+    class PRINTER_INFO_4(ctypes.Structure):
+        _fields_ = [("pPrinterName", wintypes.LPWSTR),
+                    ("pServerName", wintypes.LPWSTR),
+                    ("Attributes", wintypes.DWORD)]
+
+    flags = 0x00000002 | 0x00000004      # PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS
+    needed, returned = wintypes.DWORD(0), wintypes.DWORD(0)
+    enum(flags, None, 4, None, 0, ctypes.byref(needed), ctypes.byref(returned))
+    names = []
+    if needed.value:
+        buf = ctypes.create_string_buffer(needed.value)
+        if not enum(flags, None, 4, buf, needed, ctypes.byref(needed), ctypes.byref(returned)):
+            raise ctypes.WinError()
+        items = ctypes.cast(buf, ctypes.POINTER(PRINTER_INFO_4))
+        names = [items[i].pPrinterName for i in range(returned.value) if items[i].pPrinterName]
+
     default = None
-    if os.name == "nt":
-        try:
-            out = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-                 "Get-Printer | Select-Object -ExpandProperty Name"],
-                capture_output=True, text=True, timeout=20,
-                creationflags=_NO_WINDOW).stdout or ""
-            printers = sorted({ln.strip() for ln in out.splitlines() if ln.strip()})
-        except Exception:
-            printers = []
-        try:
-            out = subprocess.run(
-                ["powershell", "-NoProfile", "-Command",
-                 "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-                 "(Get-CimInstance Win32_Printer | Where-Object Default).Name"],
-                capture_output=True, text=True, timeout=20,
-                creationflags=_NO_WINDOW).stdout or ""
-            default = out.strip() or None
-        except Exception:
-            default = None
-    _PRINTERS_CACHE = printers
-    _DEFAULT_PRINTER_CACHE = default
-    return printers, default
+    get_default = winspool.GetDefaultPrinterW
+    get_default.argtypes = [wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    get_default.restype = wintypes.BOOL
+    size = wintypes.DWORD(0)
+    get_default(None, ctypes.byref(size))
+    if size.value:
+        name = ctypes.create_unicode_buffer(size.value)
+        if get_default(name, ctypes.byref(size)):
+            default = name.value or None
+    return sorted(set(names), key=str.lower), default
+
+
+def _printers_powershell():
+    """Respaldo: una sola llamada a PowerShell (impresoras + predeterminada)."""
+    script = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+              "Get-CimInstance Win32_Printer | ForEach-Object { "
+              "($(if ($_.Default) {'*'} else {'-'})) + $_.Name }")
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive",
+                          "-ExecutionPolicy", "Bypass", "-Command", script],
+                         capture_output=True, text=True, encoding="utf-8",
+                         timeout=15, creationflags=_NO_WINDOW).stdout or ""
+    names, default = [], None
+    for line in out.splitlines():
+        line = line.strip()
+        if len(line) < 2:
+            continue
+        names.append(line[1:])
+        if line[0] == "*":
+            default = line[1:]
+    return sorted(set(names), key=str.lower), default
+
+
+def get_printers(refresh=False):
+    """Impresoras instaladas + predeterminada. Devuelve (lista, predeterminada).
+
+    1º API de Windows (rápida); si falla o no devuelve nada, PowerShell."""
+    info = get_printers_info(refresh)
+    return info["printers"], info["default"]
+
+
+def get_printers_info(refresh=False) -> dict:
+    global _PRINTERS_CACHE
+    with _PRINTERS_LOCK:
+        if _PRINTERS_CACHE is not None and not refresh:
+            printers, default, source = _PRINTERS_CACHE
+            return {"printers": printers, "default": default, "source": source, "error": None}
+        if os.name != "nt":
+            return {"printers": [], "default": None, "source": None, "error": "Solo Windows"}
+        errors = []
+        for source, fn in (("windows", _printers_winapi), ("powershell", _printers_powershell)):
+            try:
+                printers, default = fn()
+            except Exception as exc:          # API bloqueada, PowerShell restringido, timeout…
+                errors.append("{}: {}".format(source, exc))
+                print("  Impresoras ({}) falló: {}".format(source, exc))
+                continue
+            if printers:
+                _PRINTERS_CACHE = (printers, default, source)
+                return {"printers": printers, "default": default, "source": source, "error": None}
+            errors.append("{}: sin impresoras".format(source))
+        return {"printers": [], "default": None, "source": None,
+                "error": "No se pudo obtener la lista de impresoras ({})".format("; ".join(errors))}
 
 
 # ---------------------------------------------------------------------------
@@ -364,15 +442,19 @@ def list_pdfs(base=None) -> list:
     """Todos los PDF de la carpeta base (recorrido recursivo)."""
     if base is None:
         base = get_base_dir()
-    if not base.is_dir():
+    try:
+        if not base.is_dir():
+            return []
+    except OSError:
         return []
     files = []
-    for p in base.rglob("*"):
-        try:
-            if p.is_file() and p.suffix.lower() == ".pdf":
-                files.append(p)
-        except OSError:
-            continue
+    # os.walk (no rglob): si una subcarpeta no se puede leer —permisos,
+    # rutas muy largas, archivos de OneDrive/SharePoint solo en la nube— la
+    # salta y sigue con las demás en vez de cortar toda la búsqueda.
+    for root, _dirs, names in os.walk(str(base), onerror=lambda exc: None):
+        for name in names:
+            if name.lower().endswith(".pdf"):
+                files.append(Path(root) / name)
     files.sort(key=lambda p: str(p).lower())
     return files
 
@@ -540,9 +622,10 @@ def build_print_jobs(path, pages, tmp_dir, mode=None):
 
 def send_to_printer(pdf_path, printer, settings):
     """Envía un trabajo silencioso a la impresora con SumatraPDF."""
+    target = ["-print-to", printer] if printer else ["-print-to-default"]
     cmd = [
         str(SUMATRA),
-        "-print-to", printer,
+        *target,
         "-silent",
         "-print-settings", settings,
         "-exit-when-done",
@@ -720,9 +803,12 @@ HTML_PAGE = r"""<!doctype html>
     <span class="cfg-label ms-lg-3">SumatraPDF</span>
     <span class="cfg-chip" id="chipSumatra"><i class="bi bi-printer"></i>…</span>
     <span class="cfg-label ms-lg-auto">Impresora</span>
-    <select id="selPrinter" class="form-select form-select-sm">
-      <option>Cargando impresoras…</option>
+    <select id="selPrinter" class="form-select form-select-sm" disabled>
+      <option value="">Buscando impresoras…</option>
     </select>
+    <button type="button" id="btnRefreshPrinters" class="btn-hco-sec" title="Volver a buscar impresoras">
+      <i class="bi bi-arrow-clockwise"></i>
+    </button>
   </section>
 
   <div id="alertZone"></div>
@@ -835,8 +921,14 @@ HTML_PAGE = r"""<!doctype html>
         <label for="txtPath" class="form-label small fw-semibold">
           Ruta completa de la carpeta (se crea si no existe; acepta %USERPROFILE%):
         </label>
-        <input id="txtPath" class="form-control" spellcheck="false"
+        <input id="txtPath" class="form-control" spellcheck="false" autocomplete="off"
                placeholder="C:\Users\usuario\Downloads\archivos">
+        <div id="pathError" class="d-none mt-2 small"
+             style="white-space:pre-line;overflow-wrap:anywhere;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:10px;padding:8px 10px;"></div>
+        <div class="small mt-2 text-secondary">
+          <i class="bi bi-lightbulb me-1"></i>Tip: en el Explorador de archivos haz clic en la barra de dirección
+          de la carpeta, copia (Ctrl+C) y pega aquí. Sirven carpetas de OneDrive/SharePoint y de red.
+        </div>
         <div class="small mt-2 text-secondary">
           <i class="bi bi-info-circle me-1"></i>La carpeta queda guardada para las próximas ejecuciones.
           Al cambiarla, la lista de resultados se limpia (pertenecen a la carpeta anterior).
@@ -900,6 +992,7 @@ function showAlert(html) {
 async function loadStatus() {
   try {
     const s = await api("/api/status");
+    $("alertZone").innerHTML = "";        // evita avisos duplicados al recargar el estado
     state.baseDir = s.base_dir;
     $("chipFolder").innerHTML = '<i class="bi bi-folder2-open"></i>' +
       s.base_dir.split("\\").slice(-2).join("\\");
@@ -919,16 +1012,59 @@ async function loadStatus() {
     state.modes = s.modes;
     state.rulesSig = JSON.stringify(s.rules);
     renderLegend(s.rules, s.modes);
-    const sel = $("selPrinter");
-    sel.innerHTML = "";
-    (s.printers.length ? s.printers : ["(impresora por defecto)"]).forEach((p) => {
-      const o = document.createElement("option");
-      o.value = p; o.textContent = p;
-      if (p === s.default_printer) o.selected = true;
-      sel.appendChild(o);
-    });
   } catch (e) {
     toast("No se pudo consultar el estado: " + e.message, "error");
+  }
+}
+
+// Impresoras: se cargan aparte para que nunca bloqueen el resto de la pantalla
+const LS_PRINTER = "hcoBuscadorImpresora";
+
+function printerLabel() {
+  const sel = $("selPrinter");
+  return sel.value || "Predeterminada de Windows";
+}
+
+async function loadPrinters(refresh) {
+  const sel = $("selPrinter");
+  const btn = $("btnRefreshPrinters");
+  sel.disabled = true; btn.disabled = true;
+  sel.innerHTML = '<option value="">Buscando impresoras…</option>';
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 30000);
+    const r = await fetch("/api/printers" + (refresh ? "?refresh=1" : ""), { signal: ctrl.signal });
+    clearTimeout(timer);
+    const data = await r.json();
+    sel.innerHTML = "";
+    const def = document.createElement("option");
+    def.value = "";
+    def.textContent = "Predeterminada de Windows" + (data.default ? " (" + data.default + ")" : "");
+    sel.appendChild(def);
+    const saved = localStorage.getItem(LS_PRINTER);
+    (data.printers || []).forEach((p) => {
+      const o = document.createElement("option");
+      o.value = p;
+      o.textContent = p + (p === data.default ? "  ★" : "");
+      sel.appendChild(o);
+    });
+    // Recordar la última impresora elegida; si no, la predeterminada
+    if (saved && (data.printers || []).includes(saved)) sel.value = saved;
+    else if (data.default && (data.printers || []).includes(data.default)) sel.value = data.default;
+    if (data.error) {
+      toast("No se pudo leer la lista de impresoras. Se usará la predeterminada de Windows.", "warn");
+      sel.title = data.error;
+    } else {
+      sel.title = (data.printers || []).length + " impresoras encontradas";
+      if (refresh) toast((data.printers || []).length + " impresoras encontradas.", "ok");
+    }
+  } catch (e) {
+    sel.innerHTML = '<option value="">Predeterminada de Windows</option>';
+    toast("Windows tardó demasiado en responder con las impresoras. Pulsa ↻ para reintentar.", "warn");
+  } finally {
+    sel.disabled = false; btn.disabled = false;
+    btn.innerHTML = '<i class="bi bi-arrow-clockwise"></i>';
   }
 }
 
@@ -1059,7 +1195,7 @@ function openPrintModal(paths) {
       "</li>";
   }).join("");
   $("modalBody").innerHTML =
-    "<p class='mb-2'>Se enviarán a la impresora <b>" + $("selPrinter").value + "</b>:</p>" +
+    "<p class='mb-2'>Se enviarán a la impresora <b>" + printerLabel() + "</b>:</p>" +
     '<ul class="list-unstyled mb-0">' + rows + "</ul>";
   $("modalFooter").style.display = "";
   $("btnConfirmPrint").onclick = () => executePrint(paths);
@@ -1113,16 +1249,39 @@ function printOne(encPath) {
   openPrintModal([p]);
 }
 
+function setPathError(msg) {
+  const box = $("pathError");
+  box.textContent = msg || "";
+  box.classList.toggle("d-none", !msg);
+}
+
 async function changePath(body) {
+  if (state.savingPath) return;
+  state.savingPath = true;
+  setPathError("");
+  const btn = $("btnSavePath");
+  const btnReset = $("btnResetPath");
+  btn.disabled = true; btnReset.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Revisando carpeta…';
   try {
     const data = await api("/api/base_dir", body);
     const m = bootstrap.Modal.getInstance($("pathModal")); if (m) m.hide();
     state.found = {};
     state.missing = [];
+    state.lastSearch = null;
     await loadStatus();
     renderFound(); renderMissing();
-    toast("Carpeta actualizada · " + data.pdf_total + " PDF dentro.", "ok");
-  } catch (e) { toast(e.message, "error"); }
+    toast("Carpeta guardada · " + data.pdf_total + " PDF dentro.", "ok");
+  } catch (e) {
+    // El error se muestra DENTRO del modal (no solo en un aviso que desaparece)
+    setPathError(e.message === "Failed to fetch"
+      ? "No hay conexión con el buscador. ¿Se cerró el programa?"
+      : e.message);
+  } finally {
+    state.savingPath = false;
+    btn.disabled = false; btnReset.disabled = false;
+    btn.innerHTML = '<i class="bi bi-check2"></i> Guardar';
+  }
 }
 
 // Reglas en vivo: si cambian desde HCO, se actualiza la leyenda y el plan de impresión
@@ -1147,16 +1306,27 @@ async function watchRules() {
 
 document.addEventListener("DOMContentLoaded", () => {
   loadStatus();
+  loadPrinters(false);
+  $("btnRefreshPrinters").onclick = () => loadPrinters(true);
+  $("selPrinter").addEventListener("change", (e) => {
+    if (e.target.value) localStorage.setItem(LS_PRINTER, e.target.value);
+    else localStorage.removeItem(LS_PRINTER);
+  });
   setInterval(watchRules, 3000);
   $("btnEditPath").onclick = () => {
     $("txtPath").value = state.baseDir || "";
+    setPathError("");
     bootstrap.Modal.getOrCreateInstance($("pathModal")).show();
   };
+  $("pathModal").addEventListener("shown.bs.modal", () => { $("txtPath").focus(); $("txtPath").select(); });
   $("btnSavePath").onclick = () => {
     const v = $("txtPath").value.trim();
-    if (!v) { toast("Escribe la ruta de la carpeta.", "warn"); return; }
+    if (!v) { setPathError("Escribe la ruta de la carpeta."); return; }
     changePath({ path: v });
   };
+  $("txtPath").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); $("btnSavePath").click(); }
+  });
   $("btnResetPath").onclick = () => changePath({ default: true });
   $("btnSearch").onclick = () => doSearch();
   $("btnAll").onclick = () => doSearch({ all: true });
@@ -1202,21 +1372,29 @@ def home():
     return render_template_string(HTML_PAGE)
 
 
+@app.get("/api/printers")
+def api_printers():
+    """Impresoras por separado del estado: si Windows tarda, el resto de la
+    pantalla no se queda esperando. ?refresh=1 vuelve a consultar."""
+    return jsonify(get_printers_info(refresh=request.args.get("refresh") == "1"))
+
+
 @app.get("/api/status")
 def api_status():
     ensure_base_dir()
-    printers, default_printer = get_printers()
+    try:
+        pdf_total = len(list_pdfs())
+    except Exception:
+        pdf_total = 0
     return jsonify({
         "app": "buscador_pdf_impresion",
         "version": __version__,
         "base_dir": str(get_base_dir()),
         "base_ok": get_base_dir().is_dir(),
-        "pdf_total": len(list_pdfs()),
+        "pdf_total": pdf_total,
         "sumatra": str(SUMATRA) if SUMATRA else None,
         "sumatra_expected": str(_SUMATRA_EXPECTED),
         "sumatra_ok": SUMATRA is not None,
-        "printers": printers,
-        "default_printer": default_printer,
         "rules": get_rules(),
         "rules_default": DEFAULT_RULES,
         "modes": PRINT_MODES,
@@ -1263,23 +1441,34 @@ def api_base_dir():
     """Cambia la carpeta de búsqueda desde la web (y la guarda)."""
     data = request.get_json(silent=True) or {}
     if data.get("default"):
-        p = set_base_dir(_default_base_dir())
+        target = _default_base_dir()
     else:
-        raw = str(data.get("path") or "").strip().strip('"').strip("'").strip()
-        if not raw:
-            return jsonify({"error": "Escribe una ruta de carpeta"}), 400
-        if len(raw) > 500 or "\x00" in raw:
-            return jsonify({"error": "Ruta inválida"}), 400
-        expanded = os.path.expandvars(raw)
-        if os.name == "nt" and not os.path.isabs(expanded):
-            return jsonify({"error": "Escribe la ruta completa, ej: "
-                                      "C:\\Users\\...\\archivos"}), 400
-        p = set_base_dir(raw)
+        cleaned = clean_path_input(data.get("path"))
+        if not cleaned:
+            return jsonify({"error": "Escribe la ruta de la carpeta."}), 400
+        if len(cleaned) > 1000:
+            return jsonify({"error": "La ruta es demasiado larga."}), 400
+        if os.name == "nt" and not os.path.isabs(cleaned):
+            return jsonify({"error": "Escribe la ruta completa, empezando por la unidad "
+                                      "(ej. C:\\Users\\...\\archivos) o \\\\servidor\\carpeta."}), 400
+        target = Path(cleaned)
+
+    # Poka-yoke: validar ANTES de guardar; no se guarda una carpeta inaccesible
     try:
-        ensure_base_dir()
-    except Exception as exc:
-        return jsonify({"error": "No se pudo crear/acceder a la carpeta: "
-                                  + str(exc)}), 400
+        if target.exists() and not target.is_dir():
+            return jsonify({"error": "La ruta es un archivo, no una carpeta:\n" + str(target)}), 400
+        target.mkdir(parents=True, exist_ok=True)
+        if not target.is_dir():
+            raise OSError("no existe")
+        os.listdir(str(target))             # ¿se puede leer?
+    except PermissionError:
+        return jsonify({"error": "No tienes permiso para leer esta carpeta:\n" + str(target)}), 400
+    except OSError as exc:
+        return jsonify({"error": "La carpeta no existe y no se pudo crear. Revisa que la ruta "
+                                  "sea correcta y que la unidad esté disponible:\n" + str(target)
+                                  + "\n(" + (exc.strerror or str(exc)) + ")"}), 400
+
+    p = set_base_dir(target)
     return jsonify({"ok": True, "base_dir": str(p),
                     "pdf_total": len(list_pdfs())})
 
@@ -1310,11 +1499,10 @@ def api_print():
         return jsonify({"error": "No se recibieron archivos"}), 400
     if len(files) > MAX_ARCHIVOS_POR_LOTE:
         return jsonify({"error": "Máximo {} archivos por lote".format(MAX_ARCHIVOS_POR_LOTE)}), 400
-    if not printer or printer.startswith("("):
-        printers, default_printer = get_printers()
-        printer = default_printer or ""
-    if not printer:
-        return jsonify({"error": "No hay impresora disponible"}), 400
+    if printer.startswith("("):
+        printer = ""
+    # Sin impresora elegida (o lista no disponible): SumatraPDF usa la
+    # predeterminada de Windows con -print-to-default.
 
     # Poka-yoke: el servidor recalcula páginas y valida cada ruta
     jobs = []
@@ -1354,7 +1542,7 @@ def api_print():
             results.append(entry)
 
     return jsonify({"ok": ok_count == len(results),
-                    "printer": printer,
+                    "printer": printer or "(predeterminada de Windows)",
                     "results": results})
 
 

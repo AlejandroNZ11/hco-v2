@@ -72,7 +72,7 @@ import threading
 import webbrowser
 from pathlib import Path
 
-__version__ = "1.3.2"
+__version__ = "1.4.0"
 
 # ---------------------------------------------------------------------------
 # 1) AUTO-INSTALACIÓN DE LIBRERÍAS (solo la primera vez)
@@ -1425,6 +1425,23 @@ def api_ping():
     return jsonify({"app": "buscador_pdf_impresion", "version": __version__})
 
 
+# Marca del clic que abrió ESTA copia (hcoprint://abrir/?t=...). La web HCO la
+# usa para reconocer la copia nueva y no confundirla con una que se está cerrando.
+LAUNCH_TOKEN = ""
+_GIF_1PX = base64.b64decode("R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==")
+
+
+@app.get("/api/lanzado/<token>.gif")
+def api_lanzado(token):
+    """Imagen 1x1 si el token coincide con el clic que abrió esta copia (404 si no).
+    Se responde con imagen porque la web HCO puede leer si cargó o no."""
+    if not LAUNCH_TOKEN or token != LAUNCH_TOKEN:
+        return ("", 404)
+    resp = app.response_class(_GIF_1PX, mimetype="image/gif")
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/search")
 def api_search():
     data = request.get_json(silent=True) or {}
@@ -1854,24 +1871,208 @@ def _open_browser(url):
         pass
 
 
-def _find_running_instance():
-    """Poka-yoke UNA SOLA COPIA: busca en 5050-5059 un buscador ya abierto.
+def _win32():
+    """kernel32 con firmas declaradas (handles de 64 bits correctos)."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    k32.QueryFullProcessImageNameW.argtypes = [
+        wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+    k32.CreateMutexW.restype = wintypes.HANDLE
+    k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    k32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    return k32
 
-    Devuelve la URL de la copia existente o None. Solo cuenta como copia
-    nuestra si /api/ping responde con app == "buscador_pdf_impresion"
-    (así no se confunde con otro programa que use el mismo puerto)."""
-    import json
-    import urllib.request
-    for candidate in PORT_RANGE:
-        url = "http://127.0.0.1:{}".format(candidate)
-        try:
-            with urllib.request.urlopen(url + "/api/ping", timeout=0.6) as resp:
-                data = json.loads(resp.read().decode("utf-8") or "{}")
-            if data.get("app") == "buscador_pdf_impresion":
-                return url
-        except Exception:
-            continue
+
+def _launch_lock():
+    """Poka-yoke: candado de Windows para que dos clics seguidos en
+    «Abrir Buscador PDF» no levanten dos copias a la vez."""
+    if os.name != "nt":
+        return None
+    try:
+        k32 = _win32()
+        handle = k32.CreateMutexW(None, False, "Local\\HCO_BuscadorPDF_arranque")
+        if not handle:
+            return None
+        if k32.WaitForSingleObject(handle, 45000) in (0, 0x80):   # propio / abandonado
+            return handle
+        k32.CloseHandle(handle)
+    except Exception:
+        pass
     return None
+
+
+def _launch_unlock(handle) -> None:
+    if not handle:
+        return
+    try:
+        k32 = _win32()
+        k32.ReleaseMutex(handle)
+        k32.CloseHandle(handle)
+    except Exception:
+        pass
+
+
+def _listening_pids(ports) -> dict:
+    """{puerto: pid} de los puertos en escucha, leído directo de Windows
+    (sin PowerShell ni netstat, que cambia de idioma)."""
+    result = {}
+    if os.name != "nt":
+        return result
+    try:
+        import ctypes
+        import socket
+        from ctypes import wintypes
+
+        class _Row(ctypes.Structure):
+            _fields_ = [("state", wintypes.DWORD), ("local_addr", wintypes.DWORD),
+                        ("local_port", wintypes.DWORD), ("remote_addr", wintypes.DWORD),
+                        ("remote_port", wintypes.DWORD), ("pid", wintypes.DWORD)]
+
+        iphlp = ctypes.WinDLL("iphlpapi.dll")
+        size = wintypes.DWORD(0)
+        buf = None
+        for _ in range(4):                       # la tabla puede crecer entre llamadas
+            buf = ctypes.create_string_buffer(max(size.value, 4) + 4096)
+            size = wintypes.DWORD(len(buf))
+            # AF_INET = 2, TCP_TABLE_OWNER_PID_LISTENER = 3
+            if iphlp.GetExtendedTcpTable(buf, ctypes.byref(size), False, 2, 3, 0) == 0:
+                break
+        else:
+            return result
+        count = ctypes.cast(buf, ctypes.POINTER(wintypes.DWORD))[0]
+        rows = (_Row * count).from_address(ctypes.addressof(buf) + ctypes.sizeof(wintypes.DWORD))
+        wanted = set(ports)
+        for row in rows:
+            port = socket.ntohs(row.local_port & 0xFFFF)
+            if port in wanted and row.pid:
+                result[port] = row.pid
+    except Exception:
+        pass
+    return result
+
+
+def _process_image(pid) -> str:
+    """Ruta del .exe de un proceso ('' si no se puede leer)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = _win32()
+        handle = k32.OpenProcess(0x1000, False, pid)   # QUERY_LIMITED_INFORMATION
+        if not handle:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(1024)
+            if k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+                return buf.value
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
+        pass
+    return ""
+
+
+def _kill_process(pid) -> bool:
+    """Cierra un proceso y espera a que libere su puerto."""
+    try:
+        k32 = _win32()
+        handle = k32.OpenProcess(0x0001 | 0x00100000, False, pid)   # TERMINATE | SYNCHRONIZE
+        if not handle:
+            return False
+        try:
+            ok = bool(k32.TerminateProcess(handle, 0))
+            k32.WaitForSingleObject(handle, 5000)
+            return ok
+        finally:
+            k32.CloseHandle(handle)
+    except Exception:
+        return False
+
+
+def _probe_port(port) -> dict:
+    """¿Qué hay en el puerto? Distingue esta versión, versiones antiguas
+    (sin /api/ping) y copias colgadas que no responden."""
+    import json
+    import urllib.error
+    import urllib.request
+    url = "http://127.0.0.1:{}".format(port)
+    info = {"port": port, "url": url, "ours": False, "version": None, "responsive": False}
+    try:
+        with urllib.request.urlopen(url + "/api/ping", timeout=2) as resp:
+            data = json.loads(resp.read().decode("utf-8") or "{}")
+        info["responsive"] = True
+        if data.get("app") == "buscador_pdf_impresion":
+            info["ours"] = True
+            info["version"] = data.get("version")
+            return info
+    except urllib.error.HTTPError:
+        info["responsive"] = True            # responde, pero sin /api/ping
+    except Exception:
+        pass
+    try:                                     # versiones antiguas: se reconoce la página
+        with urllib.request.urlopen(url + "/", timeout=2) as resp:
+            head = resp.read(6000).decode("utf-8", "ignore")
+        info["responsive"] = True
+        if "Buscador" in head and "PDF" in head:
+            info["ours"] = True
+    except urllib.error.HTTPError:
+        info["responsive"] = True
+    except Exception:
+        pass
+    return info
+
+
+def _scan_instances() -> list:
+    """Todas las copias del buscador en 5050-5059 (actuales, antiguas o colgadas)."""
+    own_pid = os.getpid()
+    own_exe = Path(sys.executable or "").name.lower()
+    found = []
+    for port, pid in sorted(_listening_pids(PORT_RANGE).items()):
+        if pid == own_pid:
+            continue
+        exe = Path(_process_image(pid)).name.lower()
+        is_python = exe.startswith("python") or (exe and exe == own_exe)
+        if not is_python:
+            continue                         # nunca tocamos programas ajenos
+        info = _probe_port(port)
+        info["pid"] = pid
+        if info["ours"] or not info["responsive"]:
+            found.append(info)
+    return found
+
+
+def _cleanup_instances() -> None:
+    """Poka-yoke UNA SOLA COPIA: cada clic en «Abrir Buscador PDF» cierra
+    TODAS las copias que Flask dejó abiertas en 5050-5059 (actuales, antiguas,
+    duplicadas o colgadas) para que solo quede la copia nueva."""
+    for inst in _scan_instances():
+        closed = _kill_process(inst["pid"])
+        print("  Copia anterior en {} (v{}, pid {}) {}".format(
+            inst["url"], inst["version"] or "antigua", inst["pid"],
+            "cerrada" if closed else "NO se pudo cerrar"))
+
+
+def _token_from_argv() -> str:
+    """Marca del clic: hcoprint://abrir/?r=...&t=<token> (solo letras/números)."""
+    from urllib.parse import parse_qs, urlparse
+    for arg in sys.argv[1:]:
+        if not arg.lower().startswith("hcoprint:"):
+            continue
+        try:
+            value = (parse_qs(urlparse(arg).query).get("t") or [""])[0]
+        except Exception:
+            value = ""
+        value = "".join(ch for ch in value if ch.isalnum())[:64]
+        if value:
+            return value
+    return ""
 
 
 def _rules_from_argv():
@@ -1890,20 +2091,6 @@ def _rules_from_argv():
             return _clean_rules(values[0])
     return None
 
-
-def _push_rules(base_url, rules) -> bool:
-    """Envía las reglas a una copia que ya está abierta."""
-    import json
-    import urllib.request
-    try:
-        req = urllib.request.Request(
-            base_url + "/api/rules",
-            data=json.dumps({"rules": rules}).encode("utf-8"),
-            headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=3) as resp:
-            return resp.status == 200
-    except Exception:
-        return False
 
 
 def _ensure_protocol() -> None:
@@ -1938,6 +2125,11 @@ def _ensure_protocol() -> None:
 def main():
     _relaunch_without_console()      # nunca muestra la ventana negra
     _setup_windowless_logging()
+    for stream in (sys.stdout, sys.stderr):   # consolas cp1252: nunca fallar al imprimir ✗ —
+        try:
+            stream.reconfigure(errors="replace")
+        except Exception:
+            pass
     _ensure_protocol()               # el botón de la web siempre apunta aquí
 
     # Reglas enviadas desde la web HCO (si vienen en el protocolo)
@@ -1946,24 +2138,38 @@ def main():
         set_rules(web_rules)
         print("  Reglas recibidas de la web: {}".format(web_rules))
 
-    # Poka-yoke: si ya hay una copia abierta, solo se muestra en el navegador
-    existing = _find_running_instance()
-    if existing:
-        print("  Ya hay un buscador abierto en {} — se reutiliza.".format(existing))
-        if web_rules:
-            _push_rules(existing, web_rules)
-        _open_browser(existing)
-        return
+    global LAUNCH_TOKEN
+    LAUNCH_TOKEN = _token_from_argv()
 
-    _write_installer_bat()           # genera instalador_buscador.bat si falta
+    # Poka-yoke UNA SOLA COPIA: se cierran TODAS las copias anteriores
+    # (5050-5059) y se levanta solo esta, la correcta.
+    lock = _launch_lock()
+    try:
+        _cleanup_instances()
+    except Exception as exc:
+        print("  No se pudieron revisar copias anteriores:", exc)
+
     import socket
-    ensure_base_dir()
-    port = 5050
-    for candidate in PORT_RANGE:     # poka-yoke: busca un puerto libre
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            if sock.connect_ex(("127.0.0.1", candidate)) != 0:
+    from werkzeug.serving import make_server
+    server = None
+    try:
+        _write_installer_bat()       # genera instalador_buscador.bat si falta
+        ensure_base_dir()
+        for candidate in PORT_RANGE:     # poka-yoke: busca un puerto libre
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                if sock.connect_ex(("127.0.0.1", candidate)) == 0:
+                    continue
+            try:
+                server = make_server("127.0.0.1", candidate, app, threaded=True)
                 port = candidate
                 break
+            except OSError:
+                continue
+    finally:
+        _launch_unlock(lock)         # el puerto ya está tomado: otro clic lo verá
+    if server is None:
+        _alert("No hay puertos libres entre 5050 y 5059.")
+        return
     url = "http://127.0.0.1:{}".format(port)
     print("=" * 70)
     print("  BUSCADOR & IMPRESOR DE PDFs v{}  —  CMA CGM".format(__version__))
@@ -1976,7 +2182,7 @@ def main():
     print("  Abre el navegador en unos segundos (Ctrl+C para salir)\n")
     threading.Timer(1.0, _open_browser, args=(url,)).start()
     try:
-        app.run(host="127.0.0.1", port=port, debug=False)
+        server.serve_forever()
     except KeyboardInterrupt:
         pass
     except Exception as exc:

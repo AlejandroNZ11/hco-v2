@@ -11,9 +11,17 @@
 //   GMAIL_USER, GMAIL_APP_PASSWORD  → los mismos que usa la función de MHE (cuenta + contraseña de aplicación)
 //   ANOMALIA_CORREO_GERENTE  (opcional, por defecto mescuderoantezana.cw@mmm.com)
 //   ANOMALIA_CORREOS_EHS     (opcional, lista separada por comas)
+//   Además, los correos de SIEMPRE se agregan a todos los envíos.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import nodemailer from "npm:nodemailer@6.9.10";
+
+// Reciben SIEMPRE todos los correos de anomalías (además de los destinatarios de cada caso)
+const SIEMPRE = ["aght5zz@mmm.com", "aterrones3.cw@mmm.com", "ablassanchez.cw@mmm.com"];
+
+// Une listas sin repetir correos
+const conSiempre = (lista: string[]) =>
+  [...new Set([...lista, ...SIEMPRE].map((c) => c.trim().toLowerCase()).filter(Boolean))];
 
 const GERENTE = Deno.env.get("ANOMALIA_CORREO_GERENTE") ?? "aght5zz@mmm.com";
 const EHS = (Deno.env.get("ANOMALIA_CORREOS_EHS") ??
@@ -133,7 +141,7 @@ Deno.serve(async (req) => {
           fila("Comentario elevación", a.comentario_tercera_fecha_planificada_elevacion),
         a.foto_inicial,
       );
-      await enviarGmail([GERENTE], `[ELEVACIÓN] Anomalía ${a.id_anomalia} – 3ª fecha planificada`, html, aTexto(html));
+      await enviarGmail(conSiempre([GERENTE]), `[ELEVACIÓN] Anomalía ${a.id_anomalia} – 3ª fecha planificada`, html, aTexto(html));
       await supabase.from("tarjetas_anomalias").update({ correo_elevacion_enviado: true }).eq("id", id);
       return json({ ok: true });
     }
@@ -148,7 +156,7 @@ Deno.serve(async (req) => {
       base,
       a.foto_inicial,
     );
-    await enviarGmail(EHS, `[ALERTA EHS] Anomalía de riesgo ALTO – ${a.id_anomalia}`, html, aTexto(html));
+    await enviarGmail(conSiempre(EHS), `[ALERTA EHS] Anomalía de riesgo ALTO – ${a.id_anomalia}`, html, aTexto(html));
     return json({ ok: true });
   } catch (e) {
     console.error("notificar-anomalia:", e);

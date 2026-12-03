@@ -25,7 +25,8 @@ import './BuscadorPdfLocal.css';
 
 const ROLES_PERMITIDOS = ['ADMIN', 'SUPERVISOR', 'SUPERADMIN'];
 const PUERTOS = Array.from({ length: 10 }, (_, i) => 5050 + i);
-const ESPERA_MAX_SEG = 25; // Python + Flask + pypdf pueden tardar ~10 s en arrancar
+const ESPERA_MAX_SEG = 30; // cerrar copias anteriores + Python + Flask + pypdf (~10 s)
+const ESPERA_SIN_TOKEN_SEG = 20; // motor antiguo instalado (no entiende el token)
 const LS_PUERTO = 'hcoBuscadorPdfPuerto';
 const LS_REGLAS = 'hcoBuscadorPdfReglas';
 
@@ -98,6 +99,41 @@ async function puertoVivo(puerto) {
   }
 }
 
+/**
+ * ¿Este puerto es la copia NUEVA abierta por este clic? El motor devuelve una
+ * imagen 1x1 solo si el token coincide; así no confundimos la copia nueva con
+ * una anterior que el propio motor está cerrando en ese momento.
+ */
+function esCopiaDelClic(puerto, token) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const fin = (ok) => {
+      clearTimeout(t);
+      img.onload = img.onerror = null;
+      resolve(ok);
+    };
+    const t = setTimeout(() => fin(false), 1500);
+    img.onload = () => fin(true);
+    img.onerror = () => fin(false);
+    img.src = `http://127.0.0.1:${puerto}/api/lanzado/${token}.gif?_=${Date.now()}`;
+  });
+}
+
+async function buscarCopiaDelClic(token) {
+  const vivos = (await Promise.all(PUERTOS.map(async (p) => ((await puertoVivo(p)) ? p : null))))
+    .filter(Boolean);
+  for (const p of vivos) {
+    if (await esCopiaDelClic(p, token)) {
+      localStorage.setItem(LS_PUERTO, String(p));
+      return p;
+    }
+  }
+  return null;
+}
+
+const nuevoToken = () =>
+  (crypto.randomUUID?.() || `${Date.now()}${Math.random()}`).replace(/[^a-zA-Z0-9]/g, '');
+
 /** Busca el buscador en 5050-5059, empezando por el último puerto conocido. */
 async function buscarMotor() {
   const guardado = Number(localStorage.getItem(LS_PUERTO));
@@ -159,15 +195,20 @@ export default function BuscadorPdfLocal() {
     setPuerto(null);
     setSegundos(0);
 
-    // Windows lanza el Python registrado para hcoprint:// (con las reglas guardadas)
+    // Windows lanza el Python registrado para hcoprint:// (con las reglas guardadas).
+    // El motor cierra TODAS las copias anteriores (5050-5059) y levanta una nueva
+    // marcada con este token, que es la única que aceptamos como "abierta".
     const r = TRAMOS.map((t) => reglasGuardadas[t.key]).join(',');
-    window.location.href = `hcoprint://abrir/?r=${encodeURIComponent(r)}`;
+    const token = nuevoToken();
+    window.location.href = `hcoprint://abrir/?r=${encodeURIComponent(r)}&t=${token}`;
 
     for (let s = 1; s <= ESPERA_MAX_SEG; s++) {
       await dormir(1000);
       if (cancelado.current) return;
       setSegundos(s);
-      const p = await buscarMotor();
+      let p = await buscarCopiaDelClic(token);
+      // Instalaciones antiguas (sin token): pasado un rato se acepta cualquier copia viva
+      if (!p && s >= ESPERA_SIN_TOKEN_SEG) p = await buscarMotor();
       if (p) {
         setPuerto(p);
         setEstado('abierto');

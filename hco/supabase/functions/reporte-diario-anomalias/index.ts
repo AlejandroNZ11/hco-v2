@@ -38,6 +38,9 @@ const LISTA_BASE_DEFECTO =
   "lfabian.cw@mmm.com,jflores5.cw@mmm.com,evallejosalegre.cw@mmm.com," +
   "lruiz-ceva.cw@mmm.com";
 
+// Reciben SIEMPRE todos los correos de anomalías (además de los destinatarios de cada caso)
+const SIEMPRE = ["aght5zz@mmm.com", "aterrones3.cw@mmm.com", "ablassanchez.cw@mmm.com"];
+
 const separarCorreos = (texto: string) =>
   texto.split(/[,;\s]+/).map((c) => c.trim().toLowerCase()).filter((c) => c.includes("@"));
 
@@ -541,6 +544,7 @@ Deno.serve(async (req) => {
       : [
           ...new Set([
             ...separarCorreos(Deno.env.get("ANOMALIA_CORREOS_REPORTE") ?? LISTA_BASE_DEFECTO),
+            ...SIEMPRE,
             ...lideres.flatMap((l) => l.correos),
           ]),
         ];

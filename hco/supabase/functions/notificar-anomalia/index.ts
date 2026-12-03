@@ -12,8 +12,8 @@
 //   ANOMALIA_CORREO_GERENTE  (opcional, por defecto mescuderoantezana.cw@mmm.com)
 //   ANOMALIA_CORREOS_EHS     (opcional, lista separada por comas)
 
-import { createClient } from "@supabase/supabase-js";
-import nodemailer from "nodemailer";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+import nodemailer from "npm:nodemailer@6.9.10";
 
 const GERENTE = Deno.env.get("ANOMALIA_CORREO_GERENTE") ?? "aght5zz@mmm.com";
 const EHS = (Deno.env.get("ANOMALIA_CORREOS_EHS") ??

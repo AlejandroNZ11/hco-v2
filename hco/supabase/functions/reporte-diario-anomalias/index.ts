@@ -8,7 +8,7 @@
 //
 // A quién va:
 //   - Lista base (secreto ANOMALIA_CORREOS_REPORTE, separada por comas).
-//   - Jefe directo (empleados.jefe_directo_id → correo_3m, solo si está "Activo") del responsable
+//   - Jefe directo (empleados.jefe_directo_id → correo_3m y correo_ceva si tiene, solo si está "Activo") del responsable
 //     de cada tarjeta ATRASADA.
 //
 // Seguridad: la función no usa JWT; solo responde si llega la cabecera x-cron-secret igual al
@@ -123,7 +123,7 @@ interface Item {
 
 interface Lider {
   jefe: string;
-  correo: string; // vacío = falta correo / jefe inactivo / sin jefe
+  correos: string[]; // correo_3m y/o correo_ceva; vacío = falta correo / jefe inactivo / sin jefe
   motivo?: string;
 }
 
@@ -168,9 +168,9 @@ const TIPO_TITULO: Record<TipoKey, string> = {
   noConformidad: "No conformidad",
 };
 
-// Badge "subtle" de Bootstrap 5
+// Badge "subtle" de Bootstrap 5 (fondo claro, letra y borde de color)
 const badge = (texto: string, t: Tono, size = 11) =>
-  `<span style="${F}display:inline-block;background-color:${t.bg};color:${t.fg};border:1px solid ${t.borde};border-radius:999px;padding:3px 10px;font-size:${size}px;line-height:16px;font-weight:700;white-space:nowrap;">${esc(texto)}</span>`;
+  `<span style="${F}display:inline-block;background-color:${t.bg};color:${t.fg};border:1px solid ${t.borde};border-radius:6px;padding:3px 10px;font-size:${size}px;line-height:16px;font-weight:700;white-space:nowrap;">${esc(texto)}</span>`;
 
 const diasEntre = (desde: string, hasta: string) =>
   Math.round((Date.parse(hasta + "T00:00:00Z") - Date.parse(desde + "T00:00:00Z")) / 86400000);
@@ -195,11 +195,16 @@ const kpi = (titulo: string, valor: number, color: string, sub: string) =>
     </table>
   </td>`;
 
-const th = (t: string, w: string, align = "left") =>
-  `<th width="${w}" align="${align}" style="${F}width:${w};padding:10px 12px;background-color:${C.zebra};border-bottom:1px solid ${C.borde};font-size:11px;line-height:14px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};text-align:${align};">${esc(t)}</th>`;
+// Cabecera de tabla: azul marino con esquinas redondeadas (mismo estilo de las tablas de la app)
+const CAB = "#23406e";
+const th = (t: string, w: string, pos: "ini" | "med" | "fin" = "med") => {
+  const radio = pos === "ini" ? "border-radius:8px 0 0 8px;" : pos === "fin" ? "border-radius:0 8px 8px 0;" : "";
+  return `<th width="${w}" align="left" bgcolor="${CAB}" style="${F}width:${w};padding:12px 12px;background-color:${CAB};${radio}font-size:11px;line-height:14px;font-weight:800;letter-spacing:.8px;text-transform:uppercase;color:#ffffff;text-align:left;white-space:nowrap;">${esc(t)}</th>`;
+};
 
-const celda = (contenido: string, i: number, align = "left") =>
-  `<td valign="top" align="${align}" style="${F}padding:10px 12px;border-bottom:1px solid ${C.bordeSuave};background-color:${i % 2 ? C.zebra : "#ffffff"};font-size:13px;line-height:19px;color:${C.texto2};text-align:${align};word-break:break-word;">${contenido}</td>`;
+// Celda: en celular se vuelve bloque y muestra su etiqueta (span.lbl, oculta en escritorio)
+const celda = (etiquetaMovil: string, contenido: string) =>
+  `<td class="cel" valign="top" style="${F}padding:10px 12px;border-bottom:1px solid ${C.bordeSuave};background-color:#ffffff;font-size:13px;line-height:19px;color:${C.texto2};text-align:left;word-break:break-word;"><span class="lbl" style="display:none;mso-hide:all;font-size:10px;line-height:14px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:${C.muted};">${esc(etiquetaMovil)}</span>${contenido}</td>`;
 
 // Card de sección (card-header + table-striped)
 function tablaSeccion(tipo: TipoKey, atrasado: boolean, subtitulo: string, items: Item[], hoy: string) {
@@ -209,19 +214,19 @@ function tablaSeccion(tipo: TipoKey, atrasado: boolean, subtitulo: string, items
   const filas = items
     .map((it, i) => {
       const cond = condicionFecha(it.fechaPlan, hoy);
-      return `<tr>
-        ${celda(`<span style="font-family:Consolas,'Courier New',monospace;font-weight:700;color:${C.texto};">${esc(it.idAnomalia)}</span>`, i)}
-        ${celda(`<div style="font-weight:600;color:${C.texto};">${esc(it.ubicacion || "-")}</div><div style="font-size:12px;color:${C.muted};">${esc(it.zona || "")}</div>`, i)}
-        ${celda(esc(it.descripcion || "-"), i)}
-        ${celda(esc(it.responsable || "-"), i)}
-        ${celda(`<div style="font-weight:600;color:${C.texto};white-space:nowrap;">${ddmmyyyy(it.fechaPlan)}</div><div style="font-size:12px;font-weight:700;color:${cond.color};white-space:nowrap;">${esc(cond.texto)}</div>`, i)}
+      return `<tr class="fila">
+        ${celda("ID", `<span style="font-family:Consolas,'Courier New',monospace;font-weight:700;color:${C.texto};white-space:nowrap;">${esc(it.idAnomalia)}</span>`)}
+        ${celda("Ubicación", `<div style="font-weight:600;color:${C.texto};">${esc(it.ubicacion || "-")}</div><div style="font-size:12px;color:${C.muted};">${esc(it.zona || "")}</div>`)}
+        ${celda("Descripción", esc(it.descripcion || "-"))}
+        ${celda("Responsable", esc(it.responsable || "-"))}
+        ${celda("Fecha plan", `<div style="font-weight:600;color:${C.texto};white-space:nowrap;">${ddmmyyyy(it.fechaPlan)}</div><div style="font-size:12px;font-weight:700;color:${cond.color};white-space:nowrap;">${esc(cond.texto)}</div>`)}
       </tr>`;
     })
     .join("");
 
   return `<tr><td class="px" style="padding:0 28px 20px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid ${C.borde};border-radius:12px;overflow:hidden;">
-      <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:14px 16px;border-bottom:1px solid ${C.borde};border-left:4px solid ${tonoEstado.fg};">
+      <tr><td bgcolor="#ffffff" style="background-color:#ffffff;padding:14px 16px;border-left:4px solid ${tonoEstado.fg};">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
           <td valign="middle">
             ${badge(TIPO_LABEL[tipo], TONO_TIPO[tipo])}&nbsp;
@@ -230,13 +235,15 @@ function tablaSeccion(tipo: TipoKey, atrasado: boolean, subtitulo: string, items
             ${subtitulo ? `<div style="${F}font-size:12px;line-height:16px;color:${C.muted};padding-top:2px;">${esc(subtitulo)}</div>` : ""}
           </td>
           <td valign="middle" align="right" width="60">
-            <span style="${F}display:inline-block;min-width:28px;text-align:center;background-color:${tonoEstado.fg};color:#ffffff;border-radius:999px;padding:4px 10px;font-size:13px;font-weight:800;">${items.length}</span>
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right" style="border-collapse:separate;"><tr>
+              <td bgcolor="${tonoEstado.fg}" align="center" width="32" height="32" style="${F}width:32px;height:32px;background-color:${tonoEstado.fg};color:#ffffff;border-radius:16px;font-size:14px;line-height:32px;font-weight:800;text-align:center;">${items.length}</td>
+            </tr></table>
           </td>
         </tr></table>
       </td></tr>
-      <tr><td style="padding:0;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;table-layout:fixed;width:100%;">
-          <tr>${th("ID", "11%")}${th("Ubicación", "18%")}${th("Descripción", "35%")}${th("Responsable", "20%")}${th("Fecha plan", "16%")}</tr>
+      <tr><td class="tablawrap" style="padding:0 12px 12px;">
+        <table role="presentation" class="tabla" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border-spacing:0;table-layout:fixed;width:100%;">
+          <tr class="cab">${th("ID", "11%", "ini")}${th("Ubicación", "18%")}${th("Descripción", "32%")}${th("Responsable", "20%")}${th("Fecha plan", "19%", "fin")}</tr>
           ${filas}
         </table>
       </td></tr>
@@ -267,12 +274,12 @@ function construirHtml(p: {
         .map((l, i) => {
           const ultimo = i === lideres.length - 1;
           const borde = ultimo ? "" : `border-bottom:1px solid ${C.bordeSuave};`;
-          return l.correo
+          return l.correos.length
             ? `<tr><td style="${F}padding:10px 14px;${borde}font-size:13px;line-height:18px;color:${C.texto};">
-                 <b>${esc(l.jefe)}</b><br><a href="mailto:${esc(l.correo)}" style="color:#2563eb;text-decoration:none;font-size:12px;">${esc(l.correo)}</a>
+                 <b>${esc(l.jefe)}</b><br>${l.correos.map((c) => `<a href="mailto:${esc(c)}" style="color:#2563eb;text-decoration:none;font-size:12px;">${esc(c)}</a>`).join(` <span style="color:${C.muted};font-size:12px;">·</span> `)}
                </td></tr>`
             : `<tr><td bgcolor="${TONO.rojo.bg}" style="${F}padding:10px 14px;${borde}background-color:${TONO.rojo.bg};font-size:13px;line-height:18px;color:${TONO.rojo.fg};">
-                 <b>⚠️ ${esc(l.jefe)}</b><br><span style="font-size:12px;">${esc(l.motivo ?? "sin correo_3m")}</span>
+                 <b>⚠️ ${esc(l.jefe)}</b><br><span style="font-size:12px;">${esc(l.motivo ?? "sin correo")}</span>
                </td></tr>`;
         })
         .join("")
@@ -305,8 +312,15 @@ function construirHtml(p: {
 <style>
   table, td { mso-table-lspace:0pt; mso-table-rspace:0pt; }
   @media only screen and (max-width:640px) {
+    .wrap { padding:8px !important; }
     .px { padding-left:14px !important; padding-right:14px !important; }
     .kpi { display:block !important; width:100% !important; padding:0 0 10px 0 !important; box-sizing:border-box; }
+    .tablawrap { padding:0 !important; }
+    .tabla, .tabla tbody { display:block !important; width:100% !important; }
+    .cab { display:none !important; }
+    .fila { display:block !important; width:100% !important; border-top:1px solid #e2e8f0 !important; padding:6px 0 !important; }
+    .cel { display:block !important; width:100% !important; box-sizing:border-box; border-bottom:0 !important; padding:5px 16px !important; }
+    .lbl { display:block !important; padding-bottom:1px; }
   }
 </style>
 </head>
@@ -317,11 +331,10 @@ function construirHtml(p: {
 </div>
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.fondo}" style="background-color:${C.fondo};">
-<tr><td align="center" style="padding:28px 10px;">
+<tr><td class="wrap" align="center" style="padding:16px;">
 
-<!--[if mso]><table role="presentation" width="760" align="center" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-<table role="presentation" width="760" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"
-       style="width:100%;max-width:760px;background-color:#ffffff;border:1px solid ${C.borde};border-radius:16px;overflow:hidden;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff"
+       style="width:100%;background-color:#ffffff;border:1px solid ${C.borde};border-radius:16px;overflow:hidden;">
 
   <!-- Cabecera -->
   <tr><td class="px" bgcolor="${C.cabecera}" style="background-color:${C.cabecera};padding:26px 28px;">
@@ -362,7 +375,6 @@ function construirHtml(p: {
   </td></tr>
 
 </table>
-<!--[if mso]></td></tr></table><![endif]-->
 
 </td></tr>
 </table>
@@ -478,13 +490,13 @@ Deno.serve(async (req) => {
     const atrasadas = Object.values(grupos.atrasado).flat();
     const idsResp = [...new Set(atrasadas.map((i) => i.responsableId).filter(Boolean))];
 
-    const empleados = new Map<string, { id: string; nombre: string; jefe_directo_id: string | null; correo_3m: string | null; estado: string | null }>();
+    const empleados = new Map<string, { id: string; nombre: string; jefe_directo_id: string | null; correo_3m: string | null; correo_ceva: string | null; estado: string | null }>();
     const cargarEmpleados = async (ids: string[]) => {
       const faltan = ids.filter((id) => id && !empleados.has(id));
       for (let i = 0; i < faltan.length; i += 200) {
         const { data, error } = await supabase
           .from("empleados")
-          .select("id,nombre,jefe_directo_id,correo_3m,estado")
+          .select("id,nombre,jefe_directo_id,correo_3m,correo_ceva,estado")
           .in("id", faltan.slice(i, i + 200));
         if (error) throw new Error("Error leyendo empleados: " + error.message);
         for (const e of data ?? []) empleados.set(e.id, e);
@@ -500,23 +512,25 @@ Deno.serve(async (req) => {
       if (!resp) {
         lideresMap.set("sinresp:" + normalizar(it.responsable), {
           jefe: it.responsable || "Sin responsable",
-          correo: "",
+          correos: [],
           motivo: "responsable no encontrado en empleados",
         });
         continue;
       }
       const jefe = resp.jefe_directo_id ? empleados.get(resp.jefe_directo_id) : undefined;
       if (!jefe) {
-        lideresMap.set("sinjefe:" + resp.id, { jefe: resp.nombre, correo: "", motivo: "no tiene jefe directo asignado" });
+        lideresMap.set("sinjefe:" + resp.id, { jefe: resp.nombre, correos: [], motivo: "no tiene jefe directo asignado" });
         continue;
       }
-      const correo = String(jefe.correo_3m ?? "").trim().toLowerCase();
+      const correos = [...new Set([jefe.correo_3m, jefe.correo_ceva]
+        .map((c) => String(c ?? "").trim().toLowerCase())
+        .filter((c) => c.includes("@")))];
       if (normalizar(jefe.estado) !== "activo") {
-        lideresMap.set("inactivo:" + jefe.id, { jefe: jefe.nombre, correo: "", motivo: "jefe directo no está Activo" });
-      } else if (!correo) {
-        lideresMap.set("sincorreo:" + jefe.id, { jefe: jefe.nombre, correo: "", motivo: "jefe directo sin correo_3m" });
+        lideresMap.set("inactivo:" + jefe.id, { jefe: jefe.nombre, correos: [], motivo: "jefe directo no está Activo" });
+      } else if (!correos.length) {
+        lideresMap.set("sincorreo:" + jefe.id, { jefe: jefe.nombre, correos: [], motivo: "jefe directo sin correo_3m ni correo_ceva" });
       } else {
-        lideresMap.set(correo, { jefe: jefe.nombre, correo });
+        lideresMap.set("jefe:" + jefe.id, { jefe: jefe.nombre, correos });
       }
     }
     const lideres = [...lideresMap.values()].sort((a, b) => a.jefe.localeCompare(b.jefe, "es"));
@@ -527,7 +541,7 @@ Deno.serve(async (req) => {
       : [
           ...new Set([
             ...separarCorreos(Deno.env.get("ANOMALIA_CORREOS_REPORTE") ?? LISTA_BASE_DEFECTO),
-            ...lideres.map((l) => l.correo).filter(Boolean),
+            ...lideres.flatMap((l) => l.correos),
           ]),
         ];
     if (!destinatarios.length) return json({ ok: false, error: "No hay destinatarios" }, 500);

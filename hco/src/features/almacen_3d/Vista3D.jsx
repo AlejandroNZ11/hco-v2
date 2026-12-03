@@ -1227,6 +1227,9 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
   return (
     <div ref={marcoRef} className={`alm-3d-cont ${completo ? 'completo' : ''}`}>
       <div ref={contRef} className="alm-3d" />
+      {completo && (
+        <button type="button" className="alm-3d-salir" onClick={alternarCompleto} aria-label="Salir de solo almacén" title="Salir">✕</button>
+      )}
       <div className="alm-3d-barra">
         <button type="button" className={`alm-btn ${caminando ? '' : 'alm-btn-sec'}`} onClick={() => setCaminando((v) => !v)}>
           {caminando ? '🛩 Vista aérea' : '🚶 Caminar'}

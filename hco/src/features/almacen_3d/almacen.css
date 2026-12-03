@@ -102,7 +102,8 @@
 .alm-msg { margin-left: 10px; font-size: 0.8rem; color: #b45309; }
 
 @media (max-width: 900px) {
-  .alm-cuerpo { flex-direction: column; }
+  .alm-cuerpo { flex-direction: column; align-items: stretch; }
+  .alm-lienzo { width: 100%; }
   .alm-panel { width: 100%; max-height: none; }
   .alm-editor { grid-template-columns: 1fr; }
 }
@@ -200,7 +201,7 @@
 /* ---------- "Solo almacén": 3D a pantalla completa ---------- */
 body.alm-sin-scroll { overflow: hidden; }
 .alm-3d-cont.completo {
-  position: fixed; inset: 0; z-index: 3000; background: #eef2f7; border-radius: 0;
+  position: fixed; inset: 0; z-index: 10300; /* sobre la cabecera de la app (9999) */ background: #eef2f7; border-radius: 0;
 }
 .alm-3d-cont.completo .alm-3d { height: 100vh; height: 100dvh; min-height: 0; border-radius: 0; }
 .alm-3d-cont.completo .alm-3d-barra { top: max(10px, env(safe-area-inset-top)); }
@@ -260,4 +261,25 @@ body.alm-sin-scroll { overflow: hidden; }
   .alm-cuerpo { gap: 8px; }
   .alm-panel { padding: 10px; }
   .alm-contadores-lista li { padding: 8px; }
+}
+
+/* Botón grande para salir de "Solo almacén" (arriba a la derecha, fácil de tocar) */
+.alm-3d-salir {
+  position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(10px, env(safe-area-inset-right));
+  width: 46px; height: 46px; border-radius: 50%; border: 0; z-index: 2;
+  background: rgba(15, 23, 42, 0.82); color: #fff; font-size: 1.3rem; line-height: 1;
+  display: grid; place-items: center; cursor: pointer; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.3);
+}
+.alm-3d-salir:active { background: #dc2626; }
+.alm-3d-cont.completo .alm-3d-barra { right: 64px; }
+
+/* 2D (planta y rack): desplazamiento con el dedo en ambos ejes, sin arrastrar la página */
+.alm-scroll {
+  -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y pinch-zoom;
+  overscroll-behavior: contain;
+}
+.alm-lienzo { max-width: 100%; }
+@media (max-width: 680px) {
+  .alm-lienzo { overflow: hidden; }
+  .alm-scroll { height: calc(100dvh - 250px); min-height: 360px; max-height: none; padding: 6px; }
 }

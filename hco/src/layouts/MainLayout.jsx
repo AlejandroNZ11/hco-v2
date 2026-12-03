@@ -34,6 +34,10 @@ export default function MainLayout() {
   const [photoLoaded, setPhotoLoaded] = useState(false);
   const [showClearCacheModal, setShowClearCacheModal] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState(false);
+  const [pasoActualizacion, setPasoActualizacion] = useState(null); // texto del paso en curso
+  const [infoNuevaVersion, setInfoNuevaVersion] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('hco_nueva_version_info') || 'null'); } catch { return null; }
+  });
 
 
   const userMenuRef = useRef(null);
@@ -128,6 +132,9 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
         if (versionLocal !== data.version) {
           console.warn(`¡Nueva versión detectada! Local: ${versionLocal} -> Nueva: ${data.version}`);
           localStorage.setItem('hco_nueva_version', data.version);
+          // version.json puede pedir además cerrar sesión o borrar datos locales (solo cuando hace falta)
+          localStorage.setItem('hco_nueva_version_info', JSON.stringify(data));
+          setInfoNuevaVersion(data);
           setShowUpdateModal(true);
         }
       } catch (error) {
@@ -196,31 +203,63 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
   }
 
   // MODAL AUTOMÁTICO DE CAMBIOS GRANDES (Cohete 🚀 por version.json)
-  async function aplicarActualizacionYSalir() {
-    try {
-      const nuevaVersion = localStorage.getItem('hco_nueva_version') || '1.0.1';
+  // Actualización rápida: NO borra toda la caché ni la base local ni cierra sesión (eso obligaba a
+  // descargar la app entera y volver a sincronizar todo, y el celular se quedaba "congelado" minutos).
+  // Solo pide al service worker la versión nueva y recarga. Si una versión realmente necesita
+  // cerrar sesión o borrar los datos locales, se indica en public/version.json:
+  //   { "version": "1.4.0", "cerrarSesion": true, "limpiarDatos": true }
+  const conLimite = (promesa, ms) => Promise.race([promesa, new Promise((r) => setTimeout(r, ms))]);
 
-      // 1. Si el usuario tenía cambios hechos en modo Offline, los subimos primero para que no pierda nada
+  async function descargarNuevoServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return;
+    // Espera a que el SW nuevo tome el control (skipWaiting + clientsClaim) o se rinde a los 8 s
+    const tomoControl = new Promise((resolve) => {
+      navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true });
+    });
+    await reg.update().catch(() => {});
+    if (reg.installing || reg.waiting) await conLimite(tomoControl, 8000);
+  }
+
+  async function aplicarActualizacionYSalir() {
+    if (pasoActualizacion) return; // evita doble toque
+    const info = infoNuevaVersion || {};
+    const nuevaVersion = info.version || localStorage.getItem('hco_nueva_version') || '';
+    try {
+      // 1. Subir lo hecho offline para no perderlo (máx. 10 s, no bloquea si la red está lenta)
       if (pendingCount > 0 && navigator.onLine) {
-        await sincronizarPendientes(true);
+        setPasoActualizacion('Guardando tus registros pendientes…');
+        await conLimite(Promise.resolve(sincronizarPendientes(true)).catch(() => {}), 10000);
       }
 
-      // 2. Destruimos toda la caché vieja y la base local antigua
-      await destruirCacheYBaseLocal();
+      // 2. Descargar la versión nueva en segundo plano
+      setPasoActualizacion('Descargando la versión nueva…');
+      await conLimite(descargarNuevoServiceWorker().catch(() => {}), 10000);
 
-      // 3. Cerramos la sesión primero
-      ejecutarCierreSesion();
+      // 3. Solo si la versión lo pide: limpieza profunda y/o cierre de sesión
+      if (info.limpiarDatos) {
+        // Protección: si quedaron registros offline sin subir (sin internet o servidor lento),
+        // NO se borra la base local para no perder trabajo.
+        const pendientes = await localDb.sync_queue.count().catch(() => 0);
+        if (pendientes > 0) {
+          alert(`Tienes ${pendientes} registro(s) sin enviar. Se actualizará sin borrar tus datos locales; conéctate a internet y sincroniza.`);
+        } else {
+          setPasoActualizacion('Limpiando caché y datos offline…');
+          await conLimite(destruirCacheYBaseLocal(), 5000);
+        }
+      }
+      if (info.cerrarSesion) ejecutarCierreSesion();
 
-      // 4. Guardamos la nueva versión DESPUÉS de cerrar sesión para que no se borre
-      localStorage.setItem('hco_app_version', nuevaVersion);
-      localStorage.removeItem('hco_nueva_version');
-
-      // 5. Recargamos desde cero apuntando al login con timestamp limpio
-      window.location.replace('/?v=' + Date.now());
+      setPasoActualizacion('Abriendo la versión nueva…');
     } catch (error) {
-      console.error("Error al actualizar versión:", error);
-      window.location.replace('/?v=' + Date.now());
+      console.error('Error al actualizar versión:', error);
     }
+    if (nuevaVersion) localStorage.setItem('hco_app_version', nuevaVersion);
+    localStorage.removeItem('hco_nueva_version');
+    localStorage.removeItem('hco_nueva_version_info');
+    if (info.cerrarSesion) window.location.replace('/?v=' + Date.now());
+    else window.location.reload();
   }
 
   function limpiarCacheYActualizar() {
@@ -690,7 +729,9 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
                 {/* Cuerpo del mensaje */}
                 <div className="modal-body text-center px-2 py-2">
                   <p className="text-muted fs-6 mb-0" style={{ lineHeight: '1.5' }}>
-                    Hemos implementado mejoras importantes en el sistema. Tu sesión se cerrará de forma segura para aplicar los cambios y sincronizar la nueva versión.
+                    {infoNuevaVersion?.cerrarSesion
+                      ? 'Hemos implementado mejoras importantes. Tu sesión se cerrará de forma segura para aplicar los cambios.'
+                      : 'Hemos implementado mejoras en el sistema. Se aplican en segundos y sigues con tu sesión abierta.'}
                   </p>
                 </div>
 
@@ -705,9 +746,18 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
                       borderRadius: '12px' 
                     }}
                     onClick={aplicarActualizacionYSalir}
+                    disabled={!!pasoActualizacion}
                   >
-                    ACTUALIZAR
+                    {pasoActualizacion ? (
+                      <span className="d-inline-flex align-items-center justify-content-center gap-2">
+                        <span className="spinner-border spinner-border-sm" role="status" aria-hidden="true" />
+                        ACTUALIZANDO…
+                      </span>
+                    ) : 'ACTUALIZAR'}
                   </button>
+                </div>
+                <div className="text-center small text-muted pb-1" style={{ minHeight: '20px' }} aria-live="polite">
+                  {pasoActualizacion || (infoNuevaVersion?.version ? `Versión ${infoNuevaVersion.version}` : '')}
                 </div>
 
               </div>

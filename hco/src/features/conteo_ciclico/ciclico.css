@@ -52,15 +52,27 @@
   .cc-barra { width: 100%; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
   .cc-barra-relleno { height: 100%; border-radius: 999px; transition: width 0.4s ease; }
   .cc-hero-cuerpo { display: flex; align-items: center; gap: 20px; }
-  .cc-hero-info { flex: 1 1 auto; min-width: 0; }
-  .cc-avance-dia {
-    flex: 0 1 460px; margin: 0 auto; display: flex; align-items: center; gap: 14px;
-    background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 16px;
+  .cc-hero-info { flex: 1 1 220px; min-width: 200px; }
+  /* Tarjetas de avance: rejilla que pasa sola de 2 columnas a 1 según el ancho disponible */
+  .cc-avances {
+    flex: 0 1 820px; min-width: 0; display: grid; gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   }
-  .cc-avance-dia-pct { font-size: 30px; font-weight: 800; color: #0b2239; line-height: 1; min-width: 74px; text-align: center; }
+  .cc-avances.uno { flex-basis: 440px; }
+  .cc-avance-dia {
+    position: relative; min-width: 0; display: flex; align-items: center; gap: 14px; overflow: hidden;
+    background: linear-gradient(135deg, #f8fafc 0%, #ffffff 100%);
+    border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 16px 12px 20px;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  /* Franja de color a la izquierda para distinguir cada tarjeta */
+  .cc-avance-dia::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 5px; background: #0f766e; }
+  .cc-avance-dia.cc-avance-cant::before { background: #1d4ed8; }
+  .cc-avance-dia.cc-avance-cant .cc-avance-dia-pct { color: #1d4ed8; }
+  .cc-avance-dia-pct { font-size: 30px; font-weight: 800; color: #0f766e; line-height: 1; min-width: 74px; text-align: center; flex-shrink: 0; }
   .cc-avance-dia-cuerpo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
   .cc-avance-dia-cab { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-  .cc-avance-dia-cab span { font-size: 10.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.4px; }
+  .cc-avance-dia-cab span { font-size: 10.5px; font-weight: 800; color: #475569; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .cc-avance-dia-cab b { font-size: 12px; color: #334155; white-space: nowrap; }
   .cc-avance-dia-chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .cc-avance-dia-chips span, .cc-etapa { font-size: 10.5px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
@@ -348,15 +360,22 @@
   .cc-modal-body .full { grid-column: 1 / -1; }
   .cc-modal-foot { padding: 12px 16px; border-top: 1px solid #e2e8f0; display: flex; gap: 8px; justify-content: flex-end; background: #f8fafc; }
 
+  @media (max-width: 1440px) {
+    /* Laptop / tablet horizontal: estados en una fila debajo, el encabezado usa todo el ancho */
+    .cc-top { grid-template-columns: 1fr; gap: 10px; }
+    .cc-kpis { flex-wrap: nowrap; }
+    .cc-kpi { flex: 1 1 0; min-width: 0; }
+  }
   @media (max-width: 992px) {
     .cc-texto-extra { display: none; }
     /* Tablet: título + avance arriba, estados en una fila debajo a todo el ancho */
     .cc-top { grid-template-columns: 1fr; gap: 8px; margin-bottom: 8px; }
     .cc-hero { padding: 10px 14px; }
     .cc-hero h1 { font-size: 18px; }
-    .cc-hero-cuerpo { flex-wrap: wrap; gap: 10px 16px; }
-    .cc-hero-info { flex: 1 1 180px; }
-    .cc-avance-dia { flex: 1 1 320px; max-width: 460px; margin: 0; padding: 8px 12px; gap: 10px; }
+    .cc-hero-cuerpo { flex-direction: column; align-items: stretch; gap: 10px; }
+    .cc-hero-info { flex: none; min-width: 0; }
+    .cc-avances, .cc-avances.uno { flex: none; width: 100%; }
+    .cc-avance-dia { padding: 10px 14px 10px 18px; gap: 12px; }
     .cc-avance-dia-pct { font-size: 26px; min-width: 64px; }
     .cc-kpis { padding: 8px; flex-wrap: nowrap; }
     .cc-kpi { padding: 6px 8px; min-width: 0; flex: 1 1 0; }
@@ -396,7 +415,9 @@
     .cc-hero-cuerpo { flex-direction: column; align-items: stretch; gap: 6px; }
     /* En columna, el flex-basis de tablet se volvería ALTO: aquí cada bloque mide lo que su contenido */
     .cc-hero-info { flex: none; }
-    .cc-avance-dia { flex: none; width: 100%; max-width: none; padding: 8px 10px; gap: 10px; }
+    .cc-avances { grid-template-columns: 1fr; gap: 6px; }
+    .cc-avance-dia { padding: 8px 10px 8px 14px; gap: 10px; }
+    .cc-avance-dia::before { width: 4px; }
     .cc-avance-dia-chips span { font-size: 10px; padding: 1px 6px; }
     .cc-avance-dia-pct { font-size: 22px; min-width: 52px; }
     .cc-card { padding: 8px 10px; margin-bottom: 6px; }

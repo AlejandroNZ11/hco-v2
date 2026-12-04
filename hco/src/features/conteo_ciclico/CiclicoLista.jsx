@@ -62,6 +62,21 @@ function avanceFicha(f) {
   return null;
 }
 
+/**
+ * Avance de cantidad: líneas que ya tienen cantidad, sin importar si deben recontarse.
+ * No conforme / Conforme → todo se contó. Pendiente / En progreso → lineas_pendientes son
+ * justo las líneas del conteo vigente sin cantidad (ahí no se suman recuentos).
+ */
+function avanceCantidad(f) {
+  const total = Number(f.lineas) || 0;
+  if (f.order_status === 3 || f.order_status === 4) return total;
+  if (f.lineas_pendientes !== undefined && f.lineas_pendientes !== null) {
+    return Math.min(total, Math.max(0, total - Number(f.lineas_pendientes)));
+  }
+  if (f.order_status === 1 && Number(f.check_status) === 1) return 0;
+  return null;
+}
+
 /** Qué le falta a la ficha, en palabras. */
 function etapaFicha(f) {
   if (fichaCerrada(f)) return { texto: 'Cerrada', clase: 'ok' };
@@ -186,18 +201,20 @@ function Contenido() {
   // Avance del día: líneas contadas de las fichas registradas hoy
   const avanceDia = useMemo(() => {
     const hoy = fechaDia(new Date());
-    const r = { fichas: 0, total: 0, hechas: 0, cerradas: 0, recontar: 0, enCurso: 0 };
+    const r = { fichas: 0, total: 0, hechas: 0, contadas: 0, cerradas: 0, recontar: 0, enCurso: 0 };
     (fichas || []).forEach((f) => {
       if (fechaDia(f.registry_date) !== hoy) return;
       r.fichas += 1;
       r.total += Number(f.lineas) || 0;
       r.hechas += avanceFicha(f) || 0;
+      r.contadas += avanceCantidad(f) || 0;
       if (fichaCerrada(f)) r.cerradas += 1;
       else if (faltaRecontar(f)) r.recontar += 1;
       else r.enCurso += 1;
     });
-    return { ...r, pct: porcentaje(r.hechas, r.total) };
+    return { ...r, pct: porcentaje(r.hechas, r.total), pctCant: porcentaje(r.contadas, r.total) };
   }, [fichas]);
+  const verAvanceCantidad = ['SUPERADMIN', 'SUPERVISOR'].includes(usuario.rol);
 
   const filtradas = useMemo(
     () => (filtros.estado === 'all' ? base : base.filter((f) => String(f.order_status) === filtros.estado)),
@@ -256,7 +273,7 @@ function Contenido() {
     ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo, 'No conf.'],
     ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo, 'Conforme'],
   ];
-  const columnas = usuario.esAdmin ? 13 : 10;
+  const columnas = (usuario.esAdmin ? 13 : 10) + (verAvanceCantidad ? 1 : 0);
 
   return (
     <div className="cc-page">
@@ -276,24 +293,46 @@ function Contenido() {
                 <span className="cc-texto-extra"> El conteo es ciego: no se muestra la cantidad del sistema.</span>
               </p>
             </div>
-            <div
-              className="cc-avance-dia"
-              title="Líneas hechas de las fichas registradas hoy. Las líneas que deben recontarse en el 2do o 3er conteo siguen pendientes hasta contarlas."
-            >
-              <div className="cc-avance-dia-pct">{avanceDia.pct}%</div>
-              <div className="cc-avance-dia-cuerpo">
-                <div className="cc-avance-dia-cab">
-                  <span>Avance del día</span>
-                  <b>{avanceDia.fichas ? `${avanceDia.hechas} / ${avanceDia.total} líneas` : 'Sin fichas hoy'}</b>
-                </div>
-                <BarraAvance valor={avanceDia.pct} alto={10} />
-                {avanceDia.fichas > 0 && (
-                  <div className="cc-avance-dia-chips">
-                    <span className="ok">{avanceDia.cerradas} cerrada(s)</span>
-                    <span className="info">{avanceDia.enCurso} en conteo</span>
-                    {avanceDia.recontar > 0 && <span className="error">{avanceDia.recontar} por recontar</span>}
+            <div className={`cc-avances ${verAvanceCantidad ? '' : 'uno'}`}>
+              {verAvanceCantidad && (
+                <div
+                  className="cc-avance-dia cc-avance-cant"
+                  title="Líneas con cantidad registrada en las fichas de hoy, sin contar los recuentos del 2do y 3er conteo."
+                >
+                  <div className="cc-avance-dia-pct">{avanceDia.pctCant}%</div>
+                  <div className="cc-avance-dia-cuerpo">
+                    <div className="cc-avance-dia-cab">
+                      <span>Avance de conteo</span>
+                      <b>{avanceDia.fichas ? `${avanceDia.contadas} / ${avanceDia.total} líneas` : 'Sin fichas hoy'}</b>
+                    </div>
+                    <BarraAvance valor={avanceDia.pctCant} alto={10} />
+                    {avanceDia.fichas > 0 && (
+                      <div className="cc-avance-dia-chips">
+                        <span className="info">{avanceDia.total - avanceDia.contadas} línea(s) por contar</span>
+                      </div>
+                    )}
                   </div>
-                )}
+                </div>
+              )}
+              <div
+                className="cc-avance-dia"
+                title="Líneas hechas de las fichas registradas hoy. Las líneas que deben recontarse en el 2do o 3er conteo siguen pendientes hasta contarlas."
+              >
+                <div className="cc-avance-dia-pct">{avanceDia.pct}%</div>
+                <div className="cc-avance-dia-cuerpo">
+                  <div className="cc-avance-dia-cab">
+                    <span>Avance del día</span>
+                    <b>{avanceDia.fichas ? `${avanceDia.hechas} / ${avanceDia.total} líneas` : 'Sin fichas hoy'}</b>
+                  </div>
+                  <BarraAvance valor={avanceDia.pct} alto={10} />
+                  {avanceDia.fichas > 0 && (
+                    <div className="cc-avance-dia-chips">
+                      <span className="ok">{avanceDia.cerradas} cerrada(s)</span>
+                      <span className="info">{avanceDia.enCurso} en conteo</span>
+                      {avanceDia.recontar > 0 && <span className="error">{avanceDia.recontar} por recontar</span>}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -408,6 +447,7 @@ function Contenido() {
                 {usuario.esAdmin && <th>Líneas</th>}
                 <th>Avance</th>
                 <th>% Avance</th>
+                {verAvanceCantidad && <th title="Líneas con cantidad registrada, sin contar los recuentos">% Avance cantidad</th>}
                 <th>Conteo</th>
                 <th>Registrado</th>
                 <th>1er conteo</th>
@@ -435,6 +475,8 @@ function Contenido() {
                 const hechas = avanceFicha(f);
                 const pct = hechas === null ? null : porcentaje(hechas, Number(f.lineas) || 0);
                 const etapa = etapaFicha(f);
+                const cant = avanceCantidad(f);
+                const pctCant = cant === null ? null : porcentaje(cant, Number(f.lineas) || 0);
                 return (
                   <tr key={f.load_code}>
                     <td><b>{(pag - 1) * POR_PAGINA + i + 1}</b></td>
@@ -470,6 +512,23 @@ function Contenido() {
                         </div>
                       )}
                     </td>
+                    {verAvanceCantidad && (
+                      <td>
+                        {pctCant === null ? (
+                          '—'
+                        ) : (
+                          <div className="cc-avance-celda" title={`${cant} de ${f.lineas} línea(s) con cantidad`}>
+                            <div className="cc-avance-celda-fila">
+                              <BarraAvance valor={pctCant} />
+                              <span>{pctCant}%</span>
+                            </div>
+                            <small className="cc-etapa info">
+                              {cant} / {Number(f.lineas) || 0}
+                            </small>
+                          </div>
+                        )}
+                      </td>
+                    )}
                     <td>{nombreConteo(f.check_status)}</td>
                     <td>{formatearFechaHora(f.registry_date)}</td>
                     <td>{formatearFechaHora(f.check1_fin)}</td>

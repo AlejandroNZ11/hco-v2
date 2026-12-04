@@ -41,7 +41,6 @@ const colorDif = (v) => (v === null ? '#94a3b8' : v > 0 ? '#b45309' : v < 0 ? '#
 
 const ESTADO_FILA = {
   LISTA: { texto: 'Lista', clase: 'fila-lista', color: '#15803d', fondo: '#dcfce7' },
-  EXISTENTE: { texto: 'Existente', clase: 'fila-existente', color: '#b91c1c', fondo: '#fee2e2' },
   INVALIDA: { texto: 'Inválida', clase: 'fila-invalida', color: '#92400e', fondo: '#fef3c7' },
   DUPLICADA: { texto: 'Duplicada', clase: 'fila-duplicada', color: '#374151', fondo: '#e5e7eb' },
 };
@@ -100,7 +99,7 @@ function Contenido() {
   const [cargando, setCargando] = useState(false);
   const [ocupado, setOcupado] = useState('');
   const [aviso, setAviso] = useState(null);
-  const [previa, setPrevia] = useState(null); // { archivo, filas }
+  const [previa, setPrevia] = useState(null); // { archivo, filas, cargadas }
   const [filtroPrevia, setFiltroPrevia] = useState('TODAS');
   const [actualizado, setActualizado] = useState(null);
   const [recientes, setRecientes] = useState(() => new Map()); // clave de fila → momento del cambio
@@ -291,7 +290,7 @@ function Contenido() {
 
   // ---------- Carga del Excel AS400 ----------
   const conteoPrevia = useMemo(() => {
-    const c = { TODAS: 0, LISTA: 0, EXISTENTE: 0, INVALIDA: 0, DUPLICADA: 0, seleccionadas: 0, fechas: new Set() };
+    const c = { TODAS: 0, LISTA: 0, INVALIDA: 0, DUPLICADA: 0, seleccionadas: 0, fechas: new Set() };
     (previa?.filas || []).forEach((f) => {
       c.TODAS++;
       c[f.status]++;
@@ -300,6 +299,8 @@ function Contenido() {
     });
     return c;
   }, [previa]);
+  // Fechas con stock ya cargado que el archivo va a reemplazar (solo las que siguen en el archivo)
+  const reemplazos = useMemo(() => (previa?.cargadas || []).filter((c) => conteoPrevia.fechas.has(c.fecha)), [previa, conteoPrevia]);
   const filasPrevia = useMemo(
     () => (previa ? (filtroPrevia === 'TODAS' ? previa.filas : previa.filas.filter((f) => f.status === filtroPrevia)) : []),
     [previa, filtroPrevia],
@@ -312,14 +313,15 @@ function Contenido() {
     setOcupado('Leyendo el archivo AS400…');
     setAviso(null);
     try {
-      const filas = await analizarExcelAs400(file);
-      setPrevia({ archivo: file.name, filas });
+      const { filas, cargadas } = await analizarExcelAs400(file);
+      setPrevia({ archivo: file.name, filas, cargadas });
       const c = (s) => filas.filter((f) => f.status === s).length;
       setFiltroPrevia(c('INVALIDA') ? 'INVALIDA' : 'TODAS');
       setAviso({
-        tipo: c('INVALIDA') || c('EXISTENTE') || c('DUPLICADA') ? 'warn' : 'ok',
-        texto: `${file.name}: ${c('LISTA')} lista(s) · ${c('EXISTENTE')} existente(s) · ${c('INVALIDA')} inválida(s) · ${c('DUPLICADA')} duplicada(s).` +
-          (c('INVALIDA') ? ' Revise las inválidas: no se suben.' : ''),
+        tipo: c('INVALIDA') || c('DUPLICADA') || cargadas.length ? 'warn' : 'ok',
+        texto: `${file.name}: ${c('LISTA')} lista(s) · ${c('INVALIDA')} inválida(s) · ${c('DUPLICADA')} duplicada(s).` +
+          (c('INVALIDA') ? ' Revise las inválidas: no se suben.' : '') +
+          (cargadas.length ? ` Ya hay stock cargado del ${cargadas.map((x) => diaCorto(x.fecha)).join(', ')}: se reemplazará.` : ''),
       });
     } catch (err) {
       setAviso({ tipo: 'error', texto: mensajeErrorSql(err) });
@@ -346,9 +348,12 @@ function Contenido() {
     if (!aSubir.length) return;
     const fechas = [...conteoPrevia.fechas].sort().map(diaCorto).join(', ');
     let msg = `Se subirán ${aSubir.length} fila(s) de stock AS400 (fecha de descarga: ${fechas}).`;
-    msg += '\nSi esa fecha ya tenía datos, estas filas se SUMAN a las anteriores.';
-    if (conteoPrevia.INVALIDA || conteoPrevia.EXISTENTE || conteoPrevia.DUPLICADA) {
-      msg += `\n\nNO se suben: ${conteoPrevia.INVALIDA} inválida(s), ${conteoPrevia.EXISTENTE} existente(s), ${conteoPrevia.DUPLICADA} duplicada(s).`;
+    if (reemplazos.length) {
+      msg += `\n\n⚠ REEMPLAZA lo cargado antes: ${reemplazos.map((x) => `${diaCorto(x.fecha)} (${x.filas} fila(s))`).join(', ')}.` +
+        '\nSe borra todo lo de esa(s) fecha(s) y queda solo este archivo.';
+    }
+    if (conteoPrevia.INVALIDA || conteoPrevia.DUPLICADA) {
+      msg += `\n\nNO se suben: ${conteoPrevia.INVALIDA} inválida(s), ${conteoPrevia.DUPLICADA} duplicada(s).`;
     }
     if (!window.confirm(msg)) return;
     setOcupado('Subiendo stock AS400…');
@@ -357,7 +362,8 @@ function Contenido() {
       setPrevia(null);
       setAviso({
         tipo: 'ok',
-        texto: `Stock AS400 cargado: ${r.insertadas} fila(s).` + (r.omitidas ? ` ${r.omitidas} omitida(s) porque ya existían.` : '') + (r.invalidas ? ` ${r.invalidas} rechazada(s).` : ''),
+        texto: `Stock AS400 cargado: ${r.insertadas} fila(s).` + (r.reemplazadas ? ` Se reemplazaron ${r.reemplazadas} fila(s) que había de esa(s) fecha(s).` : '') +
+          (r.omitidas ? ` ${r.omitidas} omitida(s) por repetidas.` : '') + (r.invalidas ? ` ${r.invalidas} rechazada(s).` : ''),
       });
       // Muestra la conciliación de las fechas recién subidas
       const fs = [...conteoPrevia.fechas].sort();
@@ -464,10 +470,15 @@ function Contenido() {
             <div className="cc-aviso info" style={{ marginTop: 0 }}>
               Archivo <b>{previa.archivo}</b>. Bodegas permitidas: <b>{BODEGAS_AS400.join(', ')}</b>. Solo se suben las filas <b>Listas</b>.
             </div>
+            {reemplazos.length > 0 && (
+              <div className="cc-aviso warn" style={{ marginTop: 0 }}>
+                ⚠ Ya hay stock AS400 cargado del <b>{reemplazos.map((x) => `${diaCorto(x.fecha)} (${x.filas} fila(s))`).join(', ')}</b>.
+                Al subir, se <b>reemplaza</b> todo lo de esa(s) fecha(s) por este archivo.
+              </div>
+            )}
             <div className="cc-acciones" style={{ marginBottom: 10 }}>
               <button type="button" className="cc-btn secundario" onClick={() => setPrevia(null)} disabled={!!ocupado}><FaTimes /> Cancelar</button>
               <button type="button" className="cc-btn borde-ambar" disabled={!!ocupado || !conteoPrevia.INVALIDA} onClick={() => quitar((f) => f.status === 'INVALIDA', 'inválidas')}>Quitar inválidas</button>
-              <button type="button" className="cc-btn borde-rojo" disabled={!!ocupado || !conteoPrevia.EXISTENTE} onClick={() => quitar((f) => f.status === 'EXISTENTE', 'existentes')}>Quitar existentes</button>
               <button type="button" className="cc-btn borde-gris" disabled={!!ocupado || !conteoPrevia.DUPLICADA} onClick={() => quitar((f) => f.status === 'DUPLICADA', 'duplicadas (queda la primera)')}>Quitar duplicadas</button>
               <button type="button" className="cc-btn borde-gris" disabled={!!ocupado || !conteoPrevia.seleccionadas} onClick={() => quitar((f) => f.seleccionada, 'seleccionadas')}>
                 <FaTrashAlt /> Eliminar seleccionadas ({conteoPrevia.seleccionadas})

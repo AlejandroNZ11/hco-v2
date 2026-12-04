@@ -223,8 +223,10 @@ function fechaDescarga(v) {
 }
 
 /**
- * Lee el Excel AS400. Cada fila: { uid, filaExcel, fecha, codigo, ..., motivos, status, clave }
- * status: LISTA · EXISTENTE (ya está cargada esa fecha + SKU + bodega) · INVALIDA · DUPLICADA (repetida en el archivo)
+ * Lee el Excel AS400. Devuelve { filas, cargadas }:
+ *   filas: { uid, filaExcel, fecha, codigo, ..., motivos, status, clave }
+ *          status: LISTA · INVALIDA · DUPLICADA (misma fecha + código + bodega repetida en el archivo)
+ *   cargadas: [{ fecha, filas }] fechas del archivo que YA tienen stock cargado (se reemplazarán)
  */
 export async function analizarExcelAs400(archivo) {
   const matriz = await leerMatriz(archivo);
@@ -269,22 +271,22 @@ export async function analizarExcelAs400(archivo) {
     };
     filas.push(f);
   }
-  const existentes = await clavesExistentes(filas);
-  filas.forEach((f) => (f.existe = existentes.has(claveAs400(f))));
   validarFilasAs400(filas);
-  return filas;
+  return { filas, cargadas: await fechasCargadas(filas) };
 }
 
 export const claveAs400 = (f) => `${f.fecha}|${f.codigo}|${f.bodega}`;
 
-async function clavesExistentes(filas) {
-  const fechas = [...new Set(filas.map((f) => f.fecha).filter(Boolean))];
-  const claves = new Set();
+/** Fechas del archivo que ya tienen stock AS400 cargado, con cuántas filas tienen. */
+export async function fechasCargadas(filas) {
+  const fechas = [...new Set(filas.filter((f) => f.status !== 'INVALIDA').map((f) => f.fecha).filter(Boolean))].sort();
+  const res = [];
   for (const fecha of fechas) {
-    const data = await paginado(() => supabase.from('ciclico_as400').select('sku_code, bodega').eq('fecha_descarga', fecha).order('id'));
-    data.forEach((d) => claves.add(`${fecha}|${d.sku_code}|${d.bodega}`));
+    const { count, error } = await supabase.from('ciclico_as400').select('id', { count: 'exact', head: true }).eq('fecha_descarga', fecha);
+    if (error) throw error;
+    if (count) res.push({ fecha, filas: count });
   }
-  return claves;
+  return res;
 }
 
 /** (Re)calcula estado y motivos de cada fila. Se llama también después de quitar filas. */
@@ -304,10 +306,7 @@ export function validarFilasAs400(filas) {
     f.motivos = m;
     f.clave = claveAs400(f);
     if (m.length) f.status = 'INVALIDA';
-    else if (f.existe) {
-      f.status = 'EXISTENTE';
-      f.motivos = ['Ya está cargada (misma fecha, código y bodega)'];
-    } else if (vistos.has(f.clave)) {
+    else if (vistos.has(f.clave)) {
       f.status = 'DUPLICADA';
       f.motivos = [`Repetida: igual a la fila ${vistos.get(f.clave)}`];
     } else {
@@ -331,18 +330,14 @@ export async function subirAs400(filas) {
     valor_unit: f.valorUnit === null || Number.isNaN(f.valorUnit) ? '' : String(f.valorUnit),
     valor_total: f.valorTotal === null || Number.isNaN(f.valorTotal) ? '' : String(f.valorTotal),
   }));
-  const total = { insertadas: 0, omitidas: 0, invalidas: 0 };
+  // Una sola llamada: el servidor borra las fechas del archivo e inserta todo en una transacción
+  // (si se partiera en tramos, el segundo tramo borraría lo que subió el primero).
   try {
-    for (let i = 0; i < payload.length; i += 2000) {
-      const r = await rpc('ciclico_cargar_as400', { p_filas: payload.slice(i, i + 2000) }, { tiempoMax: 120000 });
-      total.insertadas += r?.insertadas || 0;
-      total.omitidas += r?.omitidas || 0;
-      total.invalidas += r?.invalidas || 0;
-    }
+    const r = await rpc('ciclico_cargar_as400', { p_filas: payload }, { tiempoMax: 300000 });
+    return { insertadas: r?.insertadas || 0, omitidas: r?.omitidas || 0, invalidas: r?.invalidas || 0, reemplazadas: r?.reemplazadas || 0 };
   } catch (err) {
     throw errorSql(err);
   }
-  return total;
 }
 
 export async function eliminarCargaAs400(fecha) {

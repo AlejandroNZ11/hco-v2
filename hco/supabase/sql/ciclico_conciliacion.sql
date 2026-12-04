@@ -6,8 +6,8 @@
 -- La conciliación WMS no necesita tablas nuevas: lee ciclico_lineas (sistema = sku_qty).
 -- La conciliación AS400 usa el stock que se sube por Excel:
 --   ciclico_as400 → 1 fila por fecha de descarga + SKU + bodega.
---   Subir otra vez la misma fecha SUMA filas nuevas; una fila con la misma fecha, SKU y bodega
---   que ya existe se omite (no se duplica el stock).
+--   Subir otra vez un archivo con una fecha de descarga que ya existe REEMPLAZA todo lo de
+--   esa fecha (se borra lo anterior y queda solo el archivo nuevo), en una sola transacción.
 -- Solo ADMIN / SUPERVISOR / SUPERADMIN pueden leerla, cargarla o borrarla.
 -- =================================================================================
 
@@ -52,6 +52,8 @@ end;
 $$;
 
 -- p_filas: [{ fecha (AAAA-MM-DD), codigo, descripcion, um, factor, stock, bodega, bodega_desc, valor_unit, valor_total }]
+-- Todas las filas del archivo llegan en UNA llamada: primero se borran las fechas de descarga
+-- que trae el archivo y luego se insertan las filas nuevas. Si algo falla, no cambia nada.
 create or replace function public.ciclico_cargar_as400(p_filas jsonb)
 returns jsonb
 language plpgsql
@@ -68,12 +70,25 @@ declare
   v_ins    int := 0;
   v_omit   int := 0;
   v_inval  int := 0;
+  v_reemp  int := 0;
+  v_fechas date[];
 begin
   select * into u from public.ciclico_usuario();
   if not u.admin then raise exception 'Solo un administrador puede cargar el stock AS400.'; end if;
   if jsonb_typeof(p_filas) <> 'array' or jsonb_array_length(p_filas) = 0 then
     raise exception 'No se recibieron filas para cargar.';
   end if;
+
+  -- Fechas de descarga del archivo (solo las que se pueden leer)
+  select coalesce(array_agg(distinct d), '{}') into v_fechas
+  from (
+    select case when value->>'fecha' ~ '^\d{4}-\d{2}-\d{2}$' then (value->>'fecha')::date end as d
+    from jsonb_array_elements(p_filas)
+  ) x
+  where d is not null;
+
+  delete from public.ciclico_as400 where fecha_descarga = any (v_fechas);
+  get diagnostics v_reemp = row_count;
 
   for r in select value from jsonb_array_elements(p_filas) loop
     begin
@@ -104,7 +119,8 @@ begin
     if found then v_ins := v_ins + 1; else v_omit := v_omit + 1; end if;
   end loop;
 
-  return jsonb_build_object('insertadas', v_ins, 'omitidas', v_omit, 'invalidas', v_inval);
+  return jsonb_build_object('insertadas', v_ins, 'omitidas', v_omit, 'invalidas', v_inval,
+                            'reemplazadas', v_reemp, 'fechas', to_jsonb(v_fechas));
 end;
 $$;
 

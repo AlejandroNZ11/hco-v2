@@ -171,6 +171,7 @@
 
   .cc-badge-sync { background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 800; padding: 2px 6px; border-radius: 6px; margin-left: 6px; }
   .cc-sub { display: block; font-size: 10.5px; color: #64748b; }
+  .cc-sub.cc-quien { margin-top: 2px; font-weight: 600; color: #475569; max-width: 190px; margin-inline: auto; overflow: hidden; text-overflow: ellipsis; }
 
   .cc-paginacion { display: flex; align-items: center; gap: 10px; justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; font-size: 12px; }
   /* Barra de la tabla de fichas: compacta, como MHE / LUP / Sugerencias */

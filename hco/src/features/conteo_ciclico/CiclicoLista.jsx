@@ -534,9 +534,13 @@ function Contenido() {
                     )}
                     <td>{nombreConteo(f.check_status)}</td>
                     <td>{formatearFechaHora(f.registry_date)}</td>
-                    <td>{formatearFechaHora(f.check1_fin)}</td>
-                    <td>{formatearFechaHora(f.check2_fin)}</td>
-                    <td>{formatearFechaHora(f.check3_fin)}</td>
+                    {[1, 2, 3].map((n) => (
+                      <td key={n}>
+                        {formatearFechaHora(f[`check${n}_fin`])}
+                        {/* Quién hizo ese conteo */}
+                        {f[`check${n}_fin`] && f[`check${n}_fin_by`] && <span className="cc-sub cc-quien">{f[`check${n}_fin_by`]}</span>}
+                      </td>
+                    ))}
                     {usuario.esAdmin && (
                       <td>
                         <button type="button" className="cc-btn-icono" title="Ver detalle" onClick={() => navigate(`/ciclico/detalle/${encodeURIComponent(f.load_code)}`)}>

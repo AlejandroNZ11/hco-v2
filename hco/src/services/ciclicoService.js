@@ -459,8 +459,89 @@ export async function descargarPlantillaCiclico() {
   XLSX.writeFile(libro, 'Plantilla_Conteo_Ciclico.xlsx');
 }
 
-/** Maestro de SKU por Excel (Código, Descripción, UM, Factor). Solo administradores. */
-export async function cargarMaestroExcel(archivo) {
+// ---------------------------------------------------------------------------------------------
+// Maestro de SKU (pantalla "Maestro SKU" y "Agregar línea")
+// ---------------------------------------------------------------------------------------------
+const COLUMNAS_MAESTRO = 'sku_code, sku_desc, sku_um, sku_fac, updated_at';
+const COLUMNAS_MAESTRO_ADMIN = `${COLUMNAS_MAESTRO}, origen, updated_by_nombre`;
+
+/** Factor del maestro como número (> 0) o null. */
+const factorMaestro = (v) => {
+  const t = texto(v).replace(',', '.');
+  if (!t) return null;
+  const n = Number(t);
+  return Number.isFinite(n) && n > 0 ? n : NaN;
+};
+const mismoFactor = (a, b) => (a === null || a === undefined || a === '' ? null : Number(a)) === (b === null || b === undefined || b === '' ? null : Number(b));
+
+/** Lista completa del maestro desde el servidor (solo admin; la pantalla necesita internet). */
+export async function listarMaestro() {
+  const filas = [];
+  let columnas = COLUMNAS_MAESTRO_ADMIN;
+  for (let desde = 0; ; desde += 1000) {
+    let { data, error } = await supabase.from(TABLA_MAESTRO).select(columnas).order('sku_code').range(desde, desde + 999);
+    if (error && columnas !== COLUMNAS_MAESTRO && /origen|updated_by_nombre/.test(error.message || '')) {
+      // Aún no se corrió ciclico_maestro_sku.sql: se lista sin trazabilidad
+      columnas = COLUMNAS_MAESTRO;
+      ({ data, error } = await supabase.from(TABLA_MAESTRO).select(columnas).order('sku_code').range(desde, desde + 999));
+    }
+    if (error) throw error;
+    filas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  // De paso deja al día la copia local que usa "Agregar línea" sin internet
+  await localDb.ciclico_maestro.bulkPut(filas.map(({ sku_code, sku_desc, sku_um, sku_fac, updated_at }) => ({ sku_code, sku_desc, sku_um, sku_fac, updated_at })));
+  return filas;
+}
+
+const errorSqlFaltante = (err) =>
+  /could not find the function|does not exist|schema cache/i.test(err?.message || '')
+    ? new Error('Falta correr supabase/sql/ciclico_maestro_sku.sql en Supabase (SQL Editor).')
+    : err;
+
+export async function guardarSkuMaestro({ codigo, descripcion, um, factor }, { nuevo = false } = {}) {
+  try {
+    const res = await rpc('ciclico_guardar_sku', {
+      p_codigo: texto(codigo).toUpperCase(),
+      p_descripcion: texto(descripcion),
+      p_um: texto(um).toUpperCase(),
+      p_factor: texto(factor),
+      p_nuevo: nuevo,
+    });
+    await refrescarMaestro();
+    return res;
+  } catch (err) {
+    throw errorSqlFaltante(err);
+  }
+}
+
+export async function eliminarSkuMaestro(codigo) {
+  try {
+    await rpc('ciclico_eliminar_sku', { p_codigo: codigo });
+    await localDb.ciclico_maestro.delete(codigo);
+  } catch (err) {
+    throw errorSqlFaltante(err);
+  }
+}
+
+/** Cambios de un SKU (alta, ediciones, baja), del más reciente al más antiguo. */
+export async function historialSku(codigo) {
+  const { data, error } = await supabase
+    .from('ciclico_maestro_historial')
+    .select('id, accion, antes, despues, origen, usuario_nombre, fecha')
+    .eq('sku_code', codigo)
+    .order('fecha', { ascending: false })
+    .limit(50);
+  if (error) throw errorSqlFaltante(error);
+  return data || [];
+}
+
+/**
+ * Lee el Excel del maestro y lo compara con el maestro actual.
+ * status: NUEVO · CAMBIO (cambia descripción, UM o factor) · IGUAL · INVALIDA · DUPLICADA (el SKU
+ * se repite en el archivo: vale la última fila). UM o factor vacíos conservan el valor actual.
+ */
+export async function analizarMaestroExcel(archivo, maestro) {
   const matriz = await leerMatriz(archivo);
   let col = null;
   let filaEnc = -1;
@@ -479,41 +560,104 @@ export async function cargarMaestroExcel(archivo) {
     }
   }
   if (!col) throw new Error('El maestro debe tener las columnas: SKU (o Código), Descripción, UM, Factor.');
-  const vistos = new Map();
+
+  const actual = new Map((maestro || []).map((m) => [m.sku_code, m]));
+  const filas = [];
+  const ultima = new Map();
   for (let i = filaEnc + 1; i < matriz.length; i++) {
     const r = matriz[i];
     const codigo = texto(r[col.codigo]).replace(/\.0+$/, '').toUpperCase();
     const descripcion = texto(r[col.descripcion]);
-    if (!codigo || !descripcion) continue;
-    vistos.set(codigo, {
-      codigo,
-      descripcion,
-      um: col.um >= 0 ? texto(r[col.um]).toUpperCase() : '',
-      factor: col.factor >= 0 ? texto(r[col.factor]) : '',
-    });
+    const um = col.um >= 0 ? texto(r[col.um]).toUpperCase() : '';
+    const factorTxt = col.factor >= 0 ? texto(r[col.factor]) : '';
+    if (!codigo && !descripcion && !um && !factorTxt) continue;
+    const f = { uid: `m${i}`, filaExcel: i + 1, codigo, descripcion, um, factor: factorTxt, motivos: [], cambios: [], status: '' };
+    if (!codigo) f.motivos.push('Falta el SKU');
+    if (!descripcion) f.motivos.push('Falta la descripción');
+    if (Number.isNaN(factorMaestro(factorTxt))) f.motivos.push(`Factor inválido: "${factorTxt}"`);
+    if (f.motivos.length) f.status = 'INVALIDA';
+    filas.push(f);
+    if (!f.status) {
+      if (ultima.has(codigo)) {
+        const previa = ultima.get(codigo);
+        previa.status = 'DUPLICADA';
+        previa.motivos.push(`Se repite en la fila ${f.filaExcel}: se usa esa`);
+      }
+      ultima.set(codigo, f);
+    }
   }
-  const filas = [...vistos.values()];
-  if (!filas.length) throw new Error('El archivo no tiene SKU válidos.');
-  let procesados = 0;
-  for (let i = 0; i < filas.length; i += 2000) {
-    const res = await rpc('ciclico_cargar_maestro', { p_filas: filas.slice(i, i + 2000) }, { tiempoMax: 120000 });
-    procesados += res?.procesados || 0;
-  }
-  return { procesados };
+
+  ultima.forEach((f) => {
+    const m = actual.get(f.codigo);
+    const fac = factorMaestro(f.factor);
+    if (!m) {
+      f.status = 'NUEVO';
+      if (!f.um) f.motivos.push('Sin UM: no servirá para "Agregar línea"');
+      if (fac === null) f.motivos.push('Sin factor: no servirá para "Agregar línea"');
+      return;
+    }
+    f.antes = { descripcion: m.sku_desc, um: m.sku_um || '', factor: m.sku_fac ?? '' };
+    if (texto(m.sku_desc) !== f.descripcion) f.cambios.push('descripcion');
+    if (f.um && f.um !== texto(m.sku_um).toUpperCase()) f.cambios.push('um');
+    if (fac !== null && !mismoFactor(fac, m.sku_fac)) f.cambios.push('factor');
+    f.status = f.cambios.length ? 'CAMBIO' : 'IGUAL';
+  });
+  return filas;
 }
 
-// ---------------------------------------------------------------------------------------------
-// Maestro de SKU (para "Agregar línea")
-// ---------------------------------------------------------------------------------------------
+/** Sube las filas NUEVO / CAMBIO elegidas en la previsualización. */
+export async function subirMaestro(filas) {
+  const payload = filas.map((f) => ({ codigo: f.codigo, descripcion: f.descripcion, um: f.um, factor: f.factor }));
+  const total = { nuevos: 0, actualizados: 0, sin_cambios: 0, invalidos: 0 };
+  for (let i = 0; i < payload.length; i += 2000) {
+    const res = await rpc('ciclico_cargar_maestro', { p_filas: payload.slice(i, i + 2000) }, { tiempoMax: 120000 });
+    total.nuevos += res?.nuevos ?? res?.procesados ?? 0;
+    total.actualizados += res?.actualizados || 0;
+    total.sin_cambios += res?.sin_cambios || 0;
+    total.invalidos += res?.invalidos || 0;
+  }
+  await refrescarMaestro();
+  return total;
+}
+
+export async function descargarPlantillaMaestro() {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['SKU', 'Descripción', 'UM', 'Factor'],
+    ['7010040059', 'PRODUCTO EJEMPLO 500 ML', 'CJ', 12],
+    ['7007070947', 'PRODUCTO EJEMPLO 1 KG', 'UND', 1],
+    ['7007031321', 'PRODUCTO EJEMPLO X 6', 'PAQ', 6],
+  ]);
+  hoja['!cols'] = [14, 40, 8, 8].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Maestro SKU');
+  XLSX.writeFile(libro, 'Plantilla_Maestro_SKU.xlsx');
+}
+
+/** Descarga el maestro (o lo filtrado) en el mismo formato de la plantilla: se edita y se vuelve a subir. */
+export async function exportarMaestro(filas) {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['SKU', 'Descripción', 'UM', 'Factor', 'Origen', 'Actualizado', 'Actualizado por'],
+    ...filas.map((m) => [m.sku_code, m.sku_desc, m.sku_um || '', m.sku_fac ?? '', m.origen || '', formatearFechaHora(m.updated_at), m.updated_by_nombre || '']),
+  ]);
+  hoja['!cols'] = [14, 40, 8, 8, 10, 17, 24].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Maestro SKU');
+  const hoy = new Date();
+  XLSX.writeFile(libro, `Maestro_SKU_${hoy.getFullYear()}${pad2(hoy.getMonth() + 1)}${pad2(hoy.getDate())}.xlsx`);
+}
+
 export async function refrescarMaestro() {
   if (!navigator.onLine) return;
   try {
     await sincronizarTabla({
       tabla: TABLA_MAESTRO,
-      columnas: 'sku_code, sku_desc, sku_um, sku_fac, updated_at',
+      columnas: COLUMNAS_MAESTRO,
       clave: 'sku_code',
       tablaLocal: localDb.ciclico_maestro,
       esPendiente: () => false,
+      conEliminados: true,
     });
   } catch (err) {
     console.warn('No se pudo actualizar el maestro de SKU:', err);

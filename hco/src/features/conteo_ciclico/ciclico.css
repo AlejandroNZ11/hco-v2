@@ -147,6 +147,14 @@
   .cc-tabla tr.fila-existente td { background: #fff1f2; }
   .cc-tabla tr.fila-invalida td { background: #fffbeb; }
   .cc-tabla tr.fila-duplicada td { background: #f3f4f6; }
+  /* Maestro SKU */
+  .cc-tabla tr.fila-cambio td { background: #fffbeb; }
+  .cc-cambio s { color: #94a3b8; }
+  .cc-cambio b { color: #b45309; }
+  .cc-gris { color: #64748b; }
+  .cc-falta { color: #b91c1c; font-weight: 800; font-size: 11px; }
+  .cc-acciones-fila { display: inline-flex; gap: 2px; color: #0f4c81; }
+  .cc-btn-icono.rojo { color: #dc2626; }
 
   .cc-estado {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;

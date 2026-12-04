@@ -6,7 +6,6 @@ import {
   asignarEstados,
   marcarDuplicadas,
   cargarFichas,
-  cargarMaestroExcel,
   descargarPlantillaCiclico,
   normalizarClave,
   obtenerUsuarioCiclico,
@@ -32,7 +31,6 @@ function Contenido() {
   const [aviso, setAviso] = useState(null);
   const [filtro, setFiltro] = useState('TODAS');
   const inputRef = useRef(null);
-  const maestroRef = useRef(null);
 
   const conteo = useMemo(() => {
     const c = { TODAS: filas.length, LISTA: 0, EXISTENTE: 0, INVALIDA: 0, DUPLICADA: 0 };
@@ -114,21 +112,6 @@ function Contenido() {
     }
   };
 
-  const subirMaestro = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setOcupado('Cargando maestro de SKU…');
-    try {
-      const r = await cargarMaestroExcel(file);
-      setAviso({ tipo: 'ok', texto: `Maestro actualizado: ${r.procesados} SKU.` });
-    } catch (err) {
-      setAviso({ tipo: 'error', texto: err.message || 'No se pudo cargar el maestro.' });
-    } finally {
-      setOcupado('');
-    }
-  };
-
   const bloqueado = !!ocupado;
   const subibles = conteo.LISTA + conteo.DUPLICADA;
 
@@ -184,12 +167,9 @@ function Contenido() {
             <FaCloudUploadAlt /> Subir {subibles ? `(${subibles})` : ''}
           </button>
           {usuario.esAdmin && (
-            <>
-              <button type="button" className="cc-btn borde-gris" onClick={() => maestroRef.current?.click()} disabled={bloqueado || !online} title="Excel con SKU, Descripción, UM, Factor">
-                <FaDatabase /> Cargar maestro SKU
-              </button>
-              <input ref={maestroRef} type="file" accept=".xlsx,.xls,.csv" hidden onChange={subirMaestro} />
-            </>
+            <button type="button" className="cc-btn borde-gris" onClick={() => navigate('/ciclico/maestro')} title="Ver, editar y subir el maestro de SKU (descripción, UM, factor)">
+              <FaDatabase /> Maestro SKU
+            </button>
           )}
         </div>
       </section>

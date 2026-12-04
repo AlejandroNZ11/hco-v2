@@ -5,10 +5,12 @@ const CiclicoLista = lazy(() => import("../features/conteo_ciclico/CiclicoLista.
 const CiclicoCarga = lazy(() => import("../features/conteo_ciclico/CiclicoCarga.jsx"));
 const CiclicoConteo = lazy(() => import("../features/conteo_ciclico/CiclicoConteo.jsx"));
 const CiclicoDetalle = lazy(() => import("../features/conteo_ciclico/CiclicoDetalle.jsx"));
+const CiclicoMaestro = lazy(() => import("../features/conteo_ciclico/CiclicoMaestro.jsx"));
 
 export const ciclicoRoutes = [
   { path: "ciclico", element: <LazyRoute><CiclicoLista /></LazyRoute> },
   { path: "ciclico/cargar", element: <LazyRoute><CiclicoCarga /></LazyRoute> },
   { path: "ciclico/conteo/:loadCode", element: <LazyRoute><CiclicoConteo /></LazyRoute> },
+  { path: "ciclico/maestro", element: <LazyRoute><CiclicoMaestro /></LazyRoute> },
   { path: "ciclico/detalle/:loadCode", element: <LazyRoute><CiclicoDetalle /></LazyRoute> },
 ];

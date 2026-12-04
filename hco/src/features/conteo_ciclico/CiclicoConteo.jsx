@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { FaArrowLeft, FaPlusCircle, FaFlagCheckered, FaSearch, FaStar, FaUserSecret, FaRegCommentDots } from 'react-icons/fa';
@@ -18,7 +18,7 @@ import { useNetwork } from '../../hooks/useNetwork';
 import ModalAgregarLinea from './ModalAgregarLinea';
 import './ciclico.css';
 
-const ESPERA_ENVIO_MS = 700; // tras dejar de escribir, se manda al servidor
+const ESPERA_ENVIO_MS = 250; // tras dejar de escribir, se manda al servidor (Enter / salir de la fila lo manda al instante)
 
 const TEXTO_GUARDADO = {
   ok: '✓ Guardado',
@@ -38,6 +38,124 @@ function useEsMovil(ancho = 680) {
   }, [consulta]);
   return movil;
 }
+
+// ---------- Filas (memorizadas: solo se redibuja la fila que cambió) ----------
+// Dexie devuelve objetos nuevos en cada consulta, por eso se comparan los campos que se ven.
+const igualFila = (a, b) =>
+  a.l.uuid === b.l.uuid &&
+  a.l.qty === b.l.qty &&
+  a.l.coment === b.l.coment &&
+  a.l._estado === b.l._estado &&
+  a.l.line_status === b.l.line_status &&
+  a.idx === b.idx &&
+  a.n === b.n &&
+  a.borrador === b.borrador &&
+  a.foco === b.foco &&
+  a.comAbierto === b.comAbierto &&
+  a.acc === b.acc;
+
+function CampoCantidad({ l, idx, borrador, movil, acc }) {
+  const qty = borrador?.qty ?? l.qty ?? '';
+  const err = borrador?.error;
+  return (
+    <input
+      ref={(el) => acc.registrar(l.uuid, el)}
+      className={`cc-input-qty ${err ? 'error' : String(qty) !== '' ? 'lleno' : ''}`}
+      value={qty}
+      inputMode="decimal"
+      enterKeyHint="next"
+      autoComplete="off"
+      placeholder={movil ? 'Cant.' : ''}
+      aria-label={`Cantidad ${l.ubic_code} ${l.sku_code}`}
+      onFocus={() => acc.foco(l.uuid)}
+      onBlur={() => acc.desenfoque(l.uuid)}
+      onChange={(e) => acc.cambiarQty(l, e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          acc.enter(idx);
+        }
+      }}
+    />
+  );
+}
+
+function TextoGuardado({ l, borrador }) {
+  const err = borrador?.error;
+  const contada = String(l.qty ?? '') !== '';
+  return <div className={`cc-guardado ${err ? 'error' : l._estado}`}>{err || (contada || l.coment ? TEXTO_GUARDADO[l._estado] : '')}</div>;
+}
+
+const FilaConteo = memo(function FilaConteo({ l, idx, n, borrador, foco, acc }) {
+  const nueva = l.line_status === 'N';
+  const contada = String(l.qty ?? '') !== '';
+  return (
+    <tr className={`${nueva ? 'fila-n' : contada ? 'fila-contada' : ''} ${foco ? 'fila-foco' : ''}`}>
+      <td>
+        <b>{nueva ? <FaStar color="#f59e0b" title="Agregada en el conteo" /> : n}</b>
+      </td>
+      <td>
+        <b>{l.ubic_code}</b>
+      </td>
+      <td>{l.sku_code}</td>
+      <td className="izq">{l.sku_desc}</td>
+      <td>{l.sku_lote || '-'}</td>
+      <td>{l.sku_fech_vencimiento || '-'}</td>
+      <td>{l.sku_um}</td>
+      <td>{l.sku_fac}</td>
+      <td className="td-cantidad">
+        <CampoCantidad l={l} idx={idx} borrador={borrador} acc={acc} />
+        <TextoGuardado l={l} borrador={borrador} />
+      </td>
+      <td>
+        <input className="cc-input-com" value={borrador?.coment ?? l.coment ?? ''} placeholder="Opcional..." maxLength={250} onChange={(e) => acc.cambiarCom(l, e.target.value)} />
+      </td>
+    </tr>
+  );
+}, igualFila);
+
+const TarjetaConteo = memo(function TarjetaConteo({ l, idx, n, borrador, foco, comAbierto, acc }) {
+  const nueva = l.line_status === 'N';
+  const contada = String(l.qty ?? '') !== '';
+  const com = borrador?.coment ?? l.coment ?? '';
+  const verCom = comAbierto || com !== '';
+  return (
+    <div className={`cc-tarjeta ${nueva ? 'nueva' : contada ? 'contada' : ''} ${borrador?.error ? 'con-error' : ''} ${foco ? 'foco' : ''}`}>
+      <div className="cc-tarjeta-info">
+        <div className="cc-tarjeta-top">
+          <span className="cc-tarjeta-n">{nueva ? <FaStar color="#f59e0b" /> : n}</span>
+          <span className="cc-tarjeta-ubi">{l.ubic_code}</span>
+        </div>
+        <div className="cc-tarjeta-sku">{l.sku_code}</div>
+        <div className="cc-tarjeta-desc">{l.sku_desc}</div>
+        <div className="cc-chips">
+          <span>Lote <b>{l.sku_lote || '-'}</b></span>
+          <span>Venc <b>{l.sku_fech_vencimiento || '-'}</b></span>
+          <span><b>{l.sku_um}</b> x{l.sku_fac}</span>
+        </div>
+      </div>
+      <div className="cc-tarjeta-qty">
+        <CampoCantidad l={l} idx={idx} borrador={borrador} movil acc={acc} />
+        <TextoGuardado l={l} borrador={borrador} />
+        {!verCom && (
+          <button type="button" className="cc-btn-com" onClick={() => acc.abrirCom(l.uuid)}>
+            <FaRegCommentDots /> Comentar
+          </button>
+        )}
+      </div>
+      {verCom && (
+        <input
+          className="cc-input-com cc-tarjeta-com"
+          value={com}
+          placeholder="Comentario (opcional)"
+          maxLength={250}
+          autoFocus={comAbierto && com === ''}
+          onChange={(e) => acc.cambiarCom(l, e.target.value)}
+        />
+      )}
+    </div>
+  );
+}, igualFila);
 
 function Contenido() {
   const { loadCode: codeParam } = useParams();
@@ -90,7 +208,13 @@ function Contenido() {
     clearTimeout(timer.current);
     if (!meta || salir.current) return;
     try {
-      await enviarAvance(loadCode, meta.conteo);
+      const r = await enviarAvance(loadCode, meta.conteo);
+      if (r?.sinSesion && !salir.current) {
+        setAviso({
+          tipo: 'warn',
+          texto: 'Tu sesión venció. Lo que cuentas se sigue guardando en el celular; cierra sesión y vuelve a entrar con internet para subirlo.',
+        });
+      }
     } catch (err) {
       if (err.negocio && !salir.current) {
         salir.current = true;
@@ -132,9 +256,6 @@ function Contenido() {
   }, [aviso]);
 
   // ---------- Edición ----------
-  const valorQty = (l) => borradores[l.uuid]?.qty ?? l.qty ?? '';
-  const valorCom = (l) => borradores[l.uuid]?.coment ?? l.coment ?? '';
-
   const cambiarQty = (l, valor) => {
     const limpio = valor.replace(/[^0-9.,]/g, '');
     const v = validarCantidad(limpio);
@@ -207,7 +328,31 @@ function Contenido() {
       inputs.current[sig.uuid]?.focus();
       inputs.current[sig.uuid]?.select?.();
     } else inputs.current[visibles[idx]?.uuid]?.blur();
+    enviar(); // al pasar de fila se manda al servidor sin esperar
   };
+
+  // Funciones estables para las filas (así React.memo no redibuja las miles de filas en cada tecla)
+  const accRef = useRef({});
+  useLayoutEffect(() => {
+    accRef.current = { cambiarQty, cambiarCom, irSiguiente, enviar };
+  });
+  const acc = useMemo(
+    () => ({
+      registrar: (uuid, el) => {
+        inputs.current[uuid] = el;
+      },
+      cambiarQty: (l, v) => accRef.current.cambiarQty(l, v),
+      cambiarCom: (l, v) => accRef.current.cambiarCom(l, v),
+      enter: (idx) => accRef.current.irSiguiente(idx),
+      foco: (uuid) => setFoco(uuid),
+      desenfoque: (uuid) => {
+        setFoco((f) => (f === uuid ? null : f));
+        accRef.current.enviar();
+      },
+      abrirCom: (uuid) => setComentAbierto((c) => ({ ...c, [uuid]: true })),
+    }),
+    [],
+  );
 
   // ---------- Acciones ----------
   const guardarNuevaLinea = async (datos) => {
@@ -275,30 +420,6 @@ function Contenido() {
   const porcentaje = stats.total ? Math.round((stats.contadas / stats.total) * 100) : 0;
   const estadoNube = stats.cola ? 'cola' : stats.pendiente ? 'pendiente' : 'ok';
 
-  const inputCantidad = (l, idx, err, qty) => (
-    <input
-      ref={(el) => (inputs.current[l.uuid] = el)}
-      className={`cc-input-qty ${err ? 'error' : String(qty) !== '' ? 'lleno' : ''}`}
-      value={qty}
-      inputMode="decimal"
-      enterKeyHint="next"
-      autoComplete="off"
-      placeholder={esMovil ? 'Cant.' : ''}
-      aria-label={`Cantidad ${l.ubic_code} ${l.sku_code}`}
-      onFocus={() => setFoco(l.uuid)}
-      onBlur={() => setFoco((f) => (f === l.uuid ? null : f))}
-      onChange={(e) => cambiarQty(l, e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          irSiguiente(idx);
-        }
-      }}
-    />
-  );
-  const textoGuardado = (l, err, contada) => (
-    <div className={`cc-guardado ${err ? 'error' : l._estado}`}>{err || (contada || l.coment ? TEXTO_GUARDADO[l._estado] : '')}</div>
-  );
   const vacio = lineas.length ? 'No hay líneas con ese filtro.' : 'No hay líneas para este conteo.';
 
   return (
@@ -363,50 +484,18 @@ function Contenido() {
       {esMovil ? (
         <div className="cc-tarjetas">
           {!visibles.length && <div className="cc-tarjeta-vacia">{vacio}</div>}
-          {visibles.map((l, idx) => {
-            const qty = valorQty(l);
-            const err = borradores[l.uuid]?.error;
-            const nueva = l.line_status === 'N';
-            const contada = String(l.qty ?? '') !== '';
-            const com = valorCom(l);
-            const verCom = comentAbierto[l.uuid] || com !== '';
-            return (
-              <div key={l.uuid} className={`cc-tarjeta ${nueva ? 'nueva' : contada ? 'contada' : ''} ${err ? 'con-error' : ''} ${foco === l.uuid ? 'foco' : ''}`}>
-                <div className="cc-tarjeta-info">
-                  <div className="cc-tarjeta-top">
-                    <span className="cc-tarjeta-n">{nueva ? <FaStar color="#f59e0b" /> : numero.get(l.uuid)}</span>
-                    <span className="cc-tarjeta-ubi">{l.ubic_code}</span>
-                  </div>
-                  <div className="cc-tarjeta-sku">{l.sku_code}</div>
-                  <div className="cc-tarjeta-desc">{l.sku_desc}</div>
-                  <div className="cc-chips">
-                    <span>Lote <b>{l.sku_lote || '-'}</b></span>
-                    <span>Venc <b>{l.sku_fech_vencimiento || '-'}</b></span>
-                    <span><b>{l.sku_um}</b> x{l.sku_fac}</span>
-                  </div>
-                </div>
-                <div className="cc-tarjeta-qty">
-                  {inputCantidad(l, idx, err, qty)}
-                  {textoGuardado(l, err, contada)}
-                  {!verCom && (
-                    <button type="button" className="cc-btn-com" onClick={() => setComentAbierto((c) => ({ ...c, [l.uuid]: true }))}>
-                      <FaRegCommentDots /> Comentar
-                    </button>
-                  )}
-                </div>
-                {verCom && (
-                  <input
-                    className="cc-input-com cc-tarjeta-com"
-                    value={com}
-                    placeholder="Comentario (opcional)"
-                    maxLength={250}
-                    autoFocus={comentAbierto[l.uuid] === true && com === ''}
-                    onChange={(e) => cambiarCom(l, e.target.value)}
-                  />
-                )}
-              </div>
-            );
-          })}
+          {visibles.map((l, idx) => (
+            <TarjetaConteo
+              key={l.uuid}
+              l={l}
+              idx={idx}
+              n={numero.get(l.uuid)}
+              borrador={borradores[l.uuid]}
+              foco={foco === l.uuid}
+              comAbierto={comentAbierto[l.uuid] === true}
+              acc={acc}
+            />
+          ))}
         </div>
       ) : (
         <div className="cc-tabla-wrap cc-tabla-conteo">
@@ -435,35 +524,9 @@ function Contenido() {
                   </td>
                 </tr>
               )}
-              {visibles.map((l, idx) => {
-                const qty = valorQty(l);
-                const err = borradores[l.uuid]?.error;
-                const nueva = l.line_status === 'N';
-                const contada = String(l.qty ?? '') !== '';
-                return (
-                  <tr key={l.uuid} className={`${nueva ? 'fila-n' : contada ? 'fila-contada' : ''} ${foco === l.uuid ? 'fila-foco' : ''}`}>
-                    <td>
-                      <b>{nueva ? <FaStar color="#f59e0b" title="Agregada en el conteo" /> : numero.get(l.uuid)}</b>
-                    </td>
-                    <td>
-                      <b>{l.ubic_code}</b>
-                    </td>
-                    <td>{l.sku_code}</td>
-                    <td className="izq">{l.sku_desc}</td>
-                    <td>{l.sku_lote || '-'}</td>
-                    <td>{l.sku_fech_vencimiento || '-'}</td>
-                    <td>{l.sku_um}</td>
-                    <td>{l.sku_fac}</td>
-                    <td className="td-cantidad">
-                      {inputCantidad(l, idx, err, qty)}
-                      {textoGuardado(l, err, contada)}
-                    </td>
-                    <td>
-                      <input className="cc-input-com" value={valorCom(l)} placeholder="Opcional..." maxLength={250} onChange={(e) => cambiarCom(l, e.target.value)} />
-                    </td>
-                  </tr>
-                );
-              })}
+              {visibles.map((l, idx) => (
+                <FilaConteo key={l.uuid} l={l} idx={idx} n={numero.get(l.uuid)} borrador={borradores[l.uuid]} foco={foco === l.uuid} acc={acc} />
+              ))}
             </tbody>
           </table>
         </div>

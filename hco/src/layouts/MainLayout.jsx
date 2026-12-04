@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { localDb } from "../services/localDb";
+import { contarSinSubir } from "../services/ciclicoService";
 import {
   FaHome, FaSyncAlt, FaCog, FaKey, FaSignOutAlt, FaExchangeAlt, FaArrowLeft, FaBroom, FaBell
 } from "react-icons/fa";
@@ -194,6 +195,14 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
   // BOTÓN MANUAL: "Limpiar Caché y Actualizar" (Escoba 🧹)
   async function ejecutarLimpiezaCache() {
     try {
+      // Protección: limpiar borra la base local. Si hay conteos u otros registros sin subir, se perderían.
+      const sinSubir = await contarSinSubir().catch(() => 0);
+      if (sinSubir > 0) {
+        alert(`Tienes ${sinSubir} registro(s) guardados en el celular que aún no se subieron (por ejemplo, conteos).
+
+Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y sincroniza primero.`);
+        return;
+      }
       await destruirCacheYBaseLocal();
       window.location.replace(window.location.pathname + '?v=' + Date.now());
     } catch (error) {
@@ -241,7 +250,7 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
       if (info.limpiarDatos) {
         // Protección: si quedaron registros offline sin subir (sin internet o servidor lento),
         // NO se borra la base local para no perder trabajo.
-        const pendientes = await localDb.sync_queue.count().catch(() => 0);
+        const pendientes = await contarSinSubir().catch(() => 0);
         if (pendientes > 0) {
           alert(`Tienes ${pendientes} registro(s) sin enviar. Se actualizará sin borrar tus datos locales; conéctate a internet y sincroniza.`);
         } else {

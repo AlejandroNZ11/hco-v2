@@ -141,7 +141,25 @@ const nuevoUuid = () =>
       });
 
 /** Error del servidor por una regla de negocio (no se debe reintentar). */
-const esErrorNegocio = (e) => ['P0001', '22P02', '23514', '23503', '42501'].includes(e?.code) && !/abort|timeout/i.test(String(e?.message || ''));
+/**
+ * Sesión vencida o perdida (token expirado, sin login en Supabase). NO es un rechazo de la ficha:
+ * lo contado se conserva en el celular y se sube al volver a iniciar sesión.
+ */
+export const esErrorSesion = (e) =>
+  e?.code === '28000' || e?.code === 'PGRST301' || e?.code === 'PGRST302' || e?.status === 401 ||
+  /sesi[oó]n no v[aá]lida|jwt|not authenticated|refresh token/i.test(String(e?.message || ''));
+const esErrorNegocio = (e) =>
+  ['P0001', '22P02', '23514', '23503', '42501'].includes(e?.code) && !esErrorSesion(e) && !/abort|timeout/i.test(String(e?.message || ''));
+
+/** Intenta renovar la sesión de Supabase (si el refresh token sigue vivo, el usuario ni se entera). */
+async function renovarSesion() {
+  try {
+    const { data } = await supabase.auth.refreshSession();
+    return !!data?.session;
+  } catch {
+    return false;
+  }
+}
 /** Error de red (sí se reintenta luego). */
 export const esErrorRed = (e) =>
   !navigator.onLine || (!esErrorNegocio(e) && /fetch|network|load failed|timeout|aborted/i.test(String(e?.message || e)));
@@ -153,7 +171,10 @@ const mensajeError = (e) => String(e?.message || e || 'Error desconocido').repla
 const TIEMPO_MAX_MS = 12000;
 
 async function rpc(nombre, params, { tiempoMax = TIEMPO_MAX_MS } = {}) {
-  const { data, error } = await supabase.rpc(nombre, params).abortSignal(AbortSignal.timeout(tiempoMax));
+  const llamar = () => supabase.rpc(nombre, params).abortSignal(AbortSignal.timeout(tiempoMax));
+  let { data, error } = await llamar();
+  // Sesión vencida: se renueva una vez y se reintenta antes de rendirse
+  if (error && esErrorSesion(error) && (await renovarSesion())) ({ data, error } = await llamar());
   if (error) throw error;
   return data;
 }
@@ -215,16 +236,48 @@ export function limpiarRechazos() {
   emitir(EVENTO_RECHAZO, []);
 }
 export const EVENTO_RECHAZO_CICLICO = EVENTO_RECHAZO;
-function registrarRechazo(item, error) {
+function registrarRechazo(item, error, lineas = []) {
   const lista = leerRechazos();
   lista.unshift({
     load_code: item.payload?.load_code,
     accion: item.operacion,
     mensaje: mensajeError(error),
     fecha: new Date().toISOString(),
+    lineas, // respaldo de lo contado que no se pudo subir (se puede descargar desde la lista)
   });
-  localStorage.setItem(CLAVE_RECHAZOS, JSON.stringify(lista.slice(0, 30)));
+  try {
+    localStorage.setItem(CLAVE_RECHAZOS, JSON.stringify(lista.slice(0, 30)));
+  } catch {
+    localStorage.setItem(CLAVE_RECHAZOS, JSON.stringify(lista.slice(0, 5)));
+  }
   emitir(EVENTO_RECHAZO, lista);
+}
+
+/** Copia de lo contado en el celular que aún no subió (para no perderlo si el servidor lo rechaza). */
+async function lineasSinSubir(loadCode) {
+  const ls = await localDb.ciclico_conteo
+    .where('load_code')
+    .equals(loadCode)
+    .filter((l) => l._estado !== 'ok' && String(l.qty ?? '') !== '')
+    .toArray();
+  return ls.map((l) => ({
+    ubicacion: l.ubic_code,
+    sku: l.sku_code,
+    descripcion: l.sku_desc,
+    lote: l.sku_lote,
+    vencimiento: l.sku_fech_vencimiento,
+    cantidad: l.qty,
+    comentario: l.coment || '',
+  }));
+}
+
+/** Cuántos registros hay en el celular sin subir (cola + líneas de conteo pendientes). */
+export async function contarSinSubir() {
+  const [cola, lineas] = await Promise.all([
+    localDb.sync_queue.count(),
+    localDb.ciclico_conteo.where('_estado').anyOf('pendiente', 'cola').count(),
+  ]);
+  return cola + lineas;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -602,13 +655,15 @@ export async function enviarAvance(loadCode, conteo) {
     let resultado = { estado: 'nada' };
     do {
       control.otraVuelta = false;
+      // Por el índice _estado: solo lee las pocas líneas pendientes, no las miles de la ficha
       const pendientes = await localDb.ciclico_conteo
-        .where('[load_code+conteo]')
-        .equals([loadCode, conteo])
-        .filter((l) => l._estado === 'pendiente')
+        .where('_estado')
+        .equals('pendiente')
+        .filter((l) => l.load_code === loadCode && l.conteo === conteo)
         .toArray();
       if (!pendientes.length) break;
       const items = pendientes.map(itemDeLinea);
+      let sinSesion = false;
 
       if (navigator.onLine && !(await hayColaCiclico())) {
         try {
@@ -618,18 +673,22 @@ export async function enviarAvance(loadCode, conteo) {
           continue;
         } catch (err) {
           if (esErrorNegocio(err)) {
-            // La ficha ya no es de este contador (liberada/reiniciada/cerrada): manda el servidor
+            // La ficha ya no es de este contador (liberada/reiniciada/cerrada): manda el servidor.
+            // Antes de soltarla se guarda una copia de lo contado para poder recuperarlo.
+            registrarRechazo({ operacion: 'AVANCE', payload: { load_code: loadCode } }, err, await lineasSinSubir(loadCode));
             await cerrarFichaLocal(loadCode);
             const e = new Error(mensajeError(err), { cause: err });
             e.negocio = true;
             throw e;
           }
-          console.warn('Sin conexión al guardar avance, queda en cola:', err);
+          sinSesion = esErrorSesion(err);
+          console.warn(sinSesion ? 'Sesión vencida al guardar avance, queda en el celular:' : 'Sin conexión al guardar avance, queda en cola:', err);
         }
       }
       await encolar('AVANCE', { load_code: loadCode, conteo, items });
       await localDb.ciclico_conteo.bulkPut(pendientes.map((l) => ({ ...l, _estado: 'cola' })));
-      resultado = { estado: 'offline' };
+      resultado = { estado: 'offline', sinSesion };
+      if (sinSesion) break; // sin sesión no tiene sentido reintentar ahora
       if (navigator.onLine) sincronizarCiclicoPendientes().catch(() => {});
     } while (control.otraVuelta);
     return resultado;
@@ -791,7 +850,7 @@ export function sincronizarCiclicoPendientes() {
         if (esErrorNegocio(err)) {
           // El servidor no lo acepta (ficha reiniciada, liberada, eliminada...): no se reintenta
           console.warn('Cíclico: el servidor rechazó un pendiente', item, err);
-          registrarRechazo(item, err);
+          registrarRechazo(item, err, p.load_code ? await lineasSinSubir(p.load_code) : []);
           await localDb.sync_queue.delete(item.id);
           if (p.uuid) await localDb.ciclico_conteo.delete(p.uuid);
           else if (p.load_code) await cerrarFichaLocal(p.load_code);

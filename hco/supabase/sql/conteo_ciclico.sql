@@ -185,7 +185,8 @@ begin
   from public.empleados e
   where e.id = auth.uid();
   if dni is null then
-    raise exception 'Sesión no válida. Vuelve a iniciar sesión.';
+    -- errcode 28000: la app lo reconoce como sesión vencida y NO borra lo contado en el celular
+    raise exception using errcode = '28000', message = 'Sesión no válida. Vuelve a iniciar sesión.';
   end if;
 end;
 $$;

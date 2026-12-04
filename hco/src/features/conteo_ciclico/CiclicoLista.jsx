@@ -24,6 +24,19 @@ import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import './ciclico.css';
 
 const POR_PAGINA = 50;
+
+// Respaldo de lo contado que el servidor no aceptó: CSV que abre en Excel
+function descargarRespaldo(r) {
+  const cols = ['ubicacion', 'sku', 'descripcion', 'lote', 'vencimiento', 'cantidad', 'comentario'];
+  const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = [cols.join(';'), ...r.lineas.map((l) => cols.map((c) => celda(l[c])).join(';'))].join('\r\n');
+  const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `respaldo_${r.load_code}_${String(r.fecha).slice(0, 10)}.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 const fechaDia = (f) => {
   const d = new Date(f);
   if (Number.isNaN(d.getTime())) return '';
@@ -311,6 +324,11 @@ function Contenido() {
             {rechazos.slice(0, 5).map((r, i) => (
               <li key={i}>
                 {r.load_code} · {formatearFechaHora(r.fecha)} · {r.mensaje}
+                {r.lineas?.length > 0 && (
+                  <button type="button" className="cc-btn secundario" style={{ marginLeft: 8, padding: '2px 8px' }} onClick={() => descargarRespaldo(r)}>
+                    Descargar lo contado ({r.lineas.length})
+                  </button>
+                )}
               </li>
             ))}
           </ul>

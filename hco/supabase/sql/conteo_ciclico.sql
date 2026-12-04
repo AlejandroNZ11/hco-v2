@@ -107,7 +107,7 @@ create table if not exists public.ciclico_lineas (
   check3_by_dni        text,
   date_time_3          timestamptz,
   check_coment         text,
-  clave_carga          text,                           -- ficha|ubicación|sku|lote normalizado (detecta existentes)
+  clave_carga          text,                           -- ficha|ubicación|sku|lote|vencimiento normalizado (detecta existentes)
   updated_at           timestamptz not null default now()
 );
 
@@ -977,3 +977,14 @@ update public.ciclico_fichas f
           where l.load_code = f.load_code and l.check_status = f.check_status
           order by l.id limit 1)
  where f.order_status = 2 and f.ultima_ubic is null;
+
+-- ---------------------------------------------------------------------------------
+-- Migración: la clave de carga ahora incluye la fecha de vencimiento
+-- (ficha|ubicación|sku|lote → ficha|ubicación|sku|lote|vencimiento).
+-- Mismo SKU + ubicación + lote con distinto vencimiento ya NO es duplicado.
+-- Idempotente: solo toca las claves antiguas de 4 partes.
+-- ---------------------------------------------------------------------------------
+update public.ciclico_lineas
+   set clave_carga = clave_carga || '|' || lower(regexp_replace(trim(coalesce(sku_fech_vencimiento, '')), '\s+', ' ', 'g'))
+ where clave_carga is not null
+   and array_length(string_to_array(clave_carga, '|'), 1) = 4;

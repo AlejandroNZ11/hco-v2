@@ -49,7 +49,6 @@ function Contenido() {
   const [error, setError] = useState('');
   const [borradores, setBorradores] = useState({}); // uuid → { qty, coment, error } (lo que se ve mientras escribe)
   const [buscar, setBuscar] = useState('');
-  const [soloPendientes, setSoloPendientes] = useState(false);
   const [modal, setModal] = useState(false);
   const [finalizando, setFinalizando] = useState(false);
   const [aviso, setAviso] = useState(null);
@@ -59,6 +58,7 @@ function Contenido() {
   const timer = useRef(null);
   const salir = useRef(false);
   const inputs = useRef({});
+  const ultimaEditada = useRef(null); // uuid de la última línea donde se escribió una cantidad
 
   const conteo = meta?.conteo;
   const lineas = useLiveQuery(
@@ -138,6 +138,7 @@ function Contenido() {
   const cambiarQty = (l, valor) => {
     const limpio = valor.replace(/[^0-9.,]/g, '');
     const v = validarCantidad(limpio);
+    ultimaEditada.current = l.uuid;
     setBorradores((b) => ({ ...b, [l.uuid]: { ...b[l.uuid], qty: limpio, error: v.ok ? '' : v.mensaje } }));
     if (!v.ok) return; // nada inválido llega a la base
     registrarLineaLocal(l.uuid, { qty: limpio === '' ? '' : limpio.replace(',', '.') }).then(programarEnvio);
@@ -165,12 +166,40 @@ function Contenido() {
 
   const visibles = useMemo(() => {
     const q = buscar.trim().toUpperCase();
-    return (lineas || []).filter((l) => {
-      if (soloPendientes && String(l.qty ?? '') !== '' && !borradores[l.uuid]?.error) return false;
-      if (!q) return true;
-      return `${l.ubic_code} ${l.sku_code} ${l.sku_desc} ${l.sku_lote}`.toUpperCase().includes(q);
-    });
-  }, [lineas, buscar, soloPendientes, borradores]);
+    if (!q) return lineas || [];
+    return (lineas || []).filter((l) => `${l.ubic_code} ${l.sku_code} ${l.sku_desc} ${l.sku_lote}`.toUpperCase().includes(q));
+  }, [lineas, buscar]);
+
+  // Lleva la pantalla a una línea (sin filtrar nada) y deja el cursor en su cantidad
+  const irALinea = (uuid) => {
+    setBuscar('');
+    setTimeout(() => {
+      const el = inputs.current[uuid];
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.focus({ preventScroll: true });
+      el.select?.();
+    }, 50);
+  };
+
+  // "Continuar": siguiente línea sin contar después de donde se quedó (la última editada,
+  // o si no, la última contada). Si no hay más abajo, vuelve a buscar desde el inicio.
+  const continuar = () => {
+    const lista = lineas || [];
+    const pendiente = (l) => String(l.qty ?? '') === '' || borradores[l.uuid]?.error;
+    let desde = lista.findIndex((l) => l.uuid === ultimaEditada.current);
+    if (desde < 0) {
+      for (let i = lista.length - 1; i >= 0; i--) {
+        if (String(lista[i].qty ?? '') !== '') {
+          desde = i;
+          break;
+        }
+      }
+    }
+    const sig = lista.slice(desde + 1).find(pendiente) || lista.slice(0, desde + 1).find(pendiente);
+    if (sig) irALinea(sig.uuid);
+    else setAviso({ tipo: 'ok', texto: 'Todas las líneas están contadas.' });
+  };
 
   const irSiguiente = (idx) => {
     const sig = visibles[idx + 1];
@@ -201,9 +230,7 @@ function Contenido() {
     const vacia = (lineas || []).find((l) => String(l.qty ?? '') === '');
     if (vacia) {
       alert(`Faltan ${stats.total - stats.contadas} línea(s) por contar.`);
-      setSoloPendientes(true);
-      setBuscar('');
-      setTimeout(() => inputs.current[vacia.uuid]?.focus(), 50);
+      irALinea(vacia.uuid);
       return;
     }
     if (!window.confirm(`¿Finalizar el ${nombreConteo(conteo)} de "${meta.order_group}"?\n\n${stats.total} línea(s) contadas. Después ya no podrás modificarlas.`)) return;
@@ -323,8 +350,13 @@ function Contenido() {
       <div className="cc-buscador">
         <FaSearch color="#64748b" />
         <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder={esMovil ? 'Buscar…' : 'Buscar ubicación, código, descripción o lote…'} />
-        <button type="button" className={`cc-btn ${soloPendientes ? 'ambar' : 'borde-gris'}`} onClick={() => setSoloPendientes((v) => !v)}>
-          {soloPendientes ? 'Ver todas' : `${esMovil ? 'Pend.' : 'Solo pendientes'} (${stats.total - stats.contadas})`}
+        <button
+          type="button"
+          className="cc-btn borde-gris"
+          onClick={continuar}
+          title="Ir a la siguiente línea sin contar desde donde te quedaste"
+        >
+          Continuar ({stats.total - stats.contadas})
         </button>
       </div>
 

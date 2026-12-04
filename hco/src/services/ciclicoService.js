@@ -65,9 +65,9 @@ const texto = (v) => String(v ?? '').trim();
 const sinTildes = (v) => texto(v).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 export const normalizarClave = (v) => sinTildes(v).replace(/^'/, '').replace(/\s+/g, ' ');
 
-/** Clave que identifica una línea cargada: ficha|ubicación|sku|lote (sin tildes ni mayúsculas). */
-export const claveCarga = ({ ficha, ubicacion, codigo, lote }) =>
-  [ficha, ubicacion, codigo, lote].map(normalizarClave).join('|');
+/** Clave que identifica una línea cargada: ficha|ubicación|sku|lote|vencimiento (sin tildes ni mayúsculas). */
+export const claveCarga = ({ ficha, ubicacion, codigo, lote, fechaVencimiento }) =>
+  [ficha, ubicacion, codigo, lote, fechaVencimiento].map(normalizarClave).join('|');
 
 /** "1.234,5" / "1,234.5" / "12,5" → número. Vacío o inválido → NaN. */
 export function parseNumero(valor) {

@@ -198,12 +198,15 @@ function Contenido() {
     return c;
   }, [base]);
 
-  // Avance del día: líneas contadas de las fichas registradas hoy
+  // Avance del periodo: sin fechas en el filtro es el día de hoy; con Desde/Hasta usa ese rango
   const avanceDia = useMemo(() => {
     const hoy = fechaDia(new Date());
+    const ini = filtros.ini || (filtros.fin ? '' : hoy);
+    const fin = filtros.fin || (filtros.ini ? '' : hoy);
     const r = { fichas: 0, total: 0, hechas: 0, contadas: 0, cerradas: 0, recontar: 0, enCurso: 0 };
     (fichas || []).forEach((f) => {
-      if (fechaDia(f.registry_date) !== hoy) return;
+      const dia = fechaDia(f.registry_date);
+      if (!dia || (ini && dia < ini) || (fin && dia > fin)) return;
       r.fichas += 1;
       r.total += Number(f.lineas) || 0;
       r.hechas += avanceFicha(f) || 0;
@@ -212,8 +215,21 @@ function Contenido() {
       else if (faltaRecontar(f)) r.recontar += 1;
       else r.enCurso += 1;
     });
-    return { ...r, pct: porcentaje(r.hechas, r.total), pctCant: porcentaje(r.contadas, r.total) };
-  }, [fichas]);
+    const corta = (d) => d.split('-').reverse().join('/');
+    let periodo;
+    let titulo;
+    if (ini === hoy && fin === hoy) {
+      periodo = 'hoy';
+      titulo = 'Avance del día';
+    } else if (ini && ini === fin) {
+      periodo = `el ${corta(ini)}`;
+      titulo = `Avance del ${corta(ini)}`;
+    } else {
+      periodo = ini && fin ? `${corta(ini)} – ${corta(fin)}` : ini ? `desde ${corta(ini)}` : `hasta ${corta(fin)}`;
+      titulo = 'Avance del periodo';
+    }
+    return { ...r, periodo, titulo, pct: porcentaje(r.hechas, r.total), pctCant: porcentaje(r.contadas, r.total) };
+  }, [fichas, filtros.ini, filtros.fin]);
   const verAvanceCantidad = ['SUPERADMIN', 'SUPERVISOR'].includes(usuario.rol);
 
   const filtradas = useMemo(
@@ -300,13 +316,13 @@ function Contenido() {
               {verAvanceCantidad && (
                 <div
                   className="cc-avance-dia cc-avance-cant"
-                  title="Líneas con cantidad registrada en las fichas de hoy, sin contar los recuentos del 2do y 3er conteo."
+                  title={`Líneas con cantidad registrada en las fichas de ${avanceDia.periodo}, sin contar los recuentos del 2do y 3er conteo. Cambie Desde/Hasta para ver otras fechas.`}
                 >
                   <div className="cc-avance-dia-pct">{avanceDia.pctCant}%</div>
                   <div className="cc-avance-dia-cuerpo">
                     <div className="cc-avance-dia-cab">
-                      <span>Avance de conteo</span>
-                      <b>{avanceDia.fichas ? `${avanceDia.contadas} / ${avanceDia.total} líneas` : 'Sin fichas hoy'}</b>
+                      <span>Avance de conteo{avanceDia.periodo !== 'hoy' && <em className="cc-avance-periodo"> · {avanceDia.periodo}</em>}</span>
+                      <b>{avanceDia.fichas ? `${avanceDia.contadas} / ${avanceDia.total} líneas` : `Sin fichas ${avanceDia.periodo}`}</b>
                     </div>
                     <BarraAvance valor={avanceDia.pctCant} alto={10} />
                     {avanceDia.fichas > 0 && (
@@ -319,13 +335,13 @@ function Contenido() {
               )}
               <div
                 className="cc-avance-dia"
-                title="Líneas hechas de las fichas registradas hoy. Las líneas que deben recontarse en el 2do o 3er conteo siguen pendientes hasta contarlas."
+                title={`Líneas hechas de las fichas registradas ${avanceDia.periodo === 'hoy' ? 'hoy' : `(${avanceDia.periodo})`}. Las líneas que deben recontarse en el 2do o 3er conteo siguen pendientes hasta contarlas. Cambie Desde/Hasta para ver otras fechas.`}
               >
                 <div className="cc-avance-dia-pct">{avanceDia.pct}%</div>
                 <div className="cc-avance-dia-cuerpo">
                   <div className="cc-avance-dia-cab">
-                    <span>Avance del día</span>
-                    <b>{avanceDia.fichas ? `${avanceDia.hechas} / ${avanceDia.total} líneas` : 'Sin fichas hoy'}</b>
+                    <span>{avanceDia.titulo}{avanceDia.titulo === 'Avance del periodo' && <em className="cc-avance-periodo"> · {avanceDia.periodo}</em>}</span>
+                    <b>{avanceDia.fichas ? `${avanceDia.hechas} / ${avanceDia.total} líneas` : `Sin fichas ${avanceDia.periodo}`}</b>
                   </div>
                   <BarraAvance valor={avanceDia.pct} alto={10} />
                   {avanceDia.fichas > 0 && (

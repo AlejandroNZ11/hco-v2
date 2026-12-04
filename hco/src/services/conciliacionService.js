@@ -1,0 +1,398 @@
+import { supabase } from '../config/supabaseClient';
+import { rpcCiclico as rpc, leerMatriz, encabezado, normalizarVencimiento, formatearFechaHora } from './ciclicoService';
+
+/**
+ * CONCILIACIÓN DE STOCK (Conteo Cíclico)
+ * ------------------------------------------------------------------------------------------
+ * - WMS: cada línea de las fichas del rango, con el conteo que vale (3ro, si no 2do, si no 1ro)
+ *   contra la cantidad del sistema WMS (sku_qty) que se subió con la ficha.
+ * - AS400: stock por SKU (suma de las bodegas) de cada fecha de descarga, contra lo contado en
+ *   HCO por SKU en las fichas registradas ese mismo día.
+ * Solo administradores (las cantidades del sistema no llegan a los contadores).
+ */
+
+export const BODEGAS_AS400 = ['PRINCIPAL', '72', '61', '99', '36', '79', '96'];
+
+export const ESTADO_CONCILIACION = {
+  ok: { texto: 'Conforme', simbolo: '✔', color: '#15803d', fondo: '#dcfce7' },
+  fal: { texto: 'Faltante', simbolo: '▼', color: '#b91c1c', fondo: '#fee2e2' },
+  sob: { texto: 'Sobrante', simbolo: '▲', color: '#b45309', fondo: '#fef3c7' },
+  sin: { texto: 'Sin contar', simbolo: '•', color: '#475569', fondo: '#f1f5f9' },
+};
+
+const texto = (v) => String(v ?? '').trim();
+const pad2 = (n) => String(n).padStart(2, '0');
+const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+const redondear = (v) => Math.round(v * 1000) / 1000;
+
+/** Día local AAAA-MM-DD de una fecha/hora. */
+export const diaLocal = (f) => {
+  const d = new Date(f);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+export const diaCorto = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
+
+const estadoDe = (dif) => (dif === null ? 'sin' : dif === 0 ? 'ok' : dif < 0 ? 'fal' : 'sob');
+
+/** Conteo que vale de una línea: el último hecho. */
+export function conteoVigente(l) {
+  for (const n of [3, 2, 1]) {
+    const q = num(l[`check${n}_qty`]);
+    if (q !== null) return { cantidad: q, n };
+  }
+  return { cantidad: null, n: null };
+}
+
+/** Rango de días locales → límites ISO para filtrar registry_date. */
+function limites(ini, fin) {
+  const [a, b, c] = ini.split('-').map(Number);
+  const [x, y, z] = fin.split('-').map(Number);
+  return { desde: new Date(a, b - 1, c).toISOString(), hasta: new Date(x, y - 1, z + 1).toISOString() };
+}
+
+async function paginado(consulta) {
+  const filas = [];
+  for (let desde = 0; ; desde += 1000) {
+    const { data, error } = await consulta().range(desde, desde + 999);
+    if (error) throw error;
+    filas.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
+  return filas;
+}
+
+const COLUMNAS_LINEA =
+  'uuid, id, load_code, order_group, line_status, ubic_code, sku_code, sku_desc, sku_lote, sku_fech_vencimiento, ' +
+  'sku_um, sku_fac, sku_qty, check1_qty, check2_qty, check3_qty';
+
+/**
+ * Líneas de todas las fichas registradas entre ini y fin (AAAA-MM-DD, días locales), con su
+ * conteo vigente, diferencia y estado contra el WMS.
+ */
+export async function lineasConciliacionWms(ini, fin) {
+  const { desde, hasta } = limites(ini, fin);
+  const fichas = await paginado(() =>
+    supabase.from('ciclico_fichas').select('load_code, order_group, registry_date').gte('registry_date', desde).lt('registry_date', hasta).order('registry_date'),
+  );
+  const porCodigo = new Map(fichas.map((f) => [f.load_code, f]));
+  const lineas = [];
+  const codigos = [...porCodigo.keys()];
+  for (let i = 0; i < codigos.length; i += 100) {
+    const tramo = codigos.slice(i, i + 100);
+    lineas.push(...(await paginado(() => supabase.from('ciclico_lineas').select(COLUMNAS_LINEA).in('load_code', tramo).order('id'))));
+  }
+  return lineas
+    .map((l) => {
+      const ficha = porCodigo.get(l.load_code);
+      const sistema = num(l.sku_qty);
+      const { cantidad, n } = conteoVigente(l);
+      const dif = cantidad === null ? null : redondear(cantidad - (sistema ?? 0));
+      return {
+        ...l,
+        dia: diaLocal(ficha?.registry_date),
+        sistema,
+        conteo: cantidad,
+        conteoN: n,
+        dif,
+        estado: estadoDe(dif),
+      };
+    })
+    .sort((a, b) => a.dia.localeCompare(b.dia) || String(a.order_group).localeCompare(String(b.order_group)) || a.id - b.id);
+}
+
+/** Stock AS400 cargado entre ini y fin (fecha de descarga). */
+export async function stockAs400(ini, fin) {
+  return paginado(() =>
+    supabase
+      .from('ciclico_as400')
+      .select('id, fecha_descarga, sku_code, sku_desc, sku_um, sku_fac, stock, bodega, bodega_desc, valor_unit, valor_total, cargado_por_nombre, cargado_en')
+      .gte('fecha_descarga', ini)
+      .lte('fecha_descarga', fin)
+      .order('fecha_descarga')
+      .order('sku_code'),
+  );
+}
+
+/**
+ * Conciliación AS400: por fecha de descarga y SKU, stock AS400 (suma de bodegas) contra lo
+ * contado en HCO (suma del conteo vigente de las líneas del SKU en las fichas de ese día).
+ * Solo se concilian los días que tienen carga AS400. Los SKU del AS400 sin conteo salen como
+ * "Sin contar"; los contados que no están en el AS400 se comparan contra 0.
+ */
+export function conciliarAs400(lineasWms, stock) {
+  const fechas = new Set(stock.map((s) => s.fecha_descarga));
+  const filas = new Map();
+  const fila = (dia, sku) => {
+    const k = `${dia}|${sku}`;
+    if (!filas.has(k)) {
+      filas.set(k, {
+        clave: k, dia, sku_code: sku, sku_desc: '', sku_um: '', sku_fac: null,
+        stock: 0, bodegas: [], valorUnit: null, enAs400: false, conteo: null, lineas: 0, sinContar: 0,
+      });
+    }
+    return filas.get(k);
+  };
+  stock.forEach((s) => {
+    const f = fila(s.fecha_descarga, s.sku_code);
+    f.enAs400 = true;
+    f.stock = redondear(f.stock + Number(s.stock || 0));
+    f.bodegas.push(`${s.bodega}: ${Number(s.stock).toLocaleString('es-PE')}`);
+    f.sku_desc = f.sku_desc || s.sku_desc || '';
+    f.sku_um = f.sku_um || s.sku_um || '';
+    f.sku_fac = f.sku_fac ?? num(s.sku_fac);
+    f.valorUnit = f.valorUnit ?? num(s.valor_unit);
+  });
+  lineasWms.forEach((l) => {
+    if (!fechas.has(l.dia)) return;
+    const f = fila(l.dia, String(l.sku_code).toUpperCase());
+    f.lineas++;
+    if (l.conteo === null) f.sinContar++;
+    else f.conteo = redondear((f.conteo ?? 0) + l.conteo);
+    f.sku_desc = f.sku_desc || l.sku_desc || '';
+    f.sku_um = f.sku_um || l.sku_um || '';
+    f.sku_fac = f.sku_fac ?? num(l.sku_fac);
+  });
+  return [...filas.values()]
+    .map((f) => {
+      const dif = f.conteo === null ? null : redondear(f.conteo - f.stock);
+      return { ...f, dif, estado: estadoDe(dif), difValor: dif !== null && f.valorUnit !== null ? redondear(dif * f.valorUnit) : null };
+    })
+    .sort((a, b) => a.dia.localeCompare(b.dia) || a.sku_code.localeCompare(b.sku_code));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Carga del Excel AS400
+// ---------------------------------------------------------------------------------------------
+const ALIAS_AS400 = {
+  codigo: ['codigo', 'sku', 'cod', 'codigo o sku', 'sku code', 'sku_code', 'material', 'articulo'],
+  descripcion: ['descripcion', 'desc', 'sku desc', 'sku_desc', 'descripcion articulo'],
+  um: ['um', 'unidad', 'unidad medida', 'unidad de medida', 'sku um'],
+  factor: ['factor', 'fac', 'facto', 'sku fac'],
+  stock: ['stock', 'cantidad', 'saldo', 'qty', 'existencia'],
+  bodega: ['bodega', 'almacen', 'cod bodega', 'codigo bodega'],
+  bodegaDesc: ['desc bodega', 'descripcion bodega', 'desc  bodega', 'nombre bodega'],
+  valorUnit: ['valorizado por uno', 'valorizado x uno', 'valor unitario', 'costo unitario', 'valorizado unitario', 'valor por uno'],
+  valorTotal: ['valorizado total', 'valor total', 'total valorizado', 'costo total'],
+  fecha: ['fecha de descarga', 'fecha descarga', 'f descarga', 'fecha', 'fecha_descarga'],
+};
+const OBLIGATORIAS = ['codigo', 'stock', 'bodega', 'fecha'];
+const ETIQUETA = { codigo: 'Código', stock: 'Stock', bodega: 'Bodega', fecha: 'Fecha de descarga' };
+
+/** Número del AS400: acepta 1,620 / 1.620,5 / -12 / 3.5. null = vacío, NaN = no es número. */
+export function numeroAs400(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : NaN;
+  let t = texto(v).replace(/\s/g, '');
+  if (!t) return null;
+  if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+  else if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+  else t = t.replace(',', '.');
+  return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN;
+}
+
+/** Bodega normalizada: "principal" → PRINCIPAL, 72.0 → 72. */
+const bodegaNormal = (v) => texto(v).replace(/\.0+$/, '').toUpperCase();
+
+/** Fecha de descarga → AAAA-MM-DD (o '' si no es una fecha con día). */
+function fechaDescarga(v) {
+  const r = normalizarVencimiento(v);
+  if (!r.ok || r.valor === '-' || r.valor.length !== 10) return '';
+  const [d, m, a] = r.valor.split('/');
+  return `${a}-${m}-${d}`;
+}
+
+/**
+ * Lee el Excel AS400. Cada fila: { uid, filaExcel, fecha, codigo, ..., motivos, status, clave }
+ * status: LISTA · EXISTENTE (ya está cargada esa fecha + SKU + bodega) · INVALIDA · DUPLICADA (repetida en el archivo)
+ */
+export async function analizarExcelAs400(archivo) {
+  const matriz = await leerMatriz(archivo);
+  let col = null;
+  let filaEnc = -1;
+  for (let i = 0; i < Math.min(15, matriz.length); i++) {
+    const enc = matriz[i].map(encabezado);
+    const c = Object.fromEntries(Object.entries(ALIAS_AS400).map(([k, alias]) => [k, enc.findIndex((h) => alias.includes(h))]));
+    if (OBLIGATORIAS.filter((k) => c[k] >= 0).length >= 3) {
+      const faltan = OBLIGATORIAS.filter((k) => c[k] < 0);
+      if (faltan.length) throw new Error(`Falta la columna: ${faltan.map((k) => ETIQUETA[k]).join(', ')}.`);
+      col = c;
+      filaEnc = i;
+      break;
+    }
+  }
+  if (!col) {
+    throw new Error('No se encontraron las columnas del AS400: Código, Descripción, UM, Factor, Stock, Bodega, Desc. Bodega, Valorizado por uno, Valorizado total, Fecha de descarga.');
+  }
+  const val = (r, k) => (col[k] >= 0 ? r[col[k]] : '');
+
+  const filas = [];
+  for (let i = filaEnc + 1; i < matriz.length; i++) {
+    const r = matriz[i];
+    if (r.every((c) => texto(c) === '')) continue;
+    const f = {
+      uid: `a${i}`,
+      filaExcel: i + 1,
+      codigo: texto(val(r, 'codigo')).replace(/\.0+$/, '').toUpperCase(),
+      descripcion: texto(val(r, 'descripcion')),
+      um: texto(val(r, 'um')).toUpperCase(),
+      factor: numeroAs400(val(r, 'factor')),
+      stock: numeroAs400(val(r, 'stock')),
+      bodega: bodegaNormal(val(r, 'bodega')),
+      bodegaDesc: texto(val(r, 'bodegaDesc')),
+      valorUnit: numeroAs400(val(r, 'valorUnit')),
+      valorTotal: numeroAs400(val(r, 'valorTotal')),
+      fecha: fechaDescarga(val(r, 'fecha')),
+      fechaTexto: val(r, 'fecha') instanceof Date ? '' : texto(val(r, 'fecha')),
+      motivos: [],
+      seleccionada: false,
+    };
+    filas.push(f);
+  }
+  const existentes = await clavesExistentes(filas);
+  filas.forEach((f) => (f.existe = existentes.has(claveAs400(f))));
+  validarFilasAs400(filas);
+  return filas;
+}
+
+export const claveAs400 = (f) => `${f.fecha}|${f.codigo}|${f.bodega}`;
+
+async function clavesExistentes(filas) {
+  const fechas = [...new Set(filas.map((f) => f.fecha).filter(Boolean))];
+  const claves = new Set();
+  for (const fecha of fechas) {
+    const data = await paginado(() => supabase.from('ciclico_as400').select('sku_code, bodega').eq('fecha_descarga', fecha).order('id'));
+    data.forEach((d) => claves.add(`${fecha}|${d.sku_code}|${d.bodega}`));
+  }
+  return claves;
+}
+
+/** (Re)calcula estado y motivos de cada fila. Se llama también después de quitar filas. */
+export function validarFilasAs400(filas) {
+  const vistos = new Map();
+  filas.forEach((f) => {
+    const m = [];
+    if (!f.codigo) m.push('Falta el código');
+    if (f.stock === null) m.push('Falta el stock');
+    else if (Number.isNaN(f.stock)) m.push('Stock no es un número');
+    if (!f.bodega) m.push('Falta la bodega');
+    else if (!BODEGAS_AS400.includes(f.bodega)) m.push(`Bodega "${f.bodega}" no permitida (solo ${BODEGAS_AS400.join(', ')})`);
+    if (!f.fecha) m.push(f.fechaTexto ? `Fecha de descarga inválida: "${f.fechaTexto}"` : 'Falta la fecha de descarga');
+    if (Number.isNaN(f.factor)) m.push('Factor no es un número');
+    if (Number.isNaN(f.valorUnit)) m.push('Valorizado por uno no es un número');
+    if (Number.isNaN(f.valorTotal)) m.push('Valorizado total no es un número');
+    f.motivos = m;
+    f.clave = claveAs400(f);
+    if (m.length) f.status = 'INVALIDA';
+    else if (f.existe) {
+      f.status = 'EXISTENTE';
+      f.motivos = ['Ya está cargada (misma fecha, código y bodega)'];
+    } else if (vistos.has(f.clave)) {
+      f.status = 'DUPLICADA';
+      f.motivos = [`Repetida: igual a la fila ${vistos.get(f.clave)}`];
+    } else {
+      f.status = 'LISTA';
+      vistos.set(f.clave, f.filaExcel);
+    }
+  });
+  return filas;
+}
+
+export async function subirAs400(filas) {
+  const payload = filas.map((f) => ({
+    fecha: f.fecha,
+    codigo: f.codigo,
+    descripcion: f.descripcion,
+    um: f.um,
+    factor: f.factor === null || Number.isNaN(f.factor) ? '' : String(f.factor),
+    stock: String(f.stock),
+    bodega: f.bodega,
+    bodega_desc: f.bodegaDesc,
+    valor_unit: f.valorUnit === null || Number.isNaN(f.valorUnit) ? '' : String(f.valorUnit),
+    valor_total: f.valorTotal === null || Number.isNaN(f.valorTotal) ? '' : String(f.valorTotal),
+  }));
+  const total = { insertadas: 0, omitidas: 0, invalidas: 0 };
+  try {
+    for (let i = 0; i < payload.length; i += 2000) {
+      const r = await rpc('ciclico_cargar_as400', { p_filas: payload.slice(i, i + 2000) }, { tiempoMax: 120000 });
+      total.insertadas += r?.insertadas || 0;
+      total.omitidas += r?.omitidas || 0;
+      total.invalidas += r?.invalidas || 0;
+    }
+  } catch (err) {
+    throw errorSql(err);
+  }
+  return total;
+}
+
+export async function eliminarCargaAs400(fecha) {
+  try {
+    return await rpc('ciclico_eliminar_as400', { p_fecha: fecha });
+  } catch (err) {
+    throw errorSql(err);
+  }
+}
+
+const errorSql = (err) =>
+  /could not find the function|does not exist|schema cache|relation .* does not exist/i.test(err?.message || '')
+    ? new Error('Falta correr supabase/sql/ciclico_conciliacion.sql en Supabase (SQL Editor).')
+    : err;
+export const mensajeErrorSql = (err) => errorSql(err)?.message || String(err);
+
+export async function descargarPlantillaAs400() {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['Código', 'Descripción', 'UM', 'Factor', 'Stock', 'Bodega', 'Desc. Bodega', 'Valorizado por uno', 'Valorizado total', 'Fecha de descarga'],
+    ['7010040059', 'PRODUCTO EJEMPLO 500 ML', 'CJ', 12, 480, 'PRINCIPAL', 'ALMACÉN PRINCIPAL', 2.5, 1200, '04/12/2026'],
+    ['7010040059', 'PRODUCTO EJEMPLO 500 ML', 'CJ', 12, 24, '72', 'BODEGA 72', 2.5, 60, '04/12/2026'],
+    ['7007070947', 'PRODUCTO EJEMPLO 1 KG', 'UND', 1, 250, '61', 'BODEGA 61', 4.1, 1025, '04/12/2026'],
+  ]);
+  hoja['!cols'] = [14, 36, 8, 8, 10, 12, 22, 18, 16, 18].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Stock AS400');
+  XLSX.writeFile(libro, 'Plantilla_Stock_AS400.xlsx');
+}
+
+// ---------------------------------------------------------------------------------------------
+// Exportar a Excel lo que se ve
+// ---------------------------------------------------------------------------------------------
+const NOMBRE_CONTEO = { 1: '1er conteo', 2: '2do conteo', 3: '3er conteo' };
+
+export async function exportarConciliacionWms(filas, ini, fin) {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['Fecha', 'Ficha', 'Ubicación', 'Código', 'Descripción', 'Lote', 'F. Venc.', 'UM', 'Factor', 'Sistema WMS', 'Conteo HCO', 'Conteo', 'Dif.', 'Est.'],
+    ...filas.map((l) => [
+      diaCorto(l.dia), l.order_group, l.ubic_code, l.sku_code, l.sku_desc, l.sku_lote, l.sku_fech_vencimiento, l.sku_um, num(l.sku_fac),
+      l.sistema, l.conteo, NOMBRE_CONTEO[l.conteoN] || '', l.dif, ESTADO_CONCILIACION[l.estado].texto,
+    ]),
+  ]);
+  hoja['!cols'] = [11, 26, 12, 14, 40, 12, 11, 7, 7, 12, 12, 12, 9, 11].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Conciliación WMS');
+  XLSX.writeFile(libro, `Conciliacion_WMS_${ini}_${fin}.xlsx`);
+}
+
+export async function exportarConciliacionAs400(filas, ini, fin) {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['Fecha descarga', 'Código', 'Descripción', 'UM', 'Factor', 'Sistema AS400', 'Bodegas', 'Conteo HCO', 'Dif.', 'Est.', 'Dif. valorizada', 'Observación'],
+    ...filas.map((f) => [
+      diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.sku_fac, f.stock, f.bodegas.join(' · '), f.conteo, f.dif,
+      ESTADO_CONCILIACION[f.estado].texto, f.difValor, observacionAs400(f),
+    ]),
+  ]);
+  hoja['!cols'] = [13, 14, 40, 7, 7, 13, 26, 12, 9, 11, 14, 36].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Conciliación AS400');
+  XLSX.writeFile(libro, `Conciliacion_AS400_${ini}_${fin}.xlsx`);
+}
+
+export function observacionAs400(f) {
+  const o = [];
+  if (!f.enAs400) o.push('No está en el AS400');
+  if (f.sinContar && f.conteo !== null) o.push(`${f.sinContar} de ${f.lineas} línea(s) aún sin contar`);
+  if (f.lineas && f.conteo === null) o.push(`${f.lineas} línea(s) aún sin contar`);
+  return o.join(' · ');
+}
+
+export { formatearFechaHora };

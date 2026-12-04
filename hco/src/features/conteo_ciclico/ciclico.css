@@ -155,6 +155,19 @@
   .cc-falta { color: #b91c1c; font-weight: 800; font-size: 11px; }
   .cc-acciones-fila { display: inline-flex; gap: 2px; color: #0f4c81; }
   .cc-btn-icono.rojo { color: #dc2626; }
+  /* Conciliación */
+  .cc-tabs { display: flex; gap: 6px; margin-bottom: 12px; border-bottom: 2px solid #e2e8f0; }
+  .cc-tab { background: none; border: none; padding: 8px 16px; font-weight: 800; font-size: 13px; color: #64748b; cursor: pointer; border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .cc-tab.activo { color: #0f4c81; border-bottom-color: #0f4c81; }
+  .cc-etiqueta-n { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+  .cc-etiqueta-n.c1 { background: #e0ecf8; color: #0f4c81; }
+  .cc-etiqueta-n.c2 { background: #fef3c7; color: #92400e; }
+  .cc-etiqueta-n.c3 { background: #f3e8ff; color: #6b21a8; }
+  .cc-tabla tfoot td { background: #f1f5f9; border-top: 2px solid #cbd5e1; font-size: 12.5px; }
+  .cc-cargas-as400 { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; }
+  .cc-chip-carga { display: inline-flex; align-items: center; gap: 6px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 4px 3px 10px; font-weight: 700; font-size: 12px; }
+  .cc-chip-carga button { background: none; border: none; color: #dc2626; cursor: pointer; padding: 2px 6px; border-radius: 999px; }
+  .cc-chip-carga button:hover:not(:disabled) { background: #fee2e2; }
 
   .cc-estado {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;

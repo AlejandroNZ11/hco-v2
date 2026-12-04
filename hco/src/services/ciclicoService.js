@@ -1107,3 +1107,6 @@ export async function exportarFichas(loadCodes, nombreArchivo) {
   XLSX.writeFile(libro, nombreArchivo || `Conteo_Ciclico_${hoy.getFullYear()}${pad2(hoy.getMonth() + 1)}${pad2(hoy.getDate())}_${pad2(hoy.getHours())}${pad2(hoy.getMinutes())}.xlsx`);
   return lineas.length;
 }
+
+// Utilidades compartidas con la conciliación (conciliacionService.js)
+export { rpc as rpcCiclico, leerMatriz, encabezado };

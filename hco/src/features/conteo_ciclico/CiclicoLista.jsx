@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle } from 'react-icons/fa';
+import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle, FaBalanceScale } from 'react-icons/fa';
 import { localDb } from '../../services/localDb';
 import {
   ESTADOS,
@@ -425,6 +425,11 @@ function Contenido() {
           <button type="button" className="cc-btn verde cc-solo-escritorio" onClick={() => navigate('/ciclico/cargar')}>
             <FaPlus /> Agregar fichas
           </button>
+          {usuario.esAdmin && (
+            <button type="button" className="cc-btn primario" onClick={() => navigate('/ciclico/conciliacion')} title="Conciliación de stock contra WMS y AS400 de todas las fichas">
+              <FaBalanceScale /> Conciliación
+            </button>
+          )}
           {usuario.esAdmin && (
             <button type="button" className="cc-btn primario" onClick={exportar} disabled={exportando || !online}>
               <FaFileExcel /> {exportando ? 'Exportando…' : 'Exportar filtradas'}

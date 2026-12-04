@@ -143,7 +143,7 @@ function Contenido() {
         <h1>Agregar fichas de conteo</h1>
         <p>
           Suba el Excel, revise la previsualización y corrija antes de cargar. Columnas obligatorias:{' '}
-          <b>Ficha, Ubicación, SKU, Descripción, Lote, Fecha Vencimiento (MM/AAAA o "-"), UM, Factor, Cantidad</b>.
+          <b>Ficha, Ubicación, SKU, Descripción, Lote, Fecha Vencimiento (DD/MM/AAAA o "-"), UM, Factor, Cantidad</b>.
         </p>
       </section>
 

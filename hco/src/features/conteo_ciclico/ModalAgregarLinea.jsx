@@ -7,7 +7,7 @@ const VACIO = { ubicacion: '', codigo: '', descripcion: '', um: '', factor: '', 
 /**
  * Agrega una línea que no estaba en la ficha (línea N). Poka-yokes:
  *  - El SKU debe existir en el maestro: descripción, UM y factor se completan solos (no se escriben).
- *  - Cantidad > 0, fecha de vencimiento MM/AAAA (o "-"), sin duplicar ubicación + SKU + lote.
+ *  - Cantidad > 0, fecha de vencimiento DD/MM/AAAA (o MM/AAAA, o "-"), sin duplicar ubicación + SKU + lote.
  */
 export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
   const [d, setD] = useState(VACIO);
@@ -50,7 +50,7 @@ export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
     if (skuOk && !(Number(d.factor) > 0)) e.codigo = 'El SKU no tiene factor válido en el maestro';
     if (d.fechaVencimiento.trim()) {
       const v = normalizarVencimiento(d.fechaVencimiento);
-      if (!v.ok) e.fechaVencimiento = 'Use MM/AAAA o "-"';
+      if (!v.ok) e.fechaVencimiento = 'Use DD/MM/AAAA o "-"';
     }
     const q = validarCantidad(d.cantidad);
     if (!d.cantidad.trim()) e.cantidad = 'Requerido';
@@ -123,7 +123,7 @@ export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
           {Campo({
             nombre: 'fechaVencimiento',
             label: 'F. vencimiento',
-            children: <input value={d.fechaVencimiento} onChange={(e) => set('fechaVencimiento', e.target.value)} placeholder="MM/AAAA" inputMode="numeric" />,
+            children: <input value={d.fechaVencimiento} onChange={(e) => set('fechaVencimiento', e.target.value)} placeholder="DD/MM/AAAA" inputMode="numeric" />,
           })}
           {Campo({
             nombre: 'cantidad',

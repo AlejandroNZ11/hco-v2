@@ -97,32 +97,39 @@ export function validarCantidad(valor) {
 const pad2 = (n) => String(n).padStart(2, '0');
 
 /**
- * Fecha de vencimiento → "MM/AAAA". Acepta fechas de Excel, "MM/AAAA", "M/AA", "DD/MM/AAAA",
- * "AAAA-MM-DD" y "-" (sin vencimiento). Devuelve { valor, ok }.
+ * Fecha de vencimiento → "DD/MM/AAAA" (o "MM/AAAA" si solo se indicó mes y año).
+ * Se conserva el DÍA: el mismo lote con distinto día de vencimiento es otra línea (no duplicada).
+ * Acepta fechas de Excel, "DD/MM/AAAA", "D/M/AA", "MM/AAAA", "M/AA", "AAAA-MM-DD", "AAAA-MM"
+ * y "-" (sin vencimiento). Devuelve { valor, ok }.
  */
 export function normalizarVencimiento(v) {
   if (v === null || v === undefined || v === '') return { valor: '', ok: false };
+  let dia = null;
   let mes;
   let anio;
   if (v instanceof Date && !Number.isNaN(v.getTime())) {
-    // xlsx crea la fecha en hora local; se suma medio día para no caer en el día/mes anterior
+    // xlsx crea la fecha en hora local; se suma medio día para no caer en el día anterior
     const d = new Date(v.getTime() + 12 * 3600 * 1000);
-    [mes, anio] = [d.getMonth() + 1, d.getFullYear()];
+    [dia, mes, anio] = [d.getDate(), d.getMonth() + 1, d.getFullYear()];
   } else if (typeof v === 'number' && v > 20000 && v < 80000) {
     const d = new Date(Math.round((v - 25569) * 86400000));
-    [mes, anio] = [d.getUTCMonth() + 1, d.getUTCFullYear()];
+    [dia, mes, anio] = [d.getUTCDate(), d.getUTCMonth() + 1, d.getUTCFullYear()];
   } else {
     const s = texto(v).toUpperCase();
     if (['-', 'S/V', 'SV', 'N/A', 'NA', 'SIN VENCIMIENTO'].includes(s)) return { valor: '-', ok: true };
     let r;
-    if ((r = s.match(/^(\d{1,2})[/.-](\d{4}|\d{2})$/))) [mes, anio] = [+r[1], +r[2]];
-    else if ((r = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/))) [mes, anio] = [+r[2], +r[3]];
-    else if ((r = s.match(/^(\d{4})[/.-](\d{1,2})([/.-]\d{1,2})?/))) [mes, anio] = [+r[2], +r[1]];
+    if ((r = s.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/))) [dia, mes, anio] = [+r[1], +r[2], +r[3]];
+    else if ((r = s.match(/^(\d{1,2})[/.-](\d{4}|\d{2})$/))) [mes, anio] = [+r[1], +r[2]];
+    else if ((r = s.match(/^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[ T].*)?$/))) [dia, mes, anio] = [+r[3], +r[2], +r[1]];
+    else if ((r = s.match(/^(\d{4})[/.-](\d{1,2})$/))) [mes, anio] = [+r[2], +r[1]];
     else return { valor: texto(v), ok: false };
     if (anio < 100) anio += 2000;
   }
   if (!(mes >= 1 && mes <= 12 && anio >= 2000 && anio <= 2100)) return { valor: texto(v), ok: false };
-  return { valor: `${pad2(mes)}/${anio}`, ok: true };
+  if (dia === null) return { valor: `${pad2(mes)}/${anio}`, ok: true };
+  const diasDelMes = new Date(anio, mes, 0).getDate(); // ej. 31/02 no existe
+  if (!(dia >= 1 && dia <= diasDelMes)) return { valor: texto(v), ok: false };
+  return { valor: `${pad2(dia)}/${pad2(mes)}/${anio}`, ok: true };
 }
 
 export const formatearFechaHora = (f) => {
@@ -362,7 +369,7 @@ export async function analizarExcelCiclico(archivo) {
     if (!fila.lote) m.push('Lote vacío');
     if (!fila.um) m.push('UM vacía');
     if (!fila.fechaVencimiento) m.push('F. vencimiento vacía');
-    else if (!venc.ok) m.push('F. vencimiento inválida (use MM/AAAA)');
+    else if (!venc.ok) m.push('F. vencimiento inválida (use DD/MM/AAAA)');
     const fac = parseNumero(fila.factor);
     if (!fila.factor) m.push('Factor vacío');
     else if (Number.isNaN(fac) || fac <= 0) m.push('Factor inválido');
@@ -442,8 +449,8 @@ export async function descargarPlantillaCiclico() {
   const XLSX = await import('xlsx');
   const hoja = XLSX.utils.aoa_to_sheet([
     ['Ficha', 'Ubicación', 'SKU', 'Descripción', 'Lote', 'Fecha Vencimiento', 'UM', 'Factor', 'Cantidad'],
-    ['PASILLO A - NIVEL 1', 'A-01-01', '7010040059', 'PRODUCTO EJEMPLO 500 ML', 'B26234', '10/2027', 'CJ', 12, 40],
-    ['PASILLO A - NIVEL 1', 'A-01-02', '7007070947', 'PRODUCTO EJEMPLO 1 KG', 'L9981', '03/2027', 'UND', 1, 250],
+    ['PASILLO A - NIVEL 1', 'A-01-01', '7010040059', 'PRODUCTO EJEMPLO 500 ML', 'B26234', '15/10/2027', 'CJ', 12, 40],
+    ['PASILLO A - NIVEL 1', 'A-01-02', '7007070947', 'PRODUCTO EJEMPLO 1 KG', 'L9981', '28/03/2027', 'UND', 1, 250],
     ['PASILLO B - NIVEL 2', 'B-02-05', '7007031321', 'PRODUCTO EJEMPLO X 6', 'C55120', '-', 'PAQ', 6, 18],
   ]);
   hoja['!cols'] = [24, 12, 14, 36, 12, 18, 8, 8, 10].map((wch) => ({ wch }));
@@ -756,11 +763,17 @@ export async function agregarLinea(loadCode, conteo, datos) {
   const ubi = texto(datos.ubicacion).toUpperCase();
   const sku = texto(datos.codigo).toUpperCase();
   const lote = texto(datos.lote).toUpperCase() || '-';
+  const venc = texto(datos.fechaVencimiento) || '-';
   const lineas = await localDb.ciclico_conteo.where('load_code').equals(loadCode).toArray();
+  // Mismo lote con otro vencimiento (otro día) es otra línea
   const repetida = lineas.find(
-    (l) => texto(l.ubic_code).toUpperCase() === ubi && texto(l.sku_code).toUpperCase() === sku && (texto(l.sku_lote).toUpperCase() || '-') === lote,
+    (l) =>
+      texto(l.ubic_code).toUpperCase() === ubi &&
+      texto(l.sku_code).toUpperCase() === sku &&
+      (texto(l.sku_lote).toUpperCase() || '-') === lote &&
+      (texto(l.sku_fech_vencimiento) || '-') === venc,
   );
-  if (repetida) throw new Error(`La ubicación ${ubi} con el código ${sku} y lote ${lote} ya está en la ficha. Cuéntala en su línea.`);
+  if (repetida) throw new Error(`La ubicación ${ubi} con el código ${sku}, lote ${lote} y vencimiento ${venc} ya está en la ficha. Cuéntala en su línea.`);
 
   const uuid = nuevoUuid();
   const t = new Date().toISOString();

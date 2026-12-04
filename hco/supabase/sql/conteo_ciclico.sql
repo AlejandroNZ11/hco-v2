@@ -86,7 +86,7 @@ create table if not exists public.ciclico_lineas (
   sku_code             text not null,
   sku_desc             text,
   sku_lote             text,
-  sku_fech_vencimiento text,                           -- MM/AAAA
+  sku_fech_vencimiento text,                           -- DD/MM/AAAA (o MM/AAAA en cargas antiguas)
   sku_um               text,
   sku_fac              numeric,
   sku_qty              numeric,                        -- cantidad del sistema (oculta al contador)
@@ -629,8 +629,12 @@ begin
       and public.ciclico_norm(ubic_code) = v_ubi
       and public.ciclico_norm(sku_code) = v_sku
       and coalesce(nullif(public.ciclico_norm(sku_lote), ''), '-') = v_lot
+      -- mismo lote con otro vencimiento (otro día) es otra línea
+      and coalesce(nullif(public.ciclico_norm(sku_fech_vencimiento), ''), '-')
+          = coalesce(nullif(public.ciclico_norm(p_datos->>'fecha_vencimiento'), ''), '-')
   ) then
-    raise exception 'La ubicación % con el código % y lote % ya está en esta ficha. Cuéntala en su línea.', v_ubi, v_sku, v_lot;
+    raise exception 'La ubicación % con el código %, lote % y vencimiento % ya está en esta ficha. Cuéntala en su línea.',
+      v_ubi, v_sku, v_lot, coalesce(nullif(trim(p_datos->>'fecha_vencimiento'), ''), '-');
   end if;
 
   insert into public.ciclico_lineas (

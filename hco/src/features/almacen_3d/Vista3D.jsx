@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   alturaMaxima, codProf, codRack, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
-  columnasDeRack, filaDe, infoProfundidad, puentesSoloVigas, inicioColumna, leerRack, listaRacks, pasilloAntesDe, rangoProfundidades, zonaDe,
+  columnasDeRack, filaDe, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, leerRack, listaRacks, rangoProfundidades, zonaDe,
 } from './almacenModelo';
 
 // Vista 3D del almacén (three.js).
@@ -52,24 +52,6 @@ const etiqueta = (texto, { escala = 1, fondo = 'rgba(15,23,42,0.85)' } = {}) => 
   s.scale.set(0.8 * escala * (w / 64), 0.8 * escala, 1);
   s.renderOrder = 10;
   return s;
-};
-
-// ¿De qué lado del rack está su pasillo? -1 = hacia X menor, +1 = hacia X mayor
-const ladoDe = (cfg, dist, r) => {
-  if (!esRackPeligrosos(r)) return pasilloAntesDe(cfg, r) ? -1 : 1;
-  if (zonaDe(cfg, r) === 'medicos') {
-    // médicos crece hacia X mayor: con pasillo antes mira hacia X menor; si no, hacia X mayor
-    let d = cfg.medicos.racks.find((x) => x.codigo === r);
-    if (d?.mismaXQue) d = cfg.medicos.racks.find((x) => x.codigo === d.mismaXQue) || d;
-    const enLinea = cfg.medicos.racks.filter((x) => !x.mismaXQue);
-    return enLinea.indexOf(d) > 0 && d.pasilloAntes ? -1 : 1;
-  }
-  // peligrosos crece desde la pared hacia afuera (s): el pasillo queda hacia la pared,
-  // salvo los que van espalda con espalda con el anterior (P3, P5), que miran hacia afuera
-  const i = cfg.peligrosos.racks.findIndex((x) => x.codigo === r);
-  const s = dist.peligrosos?.s ?? 1;
-  const haciaPared = i <= 0 || cfg.peligrosos.racks[i].pasilloAntes;
-  return haciaPared ? -s : s;
 };
 
 // Rótulo de rack como en la foto: cartel blanco, número negro y flecha roja hacia el pasillo.

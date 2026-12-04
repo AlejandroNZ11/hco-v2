@@ -145,11 +145,11 @@ export default function Almacen3D() {
     if (!verActividades) return setAviso(MSG_SIN_ACCESO_ACT);
     if (actividad === a.k) return setActividad(null);
     setActividad(a.k);
-    if (vista !== '3d') setVista('3d');
+    if (vista !== '3d' && vista !== 'planta') setVista('3d'); // en planta 2D también se ven los contadores
   };
   const moverCarrusel = (d) => carruselRef.current?.scrollBy({ left: d * 220, behavior: 'smooth' });
   const enfocar = useCallback((ubic) => {
-    setVista('3d');
+    setVista((v) => (v === 'planta' ? v : '3d')); // en planta 2D se desplaza hasta el punto
     setEnfoque({ ubic, n: Date.now() }); // n = repetir el mismo enfoque
   }, []);
 
@@ -332,7 +332,8 @@ export default function Almacen3D() {
         <main className="alm-lienzo">
           {vista === 'planta' && (
             <Planta cfg={cfg} ocupacion={ocupacion} seleccionProf={selProf ? claveProf(selProf.rack, selProf.prof) : null}
-              onSeleccionarProf={seleccionarProf} onHover={hover} />
+              onSeleccionarProf={seleccionarProf} onHover={hover}
+              personas={actividad === 'ciclico' ? personas : null} enfoque={enfoque} />
           )}
           {vista === 'rack' && (
             <AlzadoRack cfg={cfg} rack={rack} ocupacion={ocupacion} clientes={clientes} seleccion={seleccion}

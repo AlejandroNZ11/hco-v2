@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   alturaMaxima, codProf, codRack, codigoUbicacion, colorCliente, colorOcupacion, distribucion,
-  columnasDeRack, esProfundidadDePuente, esRackPeligrosos, filaDe, infoProfundidad, inicioColumna, maxProfundidades, puentesSoloVigas,
+  columnasDeRack, esProfundidadDePuente, esRackPeligrosos, filaDe, infoProfundidad, inicioColumna, ladoDe, leerRack, maxProfundidades, puentesSoloVigas,
   ocupacionProfundidad, rangoProfundidades, zonaDe,
 } from './almacenModelo';
 
@@ -63,6 +63,101 @@ const useArrastre = () => {
   };
 };
 
+// Zoom de la planta: Ctrl + rueda del mouse, pellizco (touchpad o dos dedos en el celular) y botones
+const ZOOM_MIN = 0.1;
+const ZOOM_MAX = 4;
+const limitarZoom = (z) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+const useZoom = (refScroll, clave) => {
+  // Sin zoom guardado: en celular arranca más lejos para ver más del almacén
+  const [zoom, setZoom] = useState(() => limitarZoom(+localStorage.getItem(clave) || (window.innerWidth < 680 ? 0.5 : 1)));
+  const zoomRef = useRef(zoom);
+  const scrollPendiente = useRef(null);
+
+  // Cambia el zoom dejando quieto el punto (mx, my) del contenedor (el mouse, o el centro)
+  const zoomEn = (nuevo, mx, my) => {
+    const el = refScroll.current;
+    const z = zoomRef.current;
+    const nz = limitarZoom(nuevo);
+    if (!el || nz === z) return;
+    if (mx == null) [mx, my] = [el.clientWidth / 2, el.clientHeight / 2];
+    const k = nz / z;
+    scrollPendiente.current = { left: (el.scrollLeft + mx) * k - mx, top: (el.scrollTop + my) * k - my };
+    zoomRef.current = nz;
+    setZoom(nz);
+  };
+
+  // El scroll se ajusta justo después de redibujar con el tamaño nuevo
+  useLayoutEffect(() => {
+    const el = refScroll.current;
+    const s = scrollPendiente.current;
+    if (el && s) {
+      el.scrollTo({ left: s.left, top: s.top });
+      scrollPendiente.current = null;
+    }
+    try {
+      localStorage.setItem(clave, String(zoom));
+    } catch { /* ignorar */ }
+  }, [zoom, refScroll, clave]);
+
+  // La rueda de React es pasiva y no deja cancelar el zoom del navegador: se escucha a mano
+  useEffect(() => {
+    const el = refScroll.current;
+    if (!el) return undefined;
+    const alRodar = (e) => {
+      if (!e.ctrlKey && !e.metaKey) return; // sin Ctrl la rueda desplaza como siempre
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomEn(zoomRef.current * Math.exp(-e.deltaY * 0.0018), e.clientX - r.left, e.clientY - r.top);
+    };
+    // Pellizco con dos dedos (celular / tablet): se amplía el mapa, no toda la página
+    let pellizco = null;
+    let cuadro = 0;
+    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const alTocar = (e) => {
+      if (e.touches.length !== 2) return;
+      pellizco = { d0: dist(e.touches), z0: zoomRef.current };
+    };
+    const alMover = (e) => {
+      if (!pellizco || e.touches.length !== 2) return;
+      e.preventDefault();
+      const [a, b] = e.touches;
+      const d = dist(e.touches);
+      const r = el.getBoundingClientRect();
+      const mx = (a.clientX + b.clientX) / 2 - r.left;
+      const my = (a.clientY + b.clientY) / 2 - r.top;
+      cancelAnimationFrame(cuadro); // un redibujo por cuadro, no por cada evento
+      cuadro = requestAnimationFrame(() => zoomEn((pellizco?.z0 ?? zoomRef.current) * (d / (pellizco?.d0 || d)), mx, my));
+    };
+    const alSoltar = (e) => {
+      if (e.touches.length < 2) pellizco = null;
+    };
+    el.addEventListener('wheel', alRodar, { passive: false });
+    el.addEventListener('touchstart', alTocar, { passive: true });
+    el.addEventListener('touchmove', alMover, { passive: false });
+    el.addEventListener('touchend', alSoltar);
+    el.addEventListener('touchcancel', alSoltar);
+    return () => {
+      cancelAnimationFrame(cuadro);
+      el.removeEventListener('wheel', alRodar);
+      el.removeEventListener('touchstart', alTocar);
+      el.removeEventListener('touchmove', alMover);
+      el.removeEventListener('touchend', alSoltar);
+      el.removeEventListener('touchcancel', alSoltar);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Ajustar: todo el ancho del almacén entra en la pantalla
+  const ajustar = (anchoBase) => {
+    const el = refScroll.current;
+    if (!el) return;
+    zoomEn((el.clientWidth - 16) / anchoBase, 0, 0);
+    requestAnimationFrame(() => el.scrollTo({ left: 0 }));
+  };
+
+  return { zoom, zoomEn, ajustar };
+};
+
 const colorNiveles = (n, min, max) => {
   // más niveles = azul más oscuro
   const t = max === min ? 0.5 : (n - min) / (max - min);
@@ -70,9 +165,10 @@ const colorNiveles = (n, min, max) => {
   return `hsl(215 70% ${l}%)`;
 };
 
-export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHover }) {
+export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHover, personas, enfoque }) {
   const dist = useMemo(() => distribucion(cfg), [cfg]);
   const arrastre = useArrastre();
+  const { zoom, zoomEn, ajustar } = useZoom(arrastre.ref, 'almacen3d.zoomPlanta');
   // "Como el plano": 001 abajo y el almacén girado 180° (igual que el plano en papel)
   const [comoPlano, setComoPlano] = useState(() => localStorage.getItem('almacen3d.comoPlano') !== '0');
   const cambiarOrientacion = () => {
@@ -104,6 +200,41 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
     return { x: Math.min(a, b), y: Math.min(c, d), width: Math.abs(b - a), height: Math.abs(d - c) };
   };
   const ancho = MARGEN.izq + (xMax - xMin) * PX + 10;
+
+  // ---- Contadores (actividad Cíclico): punto en el pasillo frente a la ubicación que cuentan ----
+  const marcasPersonas = useMemo(() => {
+    if (!personas?.length) return [];
+    const porUbic = {};
+    return personas
+      .map((pe) => {
+        const [a, b] = String(pe.ubic || '').split('-');
+        const r = leerRack(a);
+        const p = +b;
+        const rk = dist.racks.find((x) => x.rack === r);
+        if (!rk || !p) return null;
+        const span = infoProfundidad(cfg, r, p).span;
+        const lado = ladoDe(cfg, dist, r);
+        const k = (porUbic[`${r}-${p}`] = (porUbic[`${r}-${p}`] ?? -1) + 1); // varias personas en el mismo sitio
+        return {
+          ...pe,
+          clave: `${codRack(r)}-${codProf(p)}`,
+          celda: { x0: rk.x0, z0: span.inicio * A, z1: (span.inicio + span.ancho) * A },
+          x: lado < 0 ? rk.x0 - 0.65 : rk.x0 + F + 0.65,
+          z: (span.inicio + span.ancho / 2) * A,
+          k,
+        };
+      })
+      .filter(Boolean);
+  }, [personas, cfg, dist, A, F]);
+
+  // Clic en un contador de la lista: se desplaza el plano hasta su punto
+  useEffect(() => {
+    if (!enfoque?.ubic) return;
+    const [a, b] = String(enfoque.ubic).split('-');
+    const el = arrastre.ref.current?.querySelector(`[data-persona="${codRack(leerRack(a))}-${codProf(+b)}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enfoque]);
   const alto = MARGEN.arr + (zMax - zMin) * escZ + 10;
 
   const celdas = [];
@@ -192,9 +323,18 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
         <label className="alm-check-linea">
           <input type="checkbox" checked={comoPlano} onChange={cambiarOrientacion} /> Ver como el plano (001 abajo)
         </label>
+        <span className="alm-zoom-ayuda">Zoom: Ctrl + rueda del mouse</span>
+      </div>
+      <div className="alm-planta-mapa">
+      {/* Controles de zoom flotando sobre el mapa (como en una app de mapas) */}
+      <div className="alm-zoom">
+        <button type="button" onClick={() => zoomEn(zoom * 1.25)} disabled={zoom >= ZOOM_MAX} aria-label="Acercar" title="Acercar">+</button>
+        <button type="button" className="alm-zoom-valor" onClick={() => zoomEn(1)} title="Volver al 100%">{Math.round(zoom * 100)}%</button>
+        <button type="button" onClick={() => zoomEn(zoom / 1.25)} disabled={zoom <= ZOOM_MIN} aria-label="Alejar" title="Alejar">−</button>
+        <button type="button" className="alm-zoom-ajustar" onClick={() => ajustar(ancho)} aria-label="Ver todo el ancho" title="Ver todo el ancho">⤢</button>
       </div>
       <div {...arrastre}>
-        <svg width={ancho} height={alto} className="alm-svg">
+        <svg width={ancho * zoom} height={alto * zoom} viewBox={`0 0 ${ancho} ${alto}`} className="alm-svg">
           <defs>
             <pattern id="alm-rayas" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="6" stroke="#0f172a" strokeWidth="1.6" opacity="0.45" />
@@ -335,7 +475,39 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
               </g>
             );
           })}
+
+          {/* Contadores: celda resaltada + punto que late + nombre */}
+          {marcasPersonas.map((m) => {
+            const color = m.inactivo ? '#94a3b8' : '#16a34a';
+            const cx = X(m.x);
+            const cy = Y(m.z) + m.k * 14 * (comoPlano ? -1 : 1);
+            const izq = X(m.x) < X(m.celda.x0 + F / 2); // el nombre va hacia el lado del pasillo
+            return (
+              <g key={m.id} data-persona={m.clave} className="alm-persona-2d"
+                onMouseMove={(e) => onHover?.(`${m.nombre} · ${m.sub}`, e.clientX, e.clientY)} onMouseLeave={() => onHover?.(null)}>
+                {m.k === 0 && (
+                  <rect {...R(m.celda.x0, m.celda.x0 + F, m.celda.z0, m.celda.z1)} fill={color} fillOpacity="0.35"
+                    stroke={m.inactivo ? '#475569' : '#15803d'} strokeWidth="2" pointerEvents="none" />
+                )}
+                {!m.inactivo && (
+                  <circle cx={cx} cy={cy} r="6" fill="none" stroke={color} strokeWidth="2">
+                    <animate attributeName="r" values="6;15" dur="1.6s" repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0.9;0" dur="1.6s" repeatCount="indefinite" />
+                  </circle>
+                )}
+                <circle cx={cx} cy={cy} r="7" fill={color} stroke="#fff" strokeWidth="2" />
+                <circle cx={cx} cy={cy - 1.8} r="1.8" fill="#fff" pointerEvents="none" />
+                <path d={`M ${cx - 3} ${cy + 3.6} Q ${cx} ${cy - 0.4} ${cx + 3} ${cy + 3.6}`} fill="#fff" pointerEvents="none" />
+                <g pointerEvents="none">
+                  <text x={izq ? cx - 11 : cx + 11} y={cy + 4} textAnchor={izq ? 'end' : 'start'} className="alm-txt-persona" stroke="#fff" strokeWidth="3.5" paintOrder="stroke">
+                    {m.nombre}
+                  </text>
+                </g>
+              </g>
+            );
+          })}
         </svg>
+      </div>
       </div>
     </div>
   );

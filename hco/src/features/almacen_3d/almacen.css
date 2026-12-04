@@ -58,6 +58,9 @@
 .alm-scroll { overflow: auto; max-height: calc(100vh - 210px); padding: 8px; }
 .alm-svg { display: block; }
 .alm-celda { cursor: pointer; }
+/* Contadores en la planta 2D */
+.alm-persona-2d { cursor: default; }
+.alm-txt-persona { font-size: 11px; font-weight: 800; fill: #14532d; font-family: inherit; }
 .alm-celda:hover rect:first-child, rect.alm-celda:hover { filter: brightness(0.9); }
 .alm-txt-eje { font-size: 10px; fill: #64748b; font-family: inherit; }
 .alm-txt-mini { font-size: 9px; }
@@ -140,7 +143,33 @@
 .alm-subtitulo { margin: 14px 0 6px; font-size: 0.9rem; }
 .alm-btn-orden { color: #475569; }
 .alm-btn-orden:disabled { opacity: 0.25; cursor: default; }
-.alm-planta-barra { padding: 6px 10px 0; }
+.alm-planta-barra { padding: 6px 10px 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.alm-zoom-ayuda { font-size: 11px; color: #64748b; margin-bottom: 8px; }
+/* Mapa + controles de zoom flotantes abajo a la derecha */
+.alm-planta-mapa { position: relative; }
+.alm-planta-mapa .alm-scroll { touch-action: pan-x pan-y; } /* el pellizco amplía el mapa, no la página */
+.alm-zoom {
+  position: absolute; right: 18px; bottom: 18px; z-index: 2;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: #fff; border: 1px solid #cbd5e1; border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+}
+.alm-zoom button {
+  width: 40px; height: 38px; padding: 0; border: 0; border-bottom: 1px solid #e2e8f0; background: #fff;
+  font-size: 20px; font-weight: 700; color: #0f172a; cursor: pointer; line-height: 1;
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.alm-zoom button:last-child { border-bottom: 0; }
+.alm-zoom button:hover:not(:disabled), .alm-zoom button:active:not(:disabled) { background: #f1f5f9; }
+.alm-zoom button:disabled { color: #cbd5e1; cursor: default; }
+.alm-zoom .alm-zoom-valor { height: 28px; font-size: 10.5px; font-weight: 800; color: #475569; }
+.alm-zoom .alm-zoom-ajustar { font-size: 17px; color: #1d4ed8; }
+@media (hover: none) { .alm-zoom-ayuda { display: none; } }
+@media (max-width: 680px) {
+  .alm-zoom { right: 12px; bottom: 12px; }
+  .alm-zoom button { width: 46px; height: 44px; font-size: 22px; } /* más grandes para el dedo */
+  .alm-zoom .alm-zoom-valor { height: 30px; font-size: 11px; }
+}
 .alm-txt-aire { font-style: italic; fill: #94a3b8; }
 
 /* Sin permiso para configurar */

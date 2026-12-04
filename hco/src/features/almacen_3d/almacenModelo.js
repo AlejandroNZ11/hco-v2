@@ -889,3 +889,21 @@ export const colorCliente = (clientes, cliente) => {
   const i = clientes.indexOf(cliente);
   return i < 0 ? '#64748b' : PALETA[i % PALETA.length];
 };
+
+// ¿De qué lado del rack está su pasillo? -1 = hacia X menor, +1 = hacia X mayor
+export const ladoDe = (cfg, dist, r) => {
+  if (!esRackPeligrosos(r)) return pasilloAntesDe(cfg, r) ? -1 : 1;
+  if (zonaDe(cfg, r) === 'medicos') {
+    // médicos crece hacia X mayor: con pasillo antes mira hacia X menor; si no, hacia X mayor
+    let d = cfg.medicos.racks.find((x) => x.codigo === r);
+    if (d?.mismaXQue) d = cfg.medicos.racks.find((x) => x.codigo === d.mismaXQue) || d;
+    const enLinea = cfg.medicos.racks.filter((x) => !x.mismaXQue);
+    return enLinea.indexOf(d) > 0 && d.pasilloAntes ? -1 : 1;
+  }
+  // peligrosos crece desde la pared hacia afuera (s): el pasillo queda hacia la pared,
+  // salvo los que van espalda con espalda con el anterior (P3, P5), que miran hacia afuera
+  const i = cfg.peligrosos.racks.findIndex((x) => x.codigo === r);
+  const s = dist.peligrosos?.s ?? 1;
+  const haciaPared = i <= 0 || cfg.peligrosos.racks[i].pasilloAntes;
+  return haciaPared ? -s : s;
+};

@@ -280,15 +280,18 @@ function Contenido() {
       <LeyendaEstados />
       <div className="cc-top">
         <section className="cc-card cc-hero">
-          <div className="cc-pills">
-            <span className="cc-pill">INVENTARIO</span>
-            {online ? <IndicadorEnVivo estado={estadoRealtime} /> : <span className="cc-pill warn">Sin internet · datos guardados</span>}
-            {actualizando && <span className="cc-pill warn">Actualizando…</span>}
-          </div>
           <div className="cc-hero-cuerpo">
             <div className="cc-hero-info">
-              <h1>Conteo Cíclico</h1>
-              <p>
+              {/* Título y etiquetas en una sola línea (encabezado más delgado) */}
+              <div className="cc-hero-titulo">
+                <h1>Conteo Cíclico</h1>
+                <div className="cc-pills">
+                  <span className="cc-pill">INVENTARIO</span>
+                  {online ? <IndicadorEnVivo estado={estadoRealtime} /> : <span className="cc-pill warn">Sin internet · datos guardados</span>}
+                  {actualizando && <span className="cc-pill warn">Actualizando…</span>}
+                </div>
+              </div>
+              <p title="El conteo es ciego: no se muestra la cantidad del sistema.">
                 Toque el estado de una ficha para contarla.
                 <span className="cc-texto-extra"> El conteo es ciego: no se muestra la cantidad del sistema.</span>
               </p>
@@ -420,20 +423,20 @@ function Contenido() {
         </div>
       </section>
 
-      <section className="cc-card">
+      <section className="cc-card cc-tabla-card">
         <div className="cc-paginacion">
-          <span>
-            <b>{filtradas.length}</b> ficha(s)
+          <span className="cc-contador">
+            Mostrando <b>{visibles.length}</b> de <b>{filtradas.length}</b> ficha(s)
           </span>
-          <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
-            <button type="button" className="cc-btn borde-gris" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}>
-              <FaChevronLeft />
+          <span className="cc-pag-controles">
+            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}>
+              <FaChevronLeft /> <span className="cc-solo-escritorio">Anterior</span>
             </button>
-            <b>
-              {pag} / {totalPaginas}
-            </b>
-            <button type="button" className="cc-btn borde-gris" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}>
-              <FaChevronRight />
+            <span className="cc-pag-indicador">
+              Página {pag} de {totalPaginas}
+            </span>
+            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}>
+              <span className="cc-solo-escritorio">Siguiente</span> <FaChevronRight />
             </button>
           </span>
         </div>

@@ -66,40 +66,61 @@ const COLUMNAS_LINEA =
   'uuid, id, load_code, order_group, line_status, ubic_code, sku_code, sku_desc, sku_lote, sku_fech_vencimiento, ' +
   'sku_um, sku_fac, sku_qty, check1_qty, check2_qty, check3_qty';
 
+/** Línea de ficha → fila de la conciliación WMS (conteo vigente, diferencia y estado). */
+export function lineaConciliacion(l, ficha) {
+  const sistema = num(l.sku_qty);
+  const { cantidad, n } = conteoVigente(l);
+  const dif = cantidad === null ? null : redondear(cantidad - (sistema ?? 0));
+  return {
+    uuid: l.uuid,
+    id: l.id,
+    load_code: l.load_code,
+    order_group: l.order_group,
+    line_status: l.line_status,
+    ubic_code: l.ubic_code,
+    sku_code: l.sku_code,
+    sku_desc: l.sku_desc,
+    sku_lote: l.sku_lote,
+    sku_fech_vencimiento: l.sku_fech_vencimiento,
+    sku_um: l.sku_um,
+    sku_fac: l.sku_fac,
+    dia: diaLocal(ficha?.registry_date),
+    sistema,
+    conteo: cantidad,
+    conteoN: n,
+    dif,
+    estado: estadoDe(dif),
+  };
+}
+
+export const ordenarLineas = (lista) =>
+  lista.sort((a, b) => a.dia.localeCompare(b.dia) || String(a.order_group).localeCompare(String(b.order_group)) || a.id - b.id);
+
 /**
- * Líneas de todas las fichas registradas entre ini y fin (AAAA-MM-DD, días locales), con su
- * conteo vigente, diferencia y estado contra el WMS.
+ * Fichas registradas entre ini y fin (AAAA-MM-DD, días locales) y todas sus líneas ya
+ * convertidas para la conciliación WMS. `fichas` (load_code → ficha) sirve para saber si un
+ * cambio en vivo pertenece al rango.
  */
 export async function lineasConciliacionWms(ini, fin) {
   const { desde, hasta } = limites(ini, fin);
-  const fichas = await paginado(() =>
+  const lista = await paginado(() =>
     supabase.from('ciclico_fichas').select('load_code, order_group, registry_date').gte('registry_date', desde).lt('registry_date', hasta).order('registry_date'),
   );
-  const porCodigo = new Map(fichas.map((f) => [f.load_code, f]));
+  const fichas = new Map(lista.map((f) => [f.load_code, f]));
   const lineas = [];
-  const codigos = [...porCodigo.keys()];
+  const codigos = [...fichas.keys()];
   for (let i = 0; i < codigos.length; i += 100) {
     const tramo = codigos.slice(i, i + 100);
     lineas.push(...(await paginado(() => supabase.from('ciclico_lineas').select(COLUMNAS_LINEA).in('load_code', tramo).order('id'))));
   }
-  return lineas
-    .map((l) => {
-      const ficha = porCodigo.get(l.load_code);
-      const sistema = num(l.sku_qty);
-      const { cantidad, n } = conteoVigente(l);
-      const dif = cantidad === null ? null : redondear(cantidad - (sistema ?? 0));
-      return {
-        ...l,
-        dia: diaLocal(ficha?.registry_date),
-        sistema,
-        conteo: cantidad,
-        conteoN: n,
-        dif,
-        estado: estadoDe(dif),
-      };
-    })
-    .sort((a, b) => a.dia.localeCompare(b.dia) || String(a.order_group).localeCompare(String(b.order_group)) || a.id - b.id);
+  return { fichas, lineas: ordenarLineas(lineas.map((l) => lineaConciliacion(l, fichas.get(l.load_code)))) };
 }
+
+/** ¿La fecha/hora cae dentro del rango de días ini..fin? */
+export const enRango = (fecha, ini, fin) => {
+  const d = diaLocal(fecha);
+  return !!d && d >= ini && d <= fin;
+};
 
 /** Stock AS400 cargado entre ini y fin (fecha de descarga). */
 export async function stockAs400(ini, fin) {

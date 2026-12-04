@@ -129,3 +129,16 @@ $$;
 
 grant execute on function public.ciclico_cargar_as400(jsonb) to authenticated;
 grant execute on function public.ciclico_eliminar_as400(date) to authenticated;
+
+-- Tiempo real: la conciliación AS400 se actualiza sola cuando otro administrador sube o borra
+-- una carga (ciclico_lineas y ciclico_fichas ya están publicadas en conteo_ciclico.sql).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'ciclico_as400'
+  ) then
+    alter publication supabase_realtime add table public.ciclico_as400;
+  end if;
+end;
+$$;

@@ -2,12 +2,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaArrowLeft, FaSyncAlt, FaFileExport, FaFileExcel, FaFileDownload, FaCloudUploadAlt, FaTimes, FaTrashAlt, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
+import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
+import { escuchar, EVENTOS } from '../../services/eventBus';
+import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import {
   ESTADO_CONCILIACION,
   BODEGAS_AS400,
   diaLocal,
   diaCorto,
   lineasConciliacionWms,
+  lineaConciliacion,
+  ordenarLineas,
+  enRango,
   stockAs400,
   conciliarAs400,
   analizarExcelAs400,
@@ -25,6 +31,8 @@ import { useNetwork } from '../../hooks/useNetwork';
 import './ciclico.css';
 
 const POR_PAGINA = 100;
+const RESALTE_MS = 4000; // cuánto queda resaltada una fila que cambió en vivo
+const horaCorta = (d) => (d ? d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
 const MAX_PREVIA = 500;
 const NOMBRE_CONTEO = { 1: '1er conteo', 2: '2do conteo', 3: '3er conteo' };
 const fmt = (v) => (v === null || v === undefined || v === '' || Number.isNaN(v) ? '' : Number(v).toLocaleString('es-PE', { maximumFractionDigits: 3 }));
@@ -94,13 +102,23 @@ function Contenido() {
   const [aviso, setAviso] = useState(null);
   const [previa, setPrevia] = useState(null); // { archivo, filas }
   const [filtroPrevia, setFiltroPrevia] = useState('TODAS');
+  const [actualizado, setActualizado] = useState(null);
+  const [recientes, setRecientes] = useState(() => new Map()); // clave de fila → momento del cambio
   const inputRef = useRef(null);
   const consulta = useRef(0);
+  const fichasRef = useRef(new Map()); // load_code → ficha del rango (para filtrar eventos en vivo)
+  const colaRef = useRef([]);
+  const timerCola = useRef(null);
+  const timerRecarga = useRef(null);
+  const lineasRef = useRef(null);
+  useEffect(() => {
+    lineasRef.current = lineas;
+  }, [lineas]);
 
-  const cargar = useCallback(async () => {
+  const cargar = useCallback(async ({ silencioso = false } = {}) => {
     if (!navigator.onLine || !rango.ini || !rango.fin) return;
     const id = ++consulta.current;
-    setCargando(true);
+    if (!silencioso) setCargando(true);
     try {
       const [l, s] = await Promise.all([
         lineasConciliacionWms(rango.ini, rango.fin),
@@ -110,8 +128,11 @@ function Contenido() {
         }),
       ]);
       if (id !== consulta.current) return; // llegó una consulta más nueva
-      setLineas(l);
+      fichasRef.current = l.fichas;
+      lineasRef.current = l.lineas; // los eventos en cola se aplican sobre la descarga nueva
+      setLineas(l.lineas);
       setStock(s);
+      setActualizado(new Date());
     } catch (err) {
       if (id === consulta.current) setAviso({ tipo: 'error', texto: err.message || 'No se pudo leer la conciliación.' });
     } finally {
@@ -123,6 +144,96 @@ function Contenido() {
     const t = setTimeout(cargar, 0);
     return () => clearTimeout(t);
   }, [cargar]);
+
+  // ---------- En vivo ----------
+  // Los conteos (ciclico_lineas) se aplican en memoria en lotes cada ~0,4 s: no se vuelve a
+  // descargar nada. Fichas nuevas/eliminadas del rango y cargas AS400 sí recargan (con espera,
+  // para juntar los cientos de eventos de una carga en una sola consulta).
+  const recargarLuego = useCallback(() => {
+    clearTimeout(timerRecarga.current);
+    timerRecarga.current = setTimeout(() => cargar({ silencioso: true }), 1200);
+  }, [cargar]);
+
+  const aplicarCola = useCallback(() => {
+    timerCola.current = null;
+    const cola = colaRef.current;
+    colaRef.current = [];
+    if (!cola.length) return;
+    const ahora = Date.now();
+    const marcadas = [];
+    const prev = lineasRef.current;
+    if (!prev) return;
+    const porUuid = new Map(prev.map((l) => [l.uuid, l]));
+    let nuevas = false;
+    cola.forEach((c) => {
+      if (c.tipo === 'DELETE') {
+        porUuid.delete(c.anterior?.uuid);
+        return;
+      }
+      const ficha = fichasRef.current.get(c.nuevo.load_code);
+      if (!ficha) return;
+      const fila = lineaConciliacion(c.nuevo, ficha);
+      const antes = porUuid.get(fila.uuid);
+      if (!antes) nuevas = true;
+      if (!antes || antes.conteo !== fila.conteo || antes.sistema !== fila.sistema) marcadas.push(fila);
+      porUuid.set(fila.uuid, fila);
+    });
+    const lista = [...porUuid.values()];
+    const final = nuevas ? ordenarLineas(lista) : lista;
+    lineasRef.current = final;
+    setLineas(final);
+    setActualizado(new Date());
+    if (marcadas.length) {
+      setRecientes((m) => {
+        const r = new Map(m);
+        marcadas.forEach((f) => {
+          r.set(f.uuid, ahora);
+          r.set(`${f.dia}|${String(f.sku_code).toUpperCase()}`, ahora);
+        });
+        return r;
+      });
+    }
+  }, []);
+
+  const alCambiar = useCallback((cambio) => {
+    if (cambio.tabla === 'ciclico_lineas') {
+      const code = cambio.nuevo?.load_code || cambio.anterior?.load_code;
+      // DELETE sin load_code (replica parcial): se aplica igual, solo quita si estaba
+      if (code && !fichasRef.current.has(code)) return;
+      colaRef.current.push(cambio);
+      timerCola.current ??= setTimeout(aplicarCola, 400);
+    } else if (cambio.tabla === 'ciclico_fichas') {
+      // Solo importan fichas que entran o salen del rango (los cambios de estado vienen por las líneas)
+      if (cambio.tipo === 'INSERT' && enRango(cambio.nuevo?.registry_date, rango.ini, rango.fin)) recargarLuego();
+      if (cambio.tipo === 'DELETE' && fichasRef.current.has(cambio.anterior?.load_code)) recargarLuego();
+    } else if (cambio.tabla === 'ciclico_as400') {
+      const f = cambio.nuevo?.fecha_descarga;
+      if (!f || (f >= rango.ini && f <= rango.fin)) recargarLuego();
+    }
+  }, [aplicarCola, recargarLuego, rango.ini, rango.fin]);
+
+  const estadoRt = useSupabaseRealtime(['ciclico_fichas', 'ciclico_lineas', 'ciclico_as400'], alCambiar, {
+    enabled: usuario.esAdmin,
+    onReconectar: () => cargar({ silencioso: true }),
+  });
+
+  // Este equipo terminó de subir conteos hechos sin internet → recargar
+  useEffect(() => escuchar(EVENTOS.SYNC_COMPLETADO, () => recargarLuego()), [recargarLuego]);
+
+  useEffect(() => () => {
+    clearTimeout(timerCola.current);
+    clearTimeout(timerRecarga.current);
+  }, []);
+
+  // Quita el resaltado de las filas que cambiaron hace más de RESALTE_MS
+  useEffect(() => {
+    if (!recientes.size) return undefined;
+    const t = setTimeout(() => {
+      const limite = Date.now() - RESALTE_MS;
+      setRecientes((m) => new Map([...m].filter(([, ts]) => ts > limite)));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [recientes]);
 
   const cambiarRango = (campo, valor) => {
     setRango((r) => ({ ...r, [campo]: valor }));
@@ -292,7 +403,8 @@ function Contenido() {
       <section className="cc-card cc-hero">
         <div className="cc-pills">
           <span className="cc-pill">CONTEO CÍCLICO</span>
-          {!online && <span className="cc-pill warn">Sin internet: la conciliación necesita conexión</span>}
+          {online ? <IndicadorEnVivo estado={estadoRt} /> : <span className="cc-pill warn">Sin internet: la conciliación necesita conexión</span>}
+          {actualizado && <span className="cc-pill" title="Hora de la última actualización (carga o cambio en vivo)">Actualizado {horaCorta(actualizado)}</span>}
           {(ocupado || cargando) && <span className="cc-pill warn">{ocupado || 'Consultando…'}</span>}
         </div>
         <h1>Conciliación de stock</h1>
@@ -324,7 +436,7 @@ function Contenido() {
         </div>
         <div className="cc-acciones">
           <button type="button" className="cc-btn secundario" onClick={() => navigate('/ciclico')}><FaArrowLeft /> Volver</button>
-          <button type="button" className="cc-btn borde-gris" onClick={cargar} disabled={bloqueado || cargando}><FaSyncAlt /> Actualizar</button>
+          <button type="button" className="cc-btn borde-gris" onClick={() => cargar()} disabled={bloqueado || cargando}><FaSyncAlt /> Actualizar</button>
           <button type="button" className="cc-btn primario" onClick={exportar} disabled={!filtradas.length}><FaFileExport /> Exportar ({filtradas.length})</button>
           {vista === 'AS400' && (
             <>
@@ -441,7 +553,7 @@ function Contenido() {
                     {lineas === null && <tr><td colSpan={14} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
                     {lineas !== null && !visibles.length && <tr><td colSpan={14} className="vacio">No hay líneas en este rango o con estos filtros.</td></tr>}
                     {visibles.map((l) => (
-                      <tr key={l.uuid} className={l.line_status === 'N' ? 'fila-n' : ''}>
+                      <tr key={l.uuid} className={`${l.line_status === 'N' ? 'fila-n' : ''} ${recientes.has(l.uuid) ? 'cc-flash' : ''}`}>
                         {varios && <td>{diaCorto(l.dia)}</td>}
                         <td className="izq">{l.order_group}</td>
                         <td>{l.ubic_code}</td>
@@ -485,7 +597,7 @@ function Contenido() {
                     {stock === null && <tr><td colSpan={11} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
                     {stock !== null && !visibles.length && <tr><td colSpan={11} className="vacio">{cargas.length ? 'No hay SKU con estos filtros.' : 'No hay stock AS400 cargado en este rango.'}</td></tr>}
                     {visibles.map((f) => (
-                      <tr key={f.clave}>
+                      <tr key={f.clave} className={recientes.has(f.clave) ? 'cc-flash' : ''}>
                         {varios && <td>{diaCorto(f.dia)}</td>}
                         <td><b>{f.sku_code}</b></td>
                         <td className="izq">{f.sku_desc}</td>

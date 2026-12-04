@@ -168,6 +168,8 @@
   .cc-chip-carga { display: inline-flex; align-items: center; gap: 6px; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; border-radius: 999px; padding: 3px 4px 3px 10px; font-weight: 700; font-size: 12px; }
   .cc-chip-carga button { background: none; border: none; color: #dc2626; cursor: pointer; padding: 2px 6px; border-radius: 999px; }
   .cc-chip-carga button:hover:not(:disabled) { background: #fee2e2; }
+  /* Fila que acaba de cambiar en vivo */
+  .cc-tabla tr.cc-flash td { animation: cc-flash 4s ease-out; }
 
   .cc-estado {
     display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
@@ -521,3 +523,4 @@
 
 /* Fuera del bloque anidado: @keyframes no se puede anidar */
 @keyframes cc-girar { to { transform: rotate(360deg); } }
+@keyframes cc-flash { 0%, 25% { background: #bfdbfe; } 100% { background: inherit; } }

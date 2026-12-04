@@ -149,7 +149,7 @@ export function conciliarAs400(lineasWms, stock) {
     if (!filas.has(k)) {
       filas.set(k, {
         clave: k, dia, sku_code: sku, sku_desc: '', sku_um: '', sku_fac: null,
-        stock: 0, bodegas: [], valorUnit: null, enAs400: false, conteo: null, lineas: 0, sinContar: 0,
+        stock: 0, bodegas: [], valorUnit: null, valorInv: null, enAs400: false, conteo: null, lineas: 0, sinContar: 0,
       });
     }
     return filas.get(k);
@@ -162,7 +162,11 @@ export function conciliarAs400(lineasWms, stock) {
     f.sku_desc = f.sku_desc || s.sku_desc || '';
     f.sku_um = f.sku_um || s.sku_um || '';
     f.sku_fac = f.sku_fac ?? num(s.sku_fac);
-    f.valorUnit = f.valorUnit ?? num(s.valor_unit);
+    const vu = num(s.valor_unit);
+    const vt = num(s.valor_total);
+    f.valorUnit = f.valorUnit ?? (vu ?? (vt !== null && Number(s.stock) ? vt / Number(s.stock) : null));
+    const vInv = vt ?? (vu !== null ? vu * Number(s.stock || 0) : null);
+    if (vInv !== null) f.valorInv = redondear((f.valorInv ?? 0) + vInv);
   });
   lineasWms.forEach((l) => {
     if (!fechas.has(l.dia)) return;

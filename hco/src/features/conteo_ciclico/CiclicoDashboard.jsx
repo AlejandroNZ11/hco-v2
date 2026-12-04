@@ -1,0 +1,483 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  FaArrowLeft, FaSyncAlt, FaFileExport, FaBoxes, FaCheckCircle, FaArrowDown, FaArrowUp, FaChartPie, FaChartBar, FaListUl,
+  FaChevronLeft, FaChevronRight, FaTrophy, FaBullseye, FaBalanceScale,
+} from 'react-icons/fa';
+import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
+import { diaLocal, diaCorto, conciliarAs400 } from '../../services/conciliacionService';
+import { useNetwork } from '../../hooks/useNetwork';
+import IndicadorEnVivo from '../../components/IndicadorEnVivo';
+import { useConciliacionEnVivo, horaCorta } from './useConciliacionEnVivo';
+import './ciclico.css';
+
+const POR_PAGINA = 50;
+
+// Estados del dashboard: conforme verde · faltante rojo · sobrante amarillo (siempre con ícono + texto)
+const EST = {
+  ok: { texto: 'Conforme', plural: 'SKU conciliados', color: '#16a34a', tinta: '#15803d', fondo: '#dcfce7', Icono: FaCheckCircle },
+  fal: { texto: 'Faltante', plural: 'SKU faltantes', color: '#dc2626', tinta: '#b91c1c', fondo: '#fee2e2', Icono: FaArrowDown },
+  sob: { texto: 'Sobrante', plural: 'SKU sobrantes', color: '#eab308', tinta: '#a16207', fondo: '#fef9c3', Icono: FaArrowUp },
+};
+const ORDEN = ['ok', 'fal', 'sob'];
+
+const soles = (v) => (v === null || v === undefined ? '—' : `S/ ${Number(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
+const numero = (v) => (v === null || v === undefined ? '' : Number(v).toLocaleString('es-PE', { maximumFractionDigits: 3 }));
+const pct = (p, t) => (t ? (p * 100) / t : 0);
+const pctTxt = (p, t) => `${pct(p, t).toLocaleString('es-PE', { maximumFractionDigits: 2 })}%`;
+
+/** Valor de la diferencia separado en faltante / sobrante (siempre positivo). */
+function valorizar(f) {
+  const vFal = f.dif !== null && f.dif < 0 && f.valorUnit !== null ? Math.abs(f.difValor) : 0;
+  const vSob = f.dif !== null && f.dif > 0 && f.valorUnit !== null ? f.difValor : 0;
+  return { ...f, vFal, vSob, impacto: vFal + vSob, sinValor: f.valorUnit === null };
+}
+
+function EstadoChip({ estado }) {
+  const e = EST[estado];
+  return (
+    <span className="cc-estado" style={{ color: e.tinta, background: e.fondo }}>
+      <e.Icono size={10} /> {e.texto}
+    </span>
+  );
+}
+
+/** Tooltip que sigue al mouse dentro de un contenedor con position: relative. */
+function useTooltip() {
+  const [tip, setTip] = useState(null);
+  const mover = (ev, contenido) => {
+    const caja = ev.currentTarget.closest('.cd-grafico').getBoundingClientRect();
+    setTip({ x: ev.clientX - caja.left, y: ev.clientY - caja.top, contenido });
+  };
+  const nodo = tip && (
+    <div className="cd-tip" style={{ left: tip.x, top: tip.y }}>{tip.contenido}</div>
+  );
+  return { mover, salir: () => setTip(null), nodo };
+}
+
+function Donut({ conteos, total, filtro, onElegir }) {
+  const { mover, salir, nodo } = useTooltip();
+  const R = 70;
+  const C = 2 * Math.PI * R;
+  const GAP = 2;
+  const activos = ORDEN.filter((k) => conteos[k] > 0);
+  // Inicio de cada segmento (suma de los anteriores)
+  const largos = activos.map((k) => (conteos[k] / total) * C);
+  const inicios = largos.map((_, i) => largos.slice(0, i).reduce((a, b) => a + b, 0));
+  return (
+    <div className="cd-grafico cd-donut-wrap">
+      <svg viewBox="0 0 200 200" className="cd-donut" role="img" aria-label={`Distribución de ${total} SKU por estado`}>
+        <circle cx="100" cy="100" r={R} fill="none" stroke="#e2e8f0" strokeWidth="26" />
+        {activos.map((k, i) => {
+          const largo = largos[i];
+          const trazo = activos.length > 1 ? Math.max(largo - GAP, 0.5) : largo;
+          const seg = (
+            <circle
+              key={k}
+              cx="100"
+              cy="100"
+              r={R}
+              fill="none"
+              stroke={EST[k].color}
+              strokeWidth={filtro === k ? 32 : 26}
+              strokeDasharray={`${trazo} ${C - trazo}`}
+              strokeDashoffset={-inicios[i]}
+              transform="rotate(-90 100 100)"
+              style={{ cursor: 'pointer', opacity: filtro !== 'all' && filtro !== k ? 0.35 : 1, transition: 'stroke-width .15s, opacity .15s' }}
+              onMouseMove={(ev) => mover(ev, <><b>{EST[k].texto}</b><br />{conteos[k]} SKU · {pctTxt(conteos[k], total)}</>)}
+              onMouseLeave={salir}
+              onClick={() => onElegir(filtro === k ? 'all' : k)}
+            />
+          );
+          return seg;
+        })}
+        <text x="100" y="98" textAnchor="middle" className="cd-donut-num">{total}</text>
+        <text x="100" y="120" textAnchor="middle" className="cd-donut-sub">SKU</text>
+      </svg>
+      <ul className="cd-leyenda">
+        {ORDEN.map((k) => (
+          <li key={k} className={filtro === k ? 'activo' : ''} onClick={() => onElegir(filtro === k ? 'all' : k)}>
+            <span className="cd-punto" style={{ background: EST[k].color }} />
+            <span>
+              <b>{EST[k].texto}</b>
+              <br />
+              {conteos[k]} ({pctTxt(conteos[k], total)})
+            </span>
+          </li>
+        ))}
+      </ul>
+      {nodo}
+    </div>
+  );
+}
+
+/** Barras horizontales en una sola escala. items: [{ clave, etiqueta, valor, color, detalle }] */
+function Barras({ items, onElegir }) {
+  const { mover, salir, nodo } = useTooltip();
+  const max = Math.max(...items.map((i) => i.valor), 0);
+  return (
+    <div className="cd-grafico cd-barras">
+      {items.map((i) => (
+        <div
+          key={i.clave}
+          className={`cd-barra-fila ${onElegir ? 'clic' : ''}`}
+          onMouseMove={(ev) => mover(ev, <><b>{i.etiqueta}</b><br />{soles(i.valor)}{i.detalle ? <><br />{i.detalle}</> : null}</>)}
+          onMouseLeave={salir}
+          onClick={onElegir ? () => onElegir(i.clave) : undefined}
+        >
+          <span className="cd-barra-etq" title={i.etiqueta}>{i.etiqueta}</span>
+          <span className="cd-barra-pista">
+            <span className="cd-barra" style={{ width: `${max ? Math.max((i.valor / max) * 100, i.valor ? 1 : 0) : 0}%`, background: i.color }} />
+          </span>
+          <span className="cd-barra-val">{soles(i.valor)}</span>
+        </div>
+      ))}
+      {nodo}
+    </div>
+  );
+}
+
+async function exportarDashboard(filas, ini, fin) {
+  const XLSX = await import('xlsx');
+  const hoja = XLSX.utils.aoa_to_sheet([
+    ['Fecha descarga', 'SKU', 'Descripción', 'UM', 'Valor unitario', 'Sistema AS400', 'Conteo HCO', 'Dif.', 'Valor inventario', 'Valor faltante', 'Valor sobrante', 'Estado'],
+    ...filas.map((f) => [
+      diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.valorUnit, f.stock, f.conteo, f.dif, f.valorInv,
+      f.vFal || null, f.vSob || null, EST[f.estado].texto,
+    ]),
+  ]);
+  hoja['!cols'] = [13, 14, 40, 7, 13, 13, 12, 9, 15, 14, 14, 11].map((wch) => ({ wch }));
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Dashboard valorizado');
+  XLSX.writeFile(libro, `Dashboard_Valorizado_${ini}_${fin}.xlsx`);
+}
+
+function Contenido() {
+  const navigate = useNavigate();
+  const online = useNetwork();
+  const [usuario] = useState(obtenerUsuarioCiclico);
+  const hoy = diaLocal(new Date());
+  const [rango, setRango] = useState({ ini: hoy, fin: hoy });
+  const [sku, setSku] = useState('');
+  const [estado, setEstado] = useState('all');
+  const [pagina, setPagina] = useState(1);
+  const [aviso, setAviso] = useState(null);
+  const { lineas, stock, cargando, actualizado, recientes, estadoRt, cargar } = useConciliacionEnVivo(rango, { enabled: usuario.esAdmin, onAviso: setAviso });
+
+  // Solo SKU conciliados (contados en HCO y con fecha de descarga AS400); los no contados no tienen estado
+  const todas = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock) : []), [lineas, stock]);
+  const noContados = useMemo(() => todas.filter((f) => f.estado === 'sin').length, [todas]);
+  const base = useMemo(() => {
+    const q = sku.trim().toLowerCase();
+    return todas
+      .filter((f) => f.estado !== 'sin')
+      .filter((f) => !q || `${f.sku_code} ${f.sku_desc || ''}`.toLowerCase().includes(q))
+      .map(valorizar);
+  }, [todas, sku]);
+
+  const resumen = useMemo(() => {
+    const r = { total: base.length, ok: 0, fal: 0, sob: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, sinValor: 0 };
+    base.forEach((f) => {
+      r[f.estado]++;
+      r.vInv += f.valorInv || 0;
+      if (f.estado === 'ok') r.vOk += f.valorInv || 0;
+      r.vFal += f.vFal;
+      r.vSob += f.vSob;
+      if (f.sinValor) r.sinValor++;
+    });
+    // ERI: SKU conformes ÷ total de SKU conciliados contra el AS400
+    r.eri = r.total ? (r.ok * 100) / r.total : null;
+    return r;
+  }, [base]);
+
+  // ERU: ubicaciones conformes ÷ ubicaciones contadas, del WMS (fichas registradas en el rango).
+  // Una ubicación (día + ubicación) cuenta cuando TODAS sus líneas tienen conteo, y es conforme
+  // si ninguna tiene diferencia. Las que aún se están contando no entran hasta completarse.
+  const ubicaciones = useMemo(() => {
+    const q = sku.trim().toLowerCase();
+    const m = new Map();
+    (lineas || []).forEach((l) => {
+      if (q && !`${l.sku_code} ${l.sku_desc || ''}`.toLowerCase().includes(q)) return;
+      const k = `${l.dia}|${l.ubic_code}`;
+      const u = m.get(k) || { lineas: 0, sinContar: 0, conDif: 0 };
+      u.lineas++;
+      if (l.conteo === null) u.sinContar++;
+      else if (l.dif !== 0) u.conDif++;
+      m.set(k, u);
+    });
+    const r = { total: m.size, contadas: 0, conformes: 0, enConteo: 0 };
+    m.forEach((u) => {
+      if (u.sinContar) {
+        r.enConteo++;
+        return;
+      }
+      r.contadas++;
+      if (!u.conDif) r.conformes++;
+    });
+    r.eru = r.contadas ? (r.conformes * 100) / r.contadas : null;
+    return r;
+  }, [lineas, sku]);
+
+  const filtradas = useMemo(
+    () => (estado === 'all' ? base : base.filter((f) => f.estado === estado)).slice().sort((a, b) => b.impacto - a.impacto || a.sku_code.localeCompare(b.sku_code)),
+    [base, estado],
+  );
+  const top = useMemo(() => filtradas.filter((f) => f.impacto > 0).slice(0, 5), [filtradas]);
+  const totales = useMemo(
+    () => filtradas.reduce((t, f) => ({ vInv: t.vInv + (f.valorInv || 0), vFal: t.vFal + f.vFal, vSob: t.vSob + f.vSob }), { vInv: 0, vFal: 0, vSob: 0 }),
+    [filtradas],
+  );
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
+  const pag = Math.min(pagina, totalPaginas);
+  const visibles = filtradas.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
+  const varios = rango.ini !== rango.fin;
+
+  const elegirEstado = (k) => {
+    setEstado(k);
+    setPagina(1);
+  };
+
+  if (!usuario.esAdmin) {
+    return (
+      <div className="cc-page">
+        <div className="cc-aviso error">Solo un administrador o supervisor puede ver el dashboard valorizado.</div>
+        <button type="button" className="cc-btn secundario" onClick={() => navigate('/ciclico')}><FaArrowLeft /> Volver</button>
+      </div>
+    );
+  }
+
+  const tarjetas = [
+    { k: 'all', titulo: 'Total SKU', valor: resumen.total, sub: soles(resumen.vInv), detalle: 'valor inventario', clase: 'total', Icono: FaBoxes },
+    ...ORDEN.map((k) => ({
+      k,
+      titulo: EST[k].plural,
+      valor: resumen[k],
+      pct: pct(resumen[k], resumen.total),
+      sub: soles(k === 'ok' ? resumen.vOk : k === 'fal' ? resumen.vFal : resumen.vSob),
+      detalle: k === 'ok' ? 'valor conciliado' : k === 'fal' ? 'valor faltante' : 'valor sobrante',
+      clase: k,
+      Icono: EST[k].Icono,
+    })),
+  ];
+
+  return (
+    <div className="cc-page">
+      <section className="cc-card cc-hero">
+        <div className="cc-pills">
+          <span className="cc-pill">CONTEO CÍCLICO</span>
+          {online ? <IndicadorEnVivo estado={estadoRt} /> : <span className="cc-pill warn">Sin internet</span>}
+          {actualizado && <span className="cc-pill">Actualizado {horaCorta(actualizado)}</span>}
+          {cargando && <span className="cc-pill warn">Consultando…</span>}
+        </div>
+        <h1>Dashboard valorizado</h1>
+        <p>
+          Conciliación AS400 contra el conteo HCO, en soles. Valor unitario del AS400 (valorizado por uno). Se actualiza en vivo mientras se cuenta.
+        </p>
+      </section>
+
+      <section className="cc-card">
+        <div className="cc-filtros cd-filtros">
+          <div className="cc-campo">
+            <label>SKU</label>
+            <input type="text" placeholder="Código o descripción…" value={sku} onChange={(e) => { setSku(e.target.value); setPagina(1); }} />
+          </div>
+          <div className="cc-campo">
+            <label>Desde (fecha de descarga)</label>
+            <input type="date" value={rango.ini} max={rango.fin || undefined} onChange={(e) => { setRango((r) => ({ ...r, ini: e.target.value })); setPagina(1); }} />
+          </div>
+          <div className="cc-campo">
+            <label>Hasta</label>
+            <input type="date" value={rango.fin} min={rango.ini || undefined} onChange={(e) => { setRango((r) => ({ ...r, fin: e.target.value })); setPagina(1); }} />
+          </div>
+          <div className="cc-campo">
+            <label>Estado</label>
+            <select value={estado} onChange={(e) => elegirEstado(e.target.value)}>
+              <option value="all">Todos</option>
+              {ORDEN.map((k) => <option key={k} value={k}>{EST[k].texto}</option>)}
+            </select>
+          </div>
+        </div>
+        <div className="cc-acciones">
+          <button type="button" className="cc-btn secundario" onClick={() => navigate('/ciclico')}><FaArrowLeft /> Volver</button>
+          <button type="button" className="cc-btn borde-gris" onClick={() => cargar()} disabled={!online || cargando}><FaSyncAlt /> Actualizar</button>
+          <button type="button" className="cc-btn primario" onClick={() => exportarDashboard(filtradas, rango.ini, rango.fin)} disabled={!filtradas.length}>
+            <FaFileExport /> Exportar ({filtradas.length})
+          </button>
+          <button type="button" className="cc-btn borde-gris" onClick={() => navigate('/ciclico/conciliacion')}>Ir a conciliación</button>
+        </div>
+      </section>
+
+      {aviso && <div className={`cc-aviso ${aviso.tipo}`}>{aviso.texto}</div>}
+      {stock !== null && !stock.length && (
+        <div className="cc-aviso warn">No hay stock AS400 cargado en este rango. Súbalo en <b>Conciliación → AS400</b> para ver el valorizado.</div>
+      )}
+      {(noContados > 0 || resumen.sinValor > 0) && (
+        <div className="cc-aviso info">
+          {noContados > 0 && <>{noContados} SKU del AS400 aún no se contaron: no entran en el dashboard. </>}
+          {resumen.sinValor > 0 && <>{resumen.sinValor} SKU no tienen valorizado en el AS400 (se cuentan, pero suman S/ 0).</>}
+        </div>
+      )}
+
+      <section className="cd-tarjetas">
+        {tarjetas.map((t) => (
+          <button key={t.k} type="button" className={`cd-tarjeta ${t.clase} ${estado === t.k ? 'activa' : ''}`} onClick={() => elegirEstado(estado === t.k && t.k !== 'all' ? 'all' : t.k)}>
+            <t.Icono className="cd-tarjeta-icono" aria-hidden="true" />
+            <span className="cd-tarjeta-cuerpo">
+              <span className="cd-tarjeta-titulo">{t.titulo}</span>
+              <span className="cd-tarjeta-num">{t.valor}</span>
+              {t.pct !== undefined && <span className="cd-tarjeta-pct">{t.pct.toLocaleString('es-PE', { maximumFractionDigits: 2 })}%</span>}
+              <span className="cd-tarjeta-sub" title={t.detalle}>{t.sub} <small>{t.detalle}</small></span>
+              {t.pct !== undefined && (
+                <span className="cd-tarjeta-barra"><span style={{ width: `${t.pct}%` }} /></span>
+              )}
+            </span>
+          </button>
+        ))}
+        {[
+          {
+            k: 'eri',
+            titulo: 'ERI',
+            nombre: 'SKU AS400',
+            valor: resumen.eri,
+            sub: `${resumen.ok} conformes / ${resumen.total} SKU`,
+            formula: 'ERI = SKU conformes ÷ total de SKU conciliados contra el AS400',
+            Icono: FaBullseye,
+          },
+          {
+            k: 'eru',
+            titulo: 'ERU',
+            nombre: 'Ubicaciones WMS',
+            valor: ubicaciones.eru,
+            sub: `${ubicaciones.conformes} conformes / ${ubicaciones.contadas} ubic.` + (ubicaciones.enConteo ? ` · ${ubicaciones.enConteo} en conteo` : ''),
+            formula: 'ERU = ubicaciones conformes ÷ ubicaciones contadas (WMS). Una ubicación es conforme si ninguna de sus líneas tiene diferencia; las que aún se cuentan no entran.',
+            Icono: FaBalanceScale,
+          },
+        ].map((t) => (
+          <div key={t.k} className={`cd-tarjeta indicador ${t.k}`} title={t.formula}>
+            <t.Icono className="cd-tarjeta-icono" aria-hidden="true" />
+            <span className="cd-tarjeta-cuerpo">
+              <span className="cd-tarjeta-titulo">{t.titulo} <small>· {t.nombre}</small></span>
+              <span className="cd-tarjeta-num">{t.valor === null ? '—' : `${t.valor.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</span>
+              <span className="cd-tarjeta-sub">{t.sub}</span>
+              <span className="cd-tarjeta-barra"><span style={{ width: `${t.valor ?? 0}%` }} /></span>
+            </span>
+          </div>
+        ))}
+      </section>
+
+      <div className="cd-fila">
+        <section className="cc-card cd-panel">
+          <h2><FaChartPie /> Distribución de estados</h2>
+          {resumen.total ? (
+            <Donut conteos={resumen} total={resumen.total} filtro={estado} onElegir={elegirEstado} />
+          ) : (
+            <p className="cc-gris">Sin SKU conciliados en este rango.</p>
+          )}
+        </section>
+        <section className="cc-card cd-panel">
+          <h2><FaChartBar /> Impacto valorizado</h2>
+          <Barras
+            onElegir={elegirEstado}
+            items={[
+              { clave: 'fal', etiqueta: 'Faltantes', valor: resumen.vFal, color: EST.fal.color, detalle: `${resumen.fal} SKU` },
+              { clave: 'sob', etiqueta: 'Sobrantes', valor: resumen.vSob, color: EST.sob.color, detalle: `${resumen.sob} SKU` },
+              { clave: 'ok', etiqueta: 'Conciliados', valor: resumen.vOk, color: EST.ok.color, detalle: `${resumen.ok} SKU · valor inventario` },
+            ]}
+          />
+          <div className="cd-neto">
+            Diferencia neta (sobrante − faltante):{' '}
+            <b style={{ color: resumen.vSob - resumen.vFal < 0 ? EST.fal.tinta : resumen.vSob - resumen.vFal > 0 ? EST.sob.tinta : EST.ok.tinta }}>
+              {soles(resumen.vSob - resumen.vFal)}
+            </b>
+          </div>
+        </section>
+        <section className="cc-card cd-panel">
+          <h2><FaTrophy /> Top 5 SKU por impacto</h2>
+          {top.length ? (
+            <Barras
+              items={top.map((f) => ({
+                clave: f.clave,
+                etiqueta: f.sku_code,
+                valor: f.impacto,
+                color: EST[f.estado].color,
+                detalle: `${f.sku_desc || ''} · ${EST[f.estado].texto} ${f.dif > 0 ? '+' : ''}${numero(f.dif)}`,
+              }))}
+            />
+          ) : (
+            <p className="cc-gris">Sin diferencias valorizadas.</p>
+          )}
+        </section>
+      </div>
+
+      <section className="cc-card cc-tabla-card">
+        <h2 className="cd-h2"><FaListUl /> Detalle por SKU</h2>
+        <div className="cc-paginacion">
+          <span className="cc-contador">Mostrando <b>{visibles.length}</b> de <b>{filtradas.length}</b> SKU · ordenados por impacto</span>
+          <span className="cc-pag-controles">
+            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}><FaChevronLeft /></button>
+            <span className="cc-pag-indicador">Página {pag} de {totalPaginas}</span>
+            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}><FaChevronRight /></button>
+          </span>
+        </div>
+        <div className="cc-tabla-wrap">
+          <table className="cc-tabla">
+            <thead>
+              <tr>
+                {varios && <th>F. descarga</th>}
+                <th>SKU</th>
+                <th>Descripción</th>
+                <th>Valor unit. (S/)</th>
+                <th>Sistema AS400</th>
+                <th>Conteo HCO</th>
+                <th>Dif.</th>
+                <th>Valor inventario (S/)</th>
+                <th>Valor faltante (S/)</th>
+                <th>Valor sobrante (S/)</th>
+                <th>Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {!visibles.length && (
+                <tr><td colSpan={varios ? 11 : 10} className="vacio">{lineas === null ? 'Consultando…' : 'No hay SKU con estos filtros.'}</td></tr>
+              )}
+              {visibles.map((f) => (
+                <tr key={f.clave} className={recientes.has(f.clave) ? 'cc-flash' : ''}>
+                  {varios && <td>{diaCorto(f.dia)}</td>}
+                  <td><b>{f.sku_code}</b></td>
+                  <td className="izq">{f.sku_desc}</td>
+                  <td className="der">{f.valorUnit === null ? '—' : numero(f.valorUnit)}</td>
+                  <td className="der">{numero(f.stock)}</td>
+                  <td className="der">{numero(f.conteo)}</td>
+                  <td className="der" style={{ fontWeight: 800, color: f.dif < 0 ? EST.fal.tinta : f.dif > 0 ? EST.sob.tinta : EST.ok.tinta }}>{f.dif > 0 ? '+' : ''}{numero(f.dif)}</td>
+                  <td className="der">{f.valorInv === null ? '—' : soles(f.valorInv).replace('S/ ', '')}</td>
+                  <td className="der" style={{ color: f.vFal ? EST.fal.tinta : undefined }}>{f.vFal ? soles(f.vFal).replace('S/ ', '') : '—'}</td>
+                  <td className="der" style={{ color: f.vSob ? EST.sob.tinta : undefined }}>{f.vSob ? soles(f.vSob).replace('S/ ', '') : '—'}</td>
+                  <td><EstadoChip estado={f.estado} /></td>
+                </tr>
+              ))}
+            </tbody>
+            {visibles.length > 0 && (
+              <tfoot>
+                <tr>
+                  <td colSpan={varios ? 7 : 6} className="izq"><b>Total ({filtradas.length} SKU)</b></td>
+                  <td className="der"><b>{soles(totales.vInv).replace('S/ ', '')}</b></td>
+                  <td className="der" style={{ color: EST.fal.tinta }}><b>{soles(totales.vFal).replace('S/ ', '')}</b></td>
+                  <td className="der" style={{ color: EST.sob.tinta }}><b>{soles(totales.vSob).replace('S/ ', '')}</b></td>
+                  <td />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export default function CiclicoDashboard() {
+  return (
+    <div className="hco-scope hco-ciclico">
+      <Contenido />
+    </div>
+  );
+}

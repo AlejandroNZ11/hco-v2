@@ -28,7 +28,46 @@ export const COLUMNAS_EMPLEADO =
   'id, estado, dni, nombre, sexo, tipo, cargo_id, area_id, jefe_directo_id, rol, usuario, ' +
   'fch_nacimiento, fch_salida, fecha_ingreso, correo_personal, correo_ceva, correo_3m, cod_mainchart, ' +
   'hijos, celular, departamento, provincia, distrito, direccion, url_casa, coordenadas, ' +
-  'grupo_sanguineo, contacto_emergencia, rubrica, ruta_movilidad, motivo_salida, foto_url';
+  'grupo_sanguineo, contacto_emergencia, rubrica, ruta_movilidad, motivo_salida, foto_url, ' +
+  'usuario_registra, fecha_registra, usuario_actualiza, fecha_actualiza';
+
+// =========================================================================
+// AUDITORÍA (usuario / fecha registra y actualiza) — ver supabase/sql/auditoria_empleados.sql
+// =========================================================================
+/** Nombre del usuario en sesión, para guardar quién registra / actualiza. */
+export const usuarioSesionActual = () => {
+  try {
+    const raw = localStorage.getItem('authUser') || sessionStorage.getItem('authUser');
+    const u = raw ? JSON.parse(raw) : null;
+    return String(u?.nombre || u?.usuario || '').trim() || null;
+  } catch {
+    return null;
+  }
+};
+
+/** Campos de auditoría al CREAR un empleado. */
+export const auditoriaRegistro = () => ({
+  usuario_registra: usuarioSesionActual(),
+  fecha_registra: new Date().toISOString()
+});
+
+/** Campos de auditoría al ACTUALIZAR un empleado. */
+export const auditoriaActualizacion = () => ({
+  usuario_actualiza: usuarioSesionActual(),
+  fecha_actualiza: new Date().toISOString()
+});
+
+/** Fecha y hora en hora de Perú para mostrar (dd/mm/aaaa hh:mm). */
+export const formatearFechaHoraPeru = (iso) => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('es-PE', {
+    timeZone: 'America/Lima',
+    day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit', hour12: false
+  });
+};
 
 /** Quita la contraseña de un objeto empleado (para no guardarla en Dexie ni en authUser). */
 export const sinClave = (emp) => {
@@ -85,7 +124,11 @@ export const crearEmpleado = async (empleadoData) => {
   invalidarConsultas('catalogos:');
   const { data, error } = await supabase
     .from('empleados')
-    .insert([empleadoData])
+    .insert([{
+      ...empleadoData,
+      usuario_registra: empleadoData.usuario_registra || usuarioSesionActual(),
+      fecha_registra: empleadoData.fecha_registra || new Date().toISOString()
+    }])
     .select(COLUMNAS_EMPLEADO)
     .single();
 
@@ -97,11 +140,21 @@ export const crearEmpleado = async (empleadoData) => {
 export const actualizarEmpleado = async (id, empleadoData) => {
   invalidarConsultas('catalogos:');
   // Extraemos 'id' para no intentar sobreescribir la Primary Key en el UPDATE
-  const { id: _ignoreId, ...datosActualizar } = sinClave(empleadoData);
+  // Tampoco se tocan los datos de registro (quién/cuándo lo creó).
+  const {
+    id: _ignoreId,
+    usuario_registra: _ignoreUsrReg,
+    fecha_registra: _ignoreFchReg,
+    ...datosActualizar
+  } = sinClave(empleadoData);
 
   const { data, error } = await supabase
     .from('empleados')
-    .update(datosActualizar)
+    .update({
+      ...datosActualizar,
+      usuario_actualiza: datosActualizar.usuario_actualiza || usuarioSesionActual(),
+      fecha_actualiza: datosActualizar.fecha_actualiza || new Date().toISOString()
+    })
     .eq('id', id)
     .select(COLUMNAS_EMPLEADO)
     .maybeSingle();
@@ -117,7 +170,7 @@ export const cambiarEstadoEmpleado = async (id, nuevoEstado) => {
   invalidarConsultas('catalogos:');
   const { data, error } = await supabase
     .from('empleados')
-    .update({ estado: nuevoEstado })
+    .update({ estado: nuevoEstado, ...auditoriaActualizacion() })
     .eq('id', id)
     .select('id')
     .maybeSingle();

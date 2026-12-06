@@ -1262,13 +1262,19 @@ function TrackingPrestamosContenido() {
                         placeholder="Añadir cliente..."
                       />
                       <datalist id="clientesEdicionList">
-                        {clientes.map(cli => <option key={cli.id} value={cli.nombre_cliente} />)}
+                        {clientes
+                          .filter(cli => String(cli.nombre_cliente || '').trim().toUpperCase() !== 'OTHER')
+                          .map(cli => <option key={cli.id} value={cli.nombre_cliente} />)}
                       </datalist>
                       <button
                         type="button"
                         className="tp-btn-add-tag"
                         onClick={() => {
                           const c = editDespachoData.cliente_input.trim();
+                          if (c.toUpperCase() === 'OTHER') {
+                            setEditDespachoData({ ...editDespachoData, cliente_input: '' });
+                            return;
+                          }
                           if (c && !editDespachoData.clientes_multiples.includes(c)) {
                             setEditDespachoData({
                               ...editDespachoData,

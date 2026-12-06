@@ -24,7 +24,10 @@ import {
   obtenerCargos,
   obtenerJefes,
   obtenerRoles,
-  subirFotoEmpleadoADrive
+  subirFotoEmpleadoADrive,
+  auditoriaRegistro,
+  auditoriaActualizacion,
+  formatearFechaHoraPeru
 } from '../../services/empleadosService';
 
 function getStoredAuthUser() {
@@ -147,6 +150,11 @@ function RegistrarUsuarioContenido() {
     fechaIngreso: "", rutaMovilidad: "", fechaSalida: "", permanencia: "", motivoSalida: "", foto: ""
   });
 
+  // Auditoría (solo lectura): quién/cuándo registró y actualizó al empleado
+  const [auditoria, setAuditoria] = useState({
+    usuario_registra: "", fecha_registra: "", usuario_actualiza: "", fecha_actualiza: ""
+  });
+
   const [photoPreview, setPhotoPreview] = useState("");
   const [photoDataUrl, setPhotoDataUrl] = useState("");
   const [isZoomOpen, setIsZoomOpen] = useState(false);
@@ -195,6 +203,13 @@ function RegistrarUsuarioContenido() {
         }
 
         const esFotoBase64 = String(data.foto_url || "").startsWith("data:image/");
+
+        setAuditoria({
+          usuario_registra: data.usuario_registra || "",
+          fecha_registra: data.fecha_registra || "",
+          usuario_actualiza: data.usuario_actualiza || "",
+          fecha_actualiza: data.fecha_actualiza || ""
+        });
 
         setFormData({
           id: data.id || "",
@@ -489,7 +504,9 @@ function RegistrarUsuarioContenido() {
         rubrica: String(formData.rubrica || "").trim() || null,
         ruta_movilidad: formData.rutaMovilidad || null,
         motivo_salida: String(formData.motivoSalida || "").trim() || null,
-        foto_url: fotoUrlFinal
+        foto_url: fotoUrlFinal,
+        // Auditoría: al crear se guarda quién/cuándo registra; al editar, quién/cuándo actualiza
+        ...(editingId ? auditoriaActualizacion() : auditoriaRegistro())
       };
 
       // 3. Guardamos PRIMERO en Supabase cuando estamos Online y luego actualizamos localDb
@@ -805,6 +822,30 @@ function RegistrarUsuarioContenido() {
               <textarea id="motivoSalida" rows="3" value={formData.motivoSalida} onChange={handleChange}></textarea>
             </div>
           </div>
+
+          {editingId && (
+            <>
+              <div className="section-title">Auditoría</div>
+              <div className="form-grid cols-4">
+                <div className="field field-auto">
+                  <label>Usuario registra <span className="field-badge auto">AUTO</span></label>
+                  <input type="text" value={auditoria.usuario_registra || "-"} readOnly />
+                </div>
+                <div className="field field-auto">
+                  <label>Fecha y hora registra <span className="field-badge auto">AUTO</span></label>
+                  <input type="text" value={formatearFechaHoraPeru(auditoria.fecha_registra) || "-"} readOnly />
+                </div>
+                <div className="field field-auto">
+                  <label>Usuario actualiza <span className="field-badge auto">AUTO</span></label>
+                  <input type="text" value={auditoria.usuario_actualiza || "-"} readOnly />
+                </div>
+                <div className="field field-auto">
+                  <label>Fecha y hora actualiza <span className="field-badge auto">AUTO</span></label>
+                  <input type="text" value={formatearFechaHoraPeru(auditoria.fecha_actualiza) || "-"} readOnly />
+                </div>
+              </div>
+            </>
+          )}
 
           {message.text && (
             <div className={`form-message ${message.type}`}>

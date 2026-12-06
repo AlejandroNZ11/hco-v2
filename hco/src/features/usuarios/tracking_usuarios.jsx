@@ -16,7 +16,7 @@ import {
 
 
 // Importamos los servicios para sincronizar cuando hay red
-import { obtenerTodosLosEmpleados, obtenerAreas, cambiarEstadoEmpleado } from '../../services/empleadosService';
+import { obtenerTodosLosEmpleados, obtenerAreas, cambiarEstadoEmpleado, auditoriaActualizacion, formatearFechaHoraPeru } from '../../services/empleadosService';
 
 const TIPOS_USUARIO = ["White", "Blue"];
 
@@ -41,6 +41,7 @@ function TrackingUsuariosContenido() {
   const [filters, setFilters] = useState({
     search: '',
     estado: '',
+    foto: '',
     tipo: '',
     area: ''
   });
@@ -171,7 +172,7 @@ function TrackingUsuariosContenido() {
 
   // 2.1. FILTRADO DIRECTO CON USEMEMO (Cero bucles infinitos)
   const filteredItems = React.useMemo(() => {
-    const { search, estado, tipo, area } = filters;
+    const { search, estado, tipo, area, foto } = filters;
     const searchNorm = normalize(search);
     const estadoNorm = normalize(estado);
     const tipoNorm = normalize(tipo);
@@ -181,6 +182,8 @@ function TrackingUsuariosContenido() {
       if (estadoNorm && normalize(item.estado) !== estadoNorm) return false;
       if (tipoNorm && normalize(item.tipo) !== tipoNorm) return false;
       if (areaNorm && normalize(item.area) !== areaNorm) return false;
+      if (foto === 'sin' && item.foto_url) return false;
+      if (foto === 'con' && !item.foto_url) return false;
 
       if (searchNorm) {
         const blob = normalize([
@@ -207,7 +210,7 @@ function TrackingUsuariosContenido() {
   };
 
   const limpiarFiltros = () => {
-    setFilters({ search: '', estado: '', tipo: '', area: '' });
+    setFilters({ search: '', estado: '', tipo: '', area: '', foto: '' });
   };
 
   // 3. FUNCIONES DE MODAL Y MUTACIÓN OFFLINE-FIRST
@@ -225,7 +228,8 @@ function TrackingUsuariosContenido() {
     setConfirmModal({ show: false, item: null, nuevoEstado: "" });
 
     try {
-      await localDb.usuarios.update(item.id, { estado: nuevoEstado });
+      const audit = auditoriaActualizacion();
+      await localDb.usuarios.update(item.id, { estado: nuevoEstado, ...audit });
 
       if (isOnline) {
         await cambiarEstadoEmpleado(item.id, nuevoEstado);
@@ -234,7 +238,7 @@ function TrackingUsuariosContenido() {
         await localDb.sync_queue.add({
           tabla: 'usuarios',
           operacion: 'UPDATE',
-          payload: { id: item.id, estado: nuevoEstado }
+          payload: { id: item.id, estado: nuevoEstado, ...audit }
         });
         setMessage({ text: 'Modo Offline: Estado guardado localmente.', type: 'warning' });
       }
@@ -268,14 +272,18 @@ function TrackingUsuariosContenido() {
         "sexo": item.sexo || "", "tipo": item.tipo || "", "cargo": item.cargo || "",
         "area": item.area || "", "jefe_directo": item.jefe_directo || "",
         "correo_ceva": item.correo_ceva || "", "correo_3m": item.correo_3m || "",
-        "usuario": item.usuario || "", "rubrica": item.rubrica || ""
+        "usuario": item.usuario || "", "rubrica": item.rubrica || "",
+        "usuario_registra": item.usuario_registra || "",
+        "fecha_registra": formatearFechaHoraPeru(item.fecha_registra),
+        "usuario_actualiza": item.usuario_actualiza || "",
+        "fecha_actualiza": formatearFechaHoraPeru(item.fecha_actualiza)
       }));
 
       const worksheet = XLSX.utils.json_to_sheet(rows);
       worksheet["!cols"] = [
         { wch: 6 }, { wch: 14 }, { wch: 14 }, { wch: 18 }, { wch: 35 }, { wch: 14 },
         { wch: 12 }, { wch: 28 }, { wch: 28 }, { wch: 35 }, { wch: 30 }, { wch: 30 },
-        { wch: 30 }, { wch: 25 }
+        { wch: 30 }, { wch: 25 }, { wch: 30 }, { wch: 18 }, { wch: 30 }, { wch: 18 }
       ];
 
       const headerStyle = {
@@ -360,6 +368,12 @@ function TrackingUsuariosContenido() {
               );
             })}
           </select>
+
+          <select name="foto" value={filters.foto} onChange={handleFilterChange}>
+            <option value="">Con y sin foto</option>
+            <option value="sin">Sin foto</option>
+            <option value="con">Con foto</option>
+          </select>
           
           <button type="button" onClick={limpiarFiltros} className="clear-btn" title="Limpiar Filtros">
             <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
@@ -378,12 +392,13 @@ function TrackingUsuariosContenido() {
               <tr>
                 <th>Nº</th><th>Estado</th><th>DNI</th><th>Código MYHR</th><th>Nombre</th>
                 <th>Tipo</th><th>Cargo</th><th>Área</th><th>Jefe directo</th><th>Usuario</th>
+                <th>Registrado</th><th>Actualizado</th>
                 <th>Foto</th><th>Acciones</th>
               </tr>
             </thead>
             <tbody>
               {filteredItems.length === 0 && !loading ? (
-                <tr><td colSpan="12" className="empty">No hay usuarios para mostrar.</td></tr>
+                <tr><td colSpan="14" className="empty">No hay usuarios para mostrar.</td></tr>
               ) : (
                 filteredItems.map((item, index) => {
                   const isActive = (item.estado || "").toLowerCase() === "activo";
@@ -400,6 +415,22 @@ function TrackingUsuariosContenido() {
                       <td>{item.area || '-'}</td>
                       <td>{item.jefe_directo || '-'}</td>
                       <td>{item.usuario ? item.usuario.split('@')[0].toUpperCase() : '-'}</td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>
+                        {item.usuario_registra || item.fecha_registra ? (
+                          <>
+                            <div>{item.usuario_registra || '-'}</div>
+                            <div style={{ color: '#64748b' }}>{formatearFechaHoraPeru(item.fecha_registra) || '-'}</div>
+                          </>
+                        ) : '-'}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>
+                        {item.usuario_actualiza || item.fecha_actualiza ? (
+                          <>
+                            <div>{item.usuario_actualiza || '-'}</div>
+                            <div style={{ color: '#64748b' }}>{formatearFechaHoraPeru(item.fecha_actualiza) || '-'}</div>
+                          </>
+                        ) : '-'}
+                      </td>
                       <td>
                         <span 
                           className={`foto-status-icon ${hasPhoto ? "has" : "no"}`} 

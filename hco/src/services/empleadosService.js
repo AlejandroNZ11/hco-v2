@@ -60,7 +60,11 @@ export const auditoriaActualizacion = () => ({
 /** Fecha y hora en hora de Perú para mostrar (dd/mm/aaaa hh:mm). */
 export const formatearFechaHoraPeru = (iso) => {
   if (!iso) return '';
-  const d = new Date(iso);
+  // Las columnas son "timestamp without time zone" y guardan la hora en UTC:
+  // si el valor viene sin zona, se interpreta como UTC (si no, saldría 5 h corrido).
+  const texto = String(iso);
+  const tieneZona = /([zZ]|[+-]\d{2}:?\d{2})$/.test(texto);
+  const d = new Date(tieneZona ? texto : `${texto.replace(' ', 'T')}Z`);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleString('es-PE', {
     timeZone: 'America/Lima',

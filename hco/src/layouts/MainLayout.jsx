@@ -7,6 +7,7 @@ import {
 } from "react-icons/fa";
 
 import "./MainLayout.css";
+import ModalCumple from "../components/cumpleanos/ModalCumple";
 
 // Importamos nuestros custom hooks y utilidades
 import { useAuth } from "../hooks/useAuth";
@@ -451,6 +452,9 @@ Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y
       <main className="main-content">
         <Outlet />
       </main>
+
+      {/* Saludo de cumpleaños: el día anterior y el mismo día (carrusel si hay varios) */}
+      {authUser && <ModalCumple />}
 
       {showLogoutModal && (
         <>

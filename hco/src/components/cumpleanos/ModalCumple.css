@@ -1,0 +1,712 @@
+/* =========================================================================
+   MODAL DE CUMPLEAÑOS (hoy y mañana, carrusel)
+   Variables dentro de .cumple-overlay para no afectar al resto de la app.
+   ========================================================================= */
+.cumple-overlay {
+  --cumple-blue: #061f4f;
+  --cumple-blue-dark: #031736;
+  --cumple-red: #e30613;
+  --cumple-white: #ffffff;
+  --cumple-gold: #f5d36b;
+}
+
+.cumple-overlay,
+.cumple-overlay * {
+  box-sizing: border-box;
+}
+
+/* Overlay */
+.cumple-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(2, 12, 32, 0.78);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  transition: opacity 0.35s ease, visibility 0.35s ease;
+}
+
+.cumple-overlay.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  animation: cumpleFadeIn 0.35s ease;
+}
+
+@keyframes cumpleFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+body.cumple-modal-open {
+  overflow: hidden;
+}
+
+/* Fondo animado fuera del modal */
+.cumple-bg-anim {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Contenedor: tarjeta + controles del carrusel */
+.cumple-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-height: 100%;
+}
+
+/* Modal principal */
+.cumple-card {
+  width: min(1180px, 96vw);
+  aspect-ratio: 16 / 9;
+  max-height: calc(100dvh - 110px);
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 46% 54%;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 4px;
+  color: #fff;
+  background: linear-gradient(135deg, #061f4f 0%, #06285f 55%, #031936 100%);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.45);
+  animation: cumpleSlideIn 0.45s ease;
+}
+
+@keyframes cumpleSlideIn {
+  from { opacity: 0; transform: translateX(40px) scale(0.98); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+/* Fondo con regalitos en grupos */
+.cumple-doodles {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.18;
+
+  --doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='170' viewBox='0 0 230 170'%3E%3Cg fill='none' stroke='%23ffffff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round' opacity='0.9'%3E%3Cpath d='M24 116h38v34H24z M18 103h50v13H18z M43 103v47 M30 103c-9-13 7-22 13 0 M43 103c8-19 26-8 13 0'/%3E%3Cpath d='M150 34c0-22 40-22 40 0s-40 22-40 0z M170 56v54 M160 110h20'/%3E%3Cpath d='M92 128l28-58 30 58z M105 108h30 M112 88l24 24'/%3E%3Cpath d='M31 39l30-20 8 38z M65 18l22-11 M21 30L8 22 M82 52l20 8'/%3E%3Ccircle cx='108' cy='32' r='4'/%3E%3Ccircle cx='203' cy='105' r='4'/%3E%3C/g%3E%3C/svg%3E");
+
+  background-image: var(--doodle), var(--doodle), var(--doodle), var(--doodle);
+  background-repeat: no-repeat;
+  background-size: 230px 170px, 210px 155px, 230px 170px, 210px 155px;
+  background-position:
+    1% 2%,
+    82% 9%,
+    55% 76%,
+    99% 98%;
+}
+
+/* Figuras geométricas */
+.cumple-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(120deg, #e30613 0 50%, transparent 51%) 6% 30% / 42px 34px no-repeat,
+    linear-gradient(120deg, #ffffff 0 50%, transparent 51%) 6% 40% / 42px 34px no-repeat,
+    linear-gradient(90deg, #184487 0 68%, #ffffff 68% 100%) 11% 13% / 155px 34px no-repeat,
+    linear-gradient(90deg, #184487 0 100%) 28% 13% / 180px 34px no-repeat,
+    linear-gradient(90deg, #e30613 0 100%) 46% 25% / 42px 75px no-repeat,
+    linear-gradient(90deg, #e30613 0 100%) 46% 41% / 42px 75px no-repeat,
+    linear-gradient(90deg, #ffffff 0 100%) 45% 61% / 42px 56px no-repeat;
+  opacity: 0.95;
+}
+
+.cumple-card::after {
+  content: "";
+  position: absolute;
+  left: -50px;
+  bottom: -95px;
+  width: 270px;
+  height: 380px;
+  z-index: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(135deg, transparent 0 44%, rgba(20, 61, 131, 0.85) 45% 63%, transparent 64%),
+    linear-gradient(135deg, transparent 0 58%, rgba(227, 6, 19, 0.85) 59% 65%, transparent 66%);
+  opacity: 0.75;
+}
+
+/* Cerrar */
+.cumple-close {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  z-index: 50;
+  width: 46px;
+  height: 46px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 34px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: 0.25s ease;
+}
+
+.cumple-close:hover {
+  background: var(--cumple-red);
+  transform: rotate(90deg);
+}
+
+/* Columnas */
+.cumple-left,
+.cumple-right {
+  position: relative;
+  z-index: 10;
+}
+
+.cumple-left {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 54px 34px 42px 70px;
+}
+
+.cumple-right {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 60px 70px 50px 30px;
+}
+
+/* Foto */
+.cumple-photo-frame {
+  width: min(350px, 32vw);
+  height: min(360px, 39vh);
+  border: 4px solid var(--cumple-gold);
+  background: #e5e7eb;
+  overflow: hidden;
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.34);
+}
+
+.cumple-photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
+
+/* Hashtag */
+.cumple-hashtag {
+  position: relative;
+  margin-top: 28px;
+  width: min(380px, 90%);
+  padding: 10px 22px;
+  color: #fff;
+  font-size: clamp(16px, 1.7vw, 22px);
+  font-weight: 800;
+  text-align: center;
+  background: linear-gradient(90deg, var(--cumple-red) 0 33%, #163d82 33% 86%, #fff 86%);
+  border-radius: 2px;
+  box-shadow: 0 10px 18px rgba(0, 0, 0, 0.18);
+}
+
+.cumple-hashtag::before {
+  content: "";
+  position: absolute;
+  left: -34px;
+  top: 0;
+  border-top: 25px solid var(--cumple-red);
+  border-left: 34px solid transparent;
+}
+
+.cumple-hashtag::after {
+  content: "";
+  position: absolute;
+  right: -28px;
+  bottom: 0;
+  border-bottom: 25px solid #fff;
+  border-right: 28px solid transparent;
+}
+
+/* Texto */
+.cumple-right h2 {
+  margin: 0 0 34px;
+  font-family: "Segoe UI Light", "Arial Narrow", Arial, sans-serif;
+  font-size: clamp(64px, 8.5vw, 118px);
+  font-weight: 300;
+  line-height: 0.86;
+  letter-spacing: -4px;
+  color: #ffffff;
+}
+
+.cumple-name-box {
+  width: min(460px, 100%);
+  padding: 14px 26px;
+  margin-left: 6px;
+  background: #ffffff;
+  color: #06245a;
+  border-radius: 10px;
+  font-size: clamp(28px, 4vw, 42px);
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+
+.cumple-message {
+  margin: 26px 0 8px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: clamp(20px, 2vw, 28px);
+  text-align: center;
+  max-width: 460px;
+}
+
+.cumple-firma {
+  color: #ffffff;
+  font-size: clamp(22px, 3vw, 36px);
+  font-weight: 800;
+  text-align: center;
+  max-width: 460px;
+}
+
+/* ---------- Variante "MAÑANA" ---------- */
+.cumple-aviso {
+  align-self: flex-start;
+  margin: 0 0 14px 6px;
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--cumple-gold);
+  color: #06245a;
+  font-size: clamp(14px, 1.4vw, 18px);
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+}
+
+.cumple-right h2.cumple-titulo-manana {
+  font-size: clamp(40px, 5.2vw, 72px);
+  line-height: 0.95;
+  letter-spacing: -2px;
+  margin-bottom: 26px;
+}
+
+.cumple-card.is-manana .cumple-photo-frame {
+  border-color: #ffffff;
+}
+
+/* Globos lineales */
+.cumple-balloons {
+  position: absolute;
+  top: -42px;
+  right: -12px;
+  width: 270px;
+  height: 330px;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.cumple-line-balloon {
+  position: absolute;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50% 50% 48% 48%;
+  background: transparent;
+}
+
+.cumple-line-balloon::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+}
+
+.cumple-line-balloon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -170px;
+  width: 2px;
+  height: 165px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.cumple-line-balloon.lb1 { width: 118px; height: 150px; top: 0; right: 8px; }
+.cumple-line-balloon.lb2 { width: 108px; height: 138px; top: 24px; right: 88px; opacity: 0.9; }
+.cumple-line-balloon.lb3 { width: 86px; height: 112px; top: 170px; right: 62px; opacity: 0.75; }
+
+/* Globos flotando fuera del modal */
+.cumple-bg-balloon {
+  position: absolute;
+  bottom: -150px;
+  width: 54px;
+  height: 70px;
+  border-radius: 50% 50% 46% 46%;
+  background: linear-gradient(145deg, var(--c1), var(--c2));
+  box-shadow: inset -10px -14px 18px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  animation: cumpleBalloonUp linear infinite;
+}
+
+.cumple-bg-balloon::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 10px solid var(--c2);
+}
+
+.cumple-bg-balloon::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -85px;
+  width: 1px;
+  height: 80px;
+  background: rgba(255, 255, 255, 0.45);
+}
+
+.cumple-bg-balloon.b1 { left: 8%;  --c1: #ff5b7f; --c2: #d91f4c; --s: 1;    animation-duration: 13s; }
+.cumple-bg-balloon.b2 { left: 22%; --c1: #ffd166; --c2: #f4a000; --s: 0.85; animation-duration: 16s; animation-delay: 2s; }
+.cumple-bg-balloon.b3 { left: 42%; --c1: #4dabf7; --c2: #1864ab; --s: 1.15; animation-duration: 15s; animation-delay: 4s; }
+.cumple-bg-balloon.b4 { left: 63%; --c1: #69db7c; --c2: #2f9e44; --s: 0.95; animation-duration: 18s; animation-delay: 1s; }
+.cumple-bg-balloon.b5 { left: 78%; --c1: #b197fc; --c2: #7048e8; --s: 1.05; animation-duration: 14s; animation-delay: 5s; }
+.cumple-bg-balloon.b6 { left: 90%; --c1: #ff922b; --c2: #e8590c; --s: 0.8;  animation-duration: 17s; animation-delay: 3s; }
+
+@keyframes cumpleBalloonUp {
+  0% { transform: translateY(0) translateX(0) rotate(-4deg) scale(var(--s)); opacity: 0; }
+  12% { opacity: 0.75; }
+  50% { transform: translateY(-55vh) translateX(35px) rotate(6deg) scale(var(--s)); opacity: 0.7; }
+  100% { transform: translateY(-120vh) translateX(-25px) rotate(-5deg) scale(var(--s)); opacity: 0; }
+}
+
+/* Fuegos artificiales */
+.cumple-card-effects {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.cumple-firework {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: 4px;
+  height: 4px;
+  pointer-events: none;
+}
+
+.cumple-firework::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow:
+    0 16px 8px rgba(255, 255, 255, 0.8),
+    0 34px 14px rgba(255, 212, 59, 0.7),
+    0 56px 20px rgba(255, 107, 107, 0.45);
+  opacity: 0;
+  animation: cumpleRocketReal 3.6s ease-out infinite;
+  animation-delay: var(--delay);
+}
+
+.cumple-firework::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 3px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--c1);
+  opacity: 0;
+  transform: scale(0) rotate(0deg);
+  transform-origin: center;
+  box-shadow:
+    0 -16px var(--c1), 10px -38px var(--c2), 25px -62px var(--c3), 50px -80px var(--c4),
+    78px -72px var(--c5), 98px -48px var(--c1), 110px -18px var(--c2), 108px 16px var(--c3),
+    92px 46px var(--c4), 68px 70px var(--c5), 34px 86px var(--c1), 0 95px var(--c2),
+    -34px 86px var(--c3), -68px 70px var(--c4), -92px 46px var(--c5), -108px 16px var(--c1),
+    -110px -18px var(--c2), -98px -48px var(--c3), -78px -72px var(--c4), -50px -80px var(--c5),
+    -25px -62px var(--c1), -10px -38px var(--c2);
+  filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.9));
+  animation: cumpleBoomReal 3.6s ease-out infinite;
+  animation-delay: var(--delay);
+}
+
+.cumple-firework.f1 {
+  --x: 20%; --y: 22%; --fromX: -40px; --fromY: 520px; --delay: 0s; --boom: 1; --boomEnd: 1.28;
+  --c1: #ffd43b; --c2: #ff6b6b; --c3: #74c0fc; --c4: #69db7c; --c5: #ffffff;
+}
+
+.cumple-firework.f2 {
+  --x: 55%; --y: 15%; --fromX: 30px; --fromY: 560px; --delay: 1.15s; --boom: 0.95; --boomEnd: 1.22;
+  --c1: #ffffff; --c2: #ffd43b; --c3: #91a7ff; --c4: #ff922b; --c5: #63e6be;
+}
+
+.cumple-firework.f3 {
+  --x: 82%; --y: 27%; --fromX: -45px; --fromY: 500px; --delay: 2.25s; --boom: 0.88; --boomEnd: 1.12;
+  --c1: #ff6b6b; --c2: #ffffff; --c3: #4dabf7; --c4: #ffd43b; --c5: #b197fc;
+}
+
+@keyframes cumpleRocketReal {
+  0% { transform: translate(var(--fromX), var(--fromY)) scale(0.7); opacity: 0; }
+  8% { opacity: 1; }
+  44% { transform: translate(0, 0) scale(1); opacity: 1; }
+  50%, 100% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+}
+
+@keyframes cumpleBoomReal {
+  0%, 48% { opacity: 0; transform: scale(0) rotate(0deg); }
+  55% { opacity: 1; transform: scale(0.25) rotate(20deg); }
+  76% { opacity: 1; transform: scale(var(--boom)) rotate(95deg); }
+  100% { opacity: 0; transform: scale(var(--boomEnd)) rotate(170deg); }
+}
+
+/* ---------- Controles del carrusel ---------- */
+.cumple-carrusel-nav {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(6px);
+  color: #fff;
+}
+
+.cumple-nav-btn {
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 30px;
+  line-height: 1;
+  padding-bottom: 4px;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.cumple-nav-btn:hover {
+  background: var(--cumple-red);
+  transform: scale(1.08);
+}
+
+.cumple-dots {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 50vw;
+}
+
+.cumple-dot {
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.cumple-dot.is-manana {
+  border-color: var(--cumple-gold);
+}
+
+.cumple-dot.is-active {
+  background: #fff;
+  transform: scale(1.3);
+}
+
+.cumple-dot.is-manana.is-active {
+  background: var(--cumple-gold);
+}
+
+.cumple-contador {
+  font-size: 14px;
+  font-weight: 700;
+  opacity: 0.85;
+  min-width: 42px;
+  text-align: center;
+}
+
+/* Tablet y celular */
+@media (max-width: 900px) {
+  .cumple-card {
+    width: min(680px, 95vw);
+    aspect-ratio: auto;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(92dvh - 70px);
+    overflow-y: auto;
+  }
+
+  .cumple-left { padding: 58px 28px 12px; }
+
+  .cumple-right {
+    padding: 10px 28px 42px;
+    align-items: center;
+    text-align: center;
+  }
+
+  .cumple-aviso { align-self: center; margin-left: 0; }
+
+  .cumple-photo-frame {
+    width: min(280px, 70vw);
+    height: min(300px, 36vh);
+  }
+
+  .cumple-right h2 {
+    margin: 16px 0 18px;
+    font-size: clamp(54px, 13vw, 78px);
+    line-height: 0.9;
+    letter-spacing: -2px;
+  }
+
+  .cumple-right h2.cumple-titulo-manana {
+    font-size: clamp(34px, 8vw, 50px);
+  }
+
+  .cumple-name-box {
+    width: min(360px, 88vw);
+    margin-left: 0;
+    font-size: clamp(24px, 6vw, 32px);
+  }
+
+  .cumple-message { margin: 22px 0 6px; font-size: 20px; }
+  .cumple-firma { font-size: 25px; }
+
+  .cumple-balloons {
+    top: -58px;
+    right: -82px;
+    transform: scale(0.72);
+    transform-origin: top right;
+  }
+
+  .cumple-doodles {
+    opacity: 0.14;
+    background-size: 180px 130px, 170px 125px, 170px 125px, 160px 120px;
+    background-position: -18% 4%, 94% 8%, 4% 78%, 96% 90%;
+  }
+
+  .cumple-card::before {
+    opacity: 0.8;
+    background:
+      linear-gradient(120deg, #e30613 0 50%, transparent 51%) 8% 31% / 34px 28px no-repeat,
+      linear-gradient(120deg, #ffffff 0 50%, transparent 51%) 8% 39% / 34px 28px no-repeat,
+      linear-gradient(90deg, #184487 0 68%, #ffffff 68% 100%) 16% 8% / 145px 32px no-repeat,
+      linear-gradient(90deg, #e30613 0 100%) 47% 43% / 36px 48px no-repeat,
+      linear-gradient(90deg, #ffffff 0 100%) 72% 48% / 38px 42px no-repeat;
+  }
+
+  .cumple-card::after {
+    width: 210px;
+    height: 260px;
+    left: -80px;
+    bottom: -80px;
+    opacity: 0.55;
+  }
+
+  .cumple-firework.f1 { --x: 20%; --y: 16%; --fromY: 520px; --boom: 0.65; --boomEnd: 0.88; }
+  .cumple-firework.f2 { --x: 68%; --y: 15%; --fromY: 540px; --boom: 0.62; --boomEnd: 0.82; }
+  .cumple-firework.f3 { --x: 78%; --y: 36%; --fromY: 420px; --boom: 0.58; --boomEnd: 0.78; }
+}
+
+@media (max-width: 480px) {
+  .cumple-overlay { padding: 10px; }
+
+  .cumple-card {
+    width: min(420px, 94vw);
+    border-radius: 6px;
+  }
+
+  .cumple-close {
+    top: 11px;
+    right: 11px;
+    width: 43px;
+    height: 43px;
+    font-size: 32px;
+  }
+
+  .cumple-left { padding: 58px 20px 10px; }
+  .cumple-right { padding: 6px 20px 34px; }
+
+  .cumple-photo-frame {
+    width: min(240px, 68vw);
+    height: min(260px, 33vh);
+  }
+
+  .cumple-hashtag {
+    width: min(280px, 77vw);
+    margin-top: 17px;
+    padding: 8px 9px;
+    font-size: 13px;
+  }
+
+  .cumple-hashtag::before { left: -23px; border-top-width: 18px; border-left-width: 20px; }
+  .cumple-hashtag::after { right: -21px; border-bottom-width: 18px; border-right-width: 18px; }
+
+  .cumple-right h2 {
+    margin: 10px 0 18px;
+    font-size: clamp(46px, 14vw, 62px);
+    letter-spacing: -1px;
+  }
+
+  .cumple-right h2.cumple-titulo-manana { font-size: clamp(30px, 9vw, 40px); }
+
+  .cumple-name-box {
+    width: min(320px, 83vw);
+    padding: 10px 10px;
+    font-size: clamp(23px, 7vw, 30px);
+  }
+
+  .cumple-message { margin: 22px 0 6px; font-size: 18px; }
+  .cumple-firma { font-size: 23px; }
+
+  .cumple-balloons { top: -55px; right: -10px; transform: scale(0.58); }
+
+  .cumple-carrusel-nav { gap: 8px; padding: 6px 10px; }
+  .cumple-nav-btn { width: 36px; height: 36px; font-size: 26px; }
+  .cumple-dots { max-width: 40vw; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cumple-bg-balloon,
+  .cumple-firework::before,
+  .cumple-firework::after,
+  .cumple-card {
+    animation: none !important;
+  }
+}

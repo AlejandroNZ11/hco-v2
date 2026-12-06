@@ -10,6 +10,7 @@ import {
   FaChevronRight,
   FaCheckCircle,
   FaMapMarkedAlt,
+  FaColumns,
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -428,6 +429,9 @@ function TrackingAnomaliasContenido() {
           </button>
           <button type="button" className="btn-action-secondary" onClick={limpiarFiltros}>
             <FaUndo /> <span>Limpiar</span>
+          </button>
+          <button type="button" className="btn-action-primary" onClick={() => navigate('/anomalias/pizarra')}>
+            <FaColumns /> <span>Pizarra</span>
           </button>
           {esAreaBpe(areaUsuario) && (
             <button type="button" className="btn-action-secondary" onClick={() => navigate('/anomalias/zonas')} title="Responsables de zona (solo BPE)">

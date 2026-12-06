@@ -19,7 +19,7 @@ const EST = {
   ok: { texto: 'Conforme', plural: 'SKU conciliados', color: '#16a34a', tinta: '#15803d', fondo: '#dcfce7', Icono: FaCheckCircle },
   fal: { texto: 'Faltante', plural: 'SKU faltantes', color: '#dc2626', tinta: '#b91c1c', fondo: '#fee2e2', Icono: FaArrowDown },
   sob: { texto: 'Sobrante', plural: 'SKU sobrantes', color: '#eab308', tinta: '#a16207', fondo: '#fef9c3', Icono: FaArrowUp },
-  noc: { texto: 'No contado', plural: 'SKU no contados', color: '#94a3b8', tinta: '#475569', fondo: '#e2e8f0', Icono: FaMinusCircle },
+  noc: { texto: 'No contado', plural: 'SKU no contados WMS', color: '#94a3b8', tinta: '#475569', fondo: '#e2e8f0', Icono: FaMinusCircle },
   nas: { texto: 'No en AS400', plural: 'SKU no en AS400', color: '#8b5cf6', tinta: '#6d28d9', fondo: '#ede9fe', Icono: FaQuestionCircle },
 };
 const ORDEN = ['ok', 'fal', 'sob', 'noc', 'nas'];
@@ -325,17 +325,17 @@ function Contenido() {
           <button key={t.k} type="button" className={`cd-tarjeta ${t.clase} ${estado === t.k ? 'activa' : ''}`} onClick={() => elegirEstado(estado === t.k && t.k !== 'all' ? 'all' : t.k)}>
             <t.Icono className="cd-tarjeta-icono" aria-hidden="true" />
             <span className="cd-tarjeta-cuerpo">
+              <span className="cd-tarjeta-num">{t.valor}</span>
               <span className="cd-tarjeta-titulo">{t.titulo}</span>
-              <span className="cd-tarjeta-linea">
-                <span className="cd-tarjeta-num">{t.valor}</span>
-                {t.pct !== undefined && <span className="cd-tarjeta-pct">{t.pct.toLocaleString('es-PE', { maximumFractionDigits: 2 })}%</span>}
-              </span>
-            </span>
-            <span className="cd-tarjeta-pie">
-              <span className="cd-tarjeta-sub" title={`${t.sub} ${t.detalle}`}>{t.sub} <small>{t.detalle}</small></span>
               {t.pct !== undefined && (
-                <span className="cd-tarjeta-barra"><span style={{ width: `${t.pct}%` }} /></span>
+                <span className="cd-tarjeta-avance">
+                  <span className="cd-tarjeta-barra"><span style={{ width: `${Math.min(t.pct, 100)}%` }} /></span>
+                  <span className="cd-tarjeta-pct">{t.pct.toLocaleString('es-PE', { maximumFractionDigits: 2 })}%</span>
+                </span>
               )}
+            </span>
+            <span className="cd-tarjeta-pie" title={`${t.sub} ${t.detalle}`}>
+              <b>{t.sub}</b> {t.detalle}
             </span>
           </button>
         ))}
@@ -362,13 +362,13 @@ function Contenido() {
           <div key={t.k} className={`cd-tarjeta indicador ${t.k}`} title={t.formula}>
             <t.Icono className="cd-tarjeta-icono" aria-hidden="true" />
             <span className="cd-tarjeta-cuerpo">
-              <span className="cd-tarjeta-titulo">{t.titulo} <small>· {t.nombre}</small></span>
               <span className="cd-tarjeta-num">{t.valor === null ? '—' : `${t.valor.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</span>
+              <span className="cd-tarjeta-titulo">{t.titulo} <small>· {t.nombre}</small></span>
+              <span className="cd-tarjeta-avance">
+                <span className="cd-tarjeta-barra"><span style={{ width: `${Math.min(t.valor ?? 0, 100)}%` }} /></span>
+              </span>
             </span>
-            <span className="cd-tarjeta-pie">
-              <span className="cd-tarjeta-sub" title={t.sub}>{t.sub}</span>
-              <span className="cd-tarjeta-barra"><span style={{ width: `${t.valor ?? 0}%` }} /></span>
-            </span>
+            <span className="cd-tarjeta-pie" title={t.sub}>{t.sub}</span>
           </div>
         ))}
       </section>

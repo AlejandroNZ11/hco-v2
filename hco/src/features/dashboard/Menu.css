@@ -13,11 +13,11 @@
       linear-gradient(180deg, #f8fbff 0%, #eef3f8 100%);
   }
 
+  /* Usa todo el ancho de la pantalla (antes se cortaba en 1420px y dejaba franjas vacías) */
   .contenedor-principal {
     width: 100%;
-    max-width: 1420px;
     margin: 0 auto;
-    padding: 22px 18px 34px;
+    padding: 22px 24px 34px;
   }
 
   /* HERO */
@@ -619,10 +619,10 @@
     margin-bottom: 16px;
   }
 
-  /* 5 CARDS POR FILA */
+  /* Tantas cards por fila como entren (mín. 230px c/u): 5 en ~1400px, 7 en pantallas anchas */
 
   .apps-section-tabs .apps-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
     gap: 16px;
     padding: 0 20px 24px;
   }

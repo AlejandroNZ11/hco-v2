@@ -178,39 +178,45 @@
   .cc-tabla td.der { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .cd-filtros { grid-template-columns: 2fr 1fr 1fr 1fr; }
   .cd-tarjetas { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
-  /* Tarjeta compacta: ícono + (título, número, %) arriba; valor y barra a todo el ancho abajo */
+  /* Tarjeta estilo "small box": color sólido, número + título, ícono grande tenue a la derecha
+     y franja inferior más oscura con el valor en soles */
   .cd-tarjeta {
-    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 6px;
-    border: none; border-radius: 14px; padding: 12px 12px 10px; color: #fff;
-    text-align: left; cursor: pointer; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12); transition: transform .12s, box-shadow .12s; min-width: 0;
+    position: relative; overflow: hidden; display: flex; flex-direction: column; border: none; border-radius: 6px; padding: 0;
+    color: #fff; text-align: left; cursor: pointer; min-width: 0; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+    transition: transform .12s, box-shadow .12s;
   }
-  .cd-tarjeta:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(15, 23, 42, 0.18); }
+  .cd-tarjeta:hover { transform: translateY(-2px); box-shadow: 0 6px 14px rgba(15, 23, 42, 0.2); }
   .cd-tarjeta.activa { outline: 3px solid #0f172a; outline-offset: 2px; }
-  .cd-tarjeta.total { background: linear-gradient(135deg, #0f4c81, #0b3157); }
-  .cd-tarjeta.ok { background: linear-gradient(135deg, #16a34a, #15803d); }
-  .cd-tarjeta.fal { background: linear-gradient(135deg, #dc2626, #b91c1c); }
-  .cd-tarjeta.sob { background: linear-gradient(135deg, #facc15, #eab308); color: #422006; }
-  .cd-tarjeta.noc { background: linear-gradient(135deg, #94a3b8, #64748b); }
-  .cd-tarjeta.nas { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
-  /* ERI / ERU: indicadores (no filtran), colores fuera de los de estado */
+  .cd-tarjeta.total { background: #17a2b8; }
+  .cd-tarjeta.ok { background: #28a745; }
+  .cd-tarjeta.fal { background: #dc3545; }
+  .cd-tarjeta.sob { background: #ffc107; color: #1f2d3d; }
+  .cd-tarjeta.noc { background: #6c757d; }
+  .cd-tarjeta.nas { background: #6f42c1; }
+  /* ERI / ERU: indicadores (no filtran) */
   .cd-tarjeta.indicador { cursor: default; }
-  .cd-tarjeta.indicador:hover { transform: none; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12); }
-  .cd-tarjeta.eri { background: linear-gradient(135deg, #4f46e5, #3730a3); }
-  .cd-tarjeta.eru { background: linear-gradient(135deg, #0d9488, #0f766e); }
-  .cd-tarjeta-titulo small { font-weight: 600; opacity: 0.85; }
-  .cd-tarjeta-icono { font-size: 28px; opacity: 0.95; }
-  .cd-tarjeta-cuerpo { display: flex; flex-direction: column; min-width: 0; }
-  .cd-tarjeta-pie { grid-column: 1 / -1; display: flex; flex-direction: column; min-width: 0; }
-  .cd-tarjeta-titulo { font-size: 12px; font-weight: 700; line-height: 1.2; }
-  .cd-tarjeta-num { font-size: 28px; font-weight: 900; line-height: 1.05; }
-  .cd-tarjeta-linea { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-  .cd-tarjeta-pct { font-size: 18px; font-weight: 800; white-space: nowrap; }
-  .cd-tarjeta-sub { font-size: 11.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cd-tarjeta-sub small { font-weight: 600; opacity: 0.85; }
-  .cd-tarjeta-barra { display: block; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); margin-top: 5px; overflow: hidden; }
-  .cd-tarjeta-barra span { display: block; height: 100%; border-radius: 999px; background: #fff; }
-  .cd-tarjeta.sob .cd-tarjeta-barra { background: rgba(66, 32, 6, 0.18); }
-  .cd-tarjeta.sob .cd-tarjeta-barra span { background: #422006; }
+  .cd-tarjeta.indicador:hover { transform: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
+  .cd-tarjeta.eri { background: #007bff; }
+  .cd-tarjeta.eru { background: #3d9970; }
+  .cd-tarjeta-icono {
+    position: absolute; top: 12px; right: 10px; font-size: 52px; color: rgba(0, 0, 0, 0.15); pointer-events: none;
+  }
+  .cd-tarjeta-cuerpo { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 10px 12px 8px; }
+  .cd-tarjeta-num { font-size: 30px; font-weight: 800; line-height: 1.1; }
+  /* Barra de avance (cuánto falta para el 100%) con el % al final, separado del número */
+  .cd-tarjeta-avance { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  .cd-tarjeta-barra { flex: 1; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.3); overflow: hidden; }
+  .cd-tarjeta-barra span { display: block; height: 100%; border-radius: 999px; background: #fff; transition: width .3s; }
+  .cd-tarjeta.sob .cd-tarjeta-barra { background: rgba(31, 45, 61, 0.2); }
+  .cd-tarjeta.sob .cd-tarjeta-barra span { background: #1f2d3d; }
+  .cd-tarjeta-pct { font-size: 13px; font-weight: 800; white-space: nowrap; min-width: 42px; text-align: right; }
+  .cd-tarjeta-titulo { font-size: 13px; font-weight: 600; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cd-tarjeta-titulo small { font-weight: 500; opacity: 0.85; }
+  .cd-tarjeta-pie {
+    position: relative; margin-top: auto; background: rgba(0, 0, 0, 0.1); padding: 4px 10px; font-size: 12px; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: rgba(255, 255, 255, 0.9);
+  }
+  .cd-tarjeta.sob .cd-tarjeta-pie { color: rgba(31, 45, 61, 0.9); }
 
   .cd-fila { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap: 12px; margin-bottom: 12px; }
   .cd-panel { margin: 0; min-width: 0; }

@@ -1,0 +1,437 @@
+/* =========================================================================
+   DECORACIÓN FESTIVA DEL MENÚ (fechas célebres)
+   ========================================================================= */
+.deco-festiva {
+  position: fixed;
+  inset: 0;
+  z-index: 5;              /* sobre el fondo del menú, debajo de modales */
+  pointer-events: none;    /* nunca bloquea clics */
+  overflow: hidden;
+}
+
+.deco-pieza {
+  position: absolute;
+  font-size: var(--tam);
+  line-height: 1;
+  opacity: 0;
+  will-change: transform, opacity;
+  animation-duration: var(--dur);
+  animation-delay: var(--retraso);
+  animation-iteration-count: infinite;
+  animation-timing-function: linear;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.15));
+}
+
+/* ---- Caen desde arriba ---- */
+.deco-caer .deco-pieza {
+  left: var(--pos);
+  top: -60px;
+  animation-name: decoCaer;
+}
+
+@keyframes decoCaer {
+  0%   { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  8%   { opacity: var(--opa); }
+  50%  { transform: translate(var(--vaiven), 55vh) rotate(160deg); }
+  92%  { opacity: var(--opa); }
+  100% { transform: translate(calc(var(--vaiven) * -0.5), 112vh) rotate(320deg); opacity: 0; }
+}
+
+/* ---- Suben desde abajo ---- */
+.deco-subir .deco-pieza {
+  left: var(--pos);
+  bottom: -60px;
+  animation-name: decoSubir;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes decoSubir {
+  0%   { transform: translate(0, 0) scale(0.8); opacity: 0; }
+  10%  { opacity: var(--opa); }
+  50%  { transform: translate(var(--vaiven), -55vh) scale(1); }
+  88%  { opacity: var(--opa); }
+  100% { transform: translate(calc(var(--vaiven) * -0.6), -112vh) scale(1.05); opacity: 0; }
+}
+
+/* ---- Cruzan la pantalla (aviones) ---- */
+.deco-volar .deco-pieza {
+  top: calc(var(--pos) * 0.6);   /* en la parte alta de la pantalla */
+  left: -80px;
+  animation-name: decoVolar;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes decoVolar {
+  0%   { transform: translate(0, 0) rotate(0deg); opacity: 0; }
+  6%   { opacity: var(--opa); }
+  50%  { transform: translate(calc(50vw + 200px), calc(var(--vaiven) * 0.6)) rotate(-3deg); }
+  94%  { opacity: var(--opa); }
+  100% { transform: translate(calc(100vw + 400px), 0) rotate(0deg); opacity: 0; }
+}
+
+/* Avión de guerra (SVG) con estela */
+.deco-caza {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.deco-caza-svg {
+  width: calc(var(--tam) * 2.8);
+  height: auto;
+  display: block;
+  filter: drop-shadow(0 3px 4px rgba(15, 23, 42, 0.25));
+}
+
+.deco-estela {
+  position: absolute;
+  right: calc(100% - var(--tam) * 0.15);
+  top: 50%;
+  width: calc(var(--tam) * 7);
+  height: calc(var(--tam) * 0.26);
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background:
+    linear-gradient(180deg, rgba(200, 16, 46, 0.55) 0 33%, rgba(255, 255, 255, 0.85) 33% 66%, rgba(200, 16, 46, 0.55) 66%);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 85%);
+  mask-image: linear-gradient(90deg, transparent, #000 85%);
+}
+
+.deco-volar .deco-pieza { left: -320px; }
+
+/* =========================================================================
+   TEMA COMPLETO DEL MENÚ
+   Variables (puestas en .dashboard-page): --fest-1 principal, --fest-2 secundario,
+   --fest-3 detalle.
+   ========================================================================= */
+
+/* ---- Fondo de toda la página ---- */
+.hco-menu .dashboard-page.tema-festivo {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(180deg,
+      var(--fest-1) 0,
+      color-mix(in srgb, var(--fest-1) 70%, var(--fest-2)) 300px,
+      color-mix(in srgb, var(--fest-1) 14%, #f8fbff) 620px,
+      color-mix(in srgb, var(--fest-2) 8%, #f8fbff) 100%);
+}
+
+/* Motivo sobre la franja de color (se desvanece hacia abajo) */
+.hco-menu .dashboard-page.tema-festivo::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 640px;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.5;
+  -webkit-mask-image: linear-gradient(180deg, #000 40%, transparent);
+  mask-image: linear-gradient(180deg, #000 40%, transparent);
+}
+
+.hco-menu .dashboard-page.patron-confeti::before {
+  background:
+    radial-gradient(circle, var(--fest-3) 0 3px, transparent 3.5px) 0 0 / 46px 46px,
+    radial-gradient(circle, rgba(255,255,255,0.8) 0 2px, transparent 2.5px) 23px 23px / 46px 46px,
+    linear-gradient(60deg, transparent 47%, color-mix(in srgb, var(--fest-3) 70%, transparent) 47% 53%, transparent 53%) 11px 30px / 46px 46px;
+}
+
+.hco-menu .dashboard-page.patron-estrellas::before {
+  background:
+    radial-gradient(circle, rgba(255,255,255,0.95) 0 1.6px, transparent 2px) 0 0 / 38px 38px,
+    radial-gradient(circle, var(--fest-3) 0 2.4px, transparent 3px) 19px 21px / 61px 61px,
+    radial-gradient(circle, rgba(255,255,255,0.7) 0 1.2px, transparent 1.6px) 9px 30px / 27px 27px;
+}
+
+.hco-menu .dashboard-page.patron-nieve::before {
+  opacity: 0.75;
+  background:
+    radial-gradient(circle, #fff 0 3px, transparent 3.5px) 0 0 / 52px 52px,
+    radial-gradient(circle, rgba(255,255,255,0.85) 0 2px, transparent 2.5px) 26px 18px / 37px 37px,
+    radial-gradient(circle, var(--fest-3) 0 2px, transparent 2.5px) 12px 40px / 71px 71px;
+}
+
+.hco-menu .dashboard-page.patron-corazones::before,
+.hco-menu .dashboard-page.patron-flores::before {
+  background:
+    radial-gradient(circle at 35% 40%, var(--fest-3) 0 5px, transparent 5.5px) 0 0 / 56px 56px,
+    radial-gradient(circle at 65% 40%, var(--fest-3) 0 5px, transparent 5.5px) 0 0 / 56px 56px,
+    radial-gradient(circle, rgba(255,255,255,0.7) 0 2px, transparent 2.5px) 28px 28px / 56px 56px;
+}
+
+.hco-menu .dashboard-page.patron-hojas::before {
+  background:
+    radial-gradient(ellipse 9px 4px, var(--fest-3) 0 98%, transparent 100%) 0 0 / 50px 50px,
+    radial-gradient(ellipse 4px 9px, rgba(255,255,255,0.6) 0 98%, transparent 100%) 25px 25px / 50px 50px;
+}
+
+.hco-menu .dashboard-page.patron-burbujas::before {
+  background:
+    radial-gradient(circle, transparent 0 7px, rgba(255,255,255,0.7) 7.5px 9px, transparent 9.5px) 0 0 / 64px 64px,
+    radial-gradient(circle, transparent 0 3px, var(--fest-3) 3.5px 4.5px, transparent 5px) 32px 40px / 64px 64px;
+}
+
+/* Bandera peruana: franjas verticales rojo-blanco-rojo */
+.hco-menu .dashboard-page.patron-bandera::before {
+  opacity: 0.35;
+  background: linear-gradient(90deg, #c8102e 0 33.3%, #ffffff 33.3% 66.6%, #c8102e 66.6%);
+}
+
+/* Cielo con nubes (FAP) */
+.hco-menu .dashboard-page.patron-cielo::before {
+  opacity: 0.6;
+  background:
+    radial-gradient(ellipse 70px 22px at 50% 50%, rgba(255,255,255,0.85) 98%, transparent) 0 30px / 340px 160px,
+    radial-gradient(ellipse 46px 16px at 50% 50%, rgba(255,255,255,0.7) 98%, transparent) 170px 100px / 340px 160px,
+    linear-gradient(180deg, #38bdf8, transparent);
+}
+
+/* Bandera SVG ondeando */
+.bandera-peru.ondear {
+  transform-origin: left center;
+  animation: banderaOndear 2.2s ease-in-out infinite;
+}
+
+@keyframes banderaOndear {
+  0%, 100% { transform: skewY(0deg) scaleX(1); }
+  50%      { transform: skewY(-5deg) scaleX(0.94); }
+}
+
+/* ---- Guirnalda de banderines ---- */
+.guirnalda-festiva {
+  position: relative;
+  height: 58px;
+  margin-bottom: -26px;          /* se monta un poco sobre la cabecera */
+  pointer-events: none;
+  z-index: 2;
+}
+
+.guirnalda-cuerda {
+  position: absolute;
+  inset: 0 0 auto 0;
+  width: 100%;
+  height: 28px;
+}
+
+.guirnalda-banderines {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: space-around;
+  padding: 0 6px;
+}
+
+.guirnalda-banderin {
+  width: 0;
+  height: 0;
+  margin-top: calc(var(--caida) * 22px);
+  border-left: 15px solid transparent;
+  border-right: 15px solid transparent;
+  border-top: 30px solid var(--color);
+  filter: drop-shadow(0 3px 2px rgba(15, 23, 42, 0.25));
+  transform-origin: top center;
+  animation: guirnaldaMecer 2.8s ease-in-out infinite;
+  animation-delay: var(--retraso);
+}
+
+@keyframes guirnaldaMecer {
+  0%, 100% { transform: rotate(-6deg); }
+  50%      { transform: rotate(6deg); }
+}
+
+/* ---- Escena grande en la cabecera ---- */
+.hco-menu .hero-left.festivo {
+  border: 2px solid color-mix(in srgb, var(--festivo-acento) 35%, transparent);
+  box-shadow: 0 14px 36px color-mix(in srgb, var(--festivo-acento) 28%, transparent);
+}
+
+.hco-menu .hero-left.festivo .hero-scene { display: none; }
+
+.escena-festiva {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 210px;
+  height: 210px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.escena-halo {
+  position: absolute;
+  inset: 12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--festivo-acento) 30%, transparent) 0 45%, transparent 70%);
+  animation: escenaHalo 3s ease-in-out infinite;
+}
+
+.escena-principal {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font-size: 128px;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 10px 14px rgba(15, 23, 42, 0.25));
+  animation: escenaFlotar 3.2s ease-in-out infinite;
+}
+
+.escena-secundaria {
+  position: absolute;
+  font-size: 52px;
+  line-height: 1;
+  filter: drop-shadow(0 5px 8px rgba(15, 23, 42, 0.2));
+  animation: escenaFlotar 2.6s ease-in-out infinite;
+}
+
+.escena-principal .bandera-peru { height: 0.72em !important; }
+.escena-secundaria .bandera-peru { height: 0.7em !important; }
+
+.escena-secundaria.es-1 { left: -8px; top: 4px; animation-delay: -0.8s; }
+.escena-secundaria.es-2 { right: -6px; bottom: 0; animation-delay: -1.6s; }
+
+@keyframes escenaFlotar {
+  0%, 100% { transform: translate(-50%, -50%) translateY(0) rotate(-4deg); }
+  50%      { transform: translate(-50%, -50%) translateY(-10px) rotate(4deg); }
+}
+
+.escena-secundaria { animation-name: escenaFlotarSec; }
+
+@keyframes escenaFlotarSec {
+  0%, 100% { transform: translateY(0) rotate(-8deg); }
+  50%      { transform: translateY(-12px) rotate(8deg); }
+}
+
+@keyframes escenaHalo {
+  0%, 100% { transform: scale(0.92); opacity: 0.8; }
+  50%      { transform: scale(1.06); opacity: 1; }
+}
+
+/* Víspera: "Mañana se celebra" */
+.hco-menu .festivo-antetitulo {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--festivo-acento) 75%, #0f172a);
+  text-shadow: none;
+}
+
+.hco-menu .hero-tag.manana-tag {
+  background: #0f172a;
+  color: #fff;
+  animation: mananaLatido 1.8s ease-in-out infinite;
+}
+
+@keyframes mananaLatido {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); }
+}
+
+/* Título grande de la fecha */
+.hco-menu .festivo-titulo {
+  display: inline-block;
+  margin: 2px 0 10px;
+  font-size: 34px;
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: -0.5px;
+  color: var(--festivo-acento);
+  text-shadow: 0 2px 0 rgba(255, 255, 255, 0.8);
+}
+
+.hco-menu .hero-left.festivo h1,
+.hco-menu .hero-left.festivo p,
+.hco-menu .hero-left.festivo .festivo-titulo {
+  max-width: calc(100% - 230px);
+  position: relative;
+  z-index: 1;
+}
+
+/* ---- Reloj, pestañas y tarjetas con los colores del tema ---- */
+.hco-menu .tema-festivo .hero-right {
+  background: linear-gradient(135deg,
+    color-mix(in srgb, var(--fest-3) 35%, #ffffff),
+    color-mix(in srgb, var(--fest-1) 22%, #ffffff)) !important;
+  border: 2px solid color-mix(in srgb, var(--fest-1) 30%, transparent);
+}
+
+.hco-menu .tema-festivo .apps-section-tabs {
+  border-top: 5px solid var(--fest-1);
+}
+
+.hco-menu .tema-festivo .app-category-tab.active {
+  background: var(--fest-1) !important;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--fest-1) 35%, transparent);
+}
+
+.hco-menu .tema-festivo .app-card:hover {
+  border-color: var(--fest-1) !important;
+  box-shadow: 0 12px 26px color-mix(in srgb, var(--fest-1) 22%, transparent) !important;
+}
+
+@media (max-width: 900px) {
+  .escena-festiva { width: 150px; height: 150px; right: 6px; }
+  .escena-principal { font-size: 92px; }
+  .escena-secundaria { font-size: 38px; }
+  .hco-menu .hero-left.festivo h1,
+  .hco-menu .hero-left.festivo p,
+  .hco-menu .hero-left.festivo .festivo-titulo { max-width: calc(100% - 150px); }
+}
+
+@media (max-width: 640px) {
+  /* En celular la escena va arriba a la derecha, más chica, y el texto usa todo el ancho */
+  .escena-festiva { width: 96px; height: 96px; top: 74px; right: 2px; transform: none; }
+  .hco-menu .hero-left.festivo .hero-tags { position: relative; z-index: 2; }
+  .escena-principal { font-size: 64px; }
+  .escena-secundaria { font-size: 26px; }
+  .hco-menu .festivo-titulo { font-size: 24px; max-width: calc(100% - 100px); }
+  .hco-menu .hero-left.festivo h1,
+  .hco-menu .hero-left.festivo p { max-width: calc(100% - 88px); }
+  .guirnalda-banderin { border-left-width: 9px; border-right-width: 9px; border-top-width: 19px; }
+  .guirnalda-festiva { height: 44px; margin-bottom: -18px; }
+}
+
+/* ---- Cabecera del menú con tema festivo ---- */
+.hco-menu .hero-left.festivo .hero-scene {
+  font-size: 64px;
+  opacity: 0.9;
+  top: 12px;
+  right: 22px;
+  animation: decoLatido 2.6s ease-in-out infinite;
+}
+
+@keyframes decoLatido {
+  0%, 100% { transform: scale(1) rotate(-3deg); }
+  50%      { transform: scale(1.08) rotate(3deg); }
+}
+
+.hco-menu .hero-tag.festivo-tag {
+  background: var(--festivo-acento);
+  color: #fff;
+}
+
+.hco-menu .hero-tag.feriado-tag {
+  background: #fff;
+  color: var(--festivo-acento);
+  border: 1px solid var(--festivo-acento);
+}
+
+.hco-menu .hero-left.festivo .festivo-mensaje {
+  color: var(--festivo-acento);
+  font-weight: 700;
+}
+
+@media (max-width: 640px) {
+  .hco-menu .hero-left.festivo .hero-scene { font-size: 44px; }
+  .deco-pieza { font-size: calc(var(--tam) * 0.8); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .deco-festiva { display: none; }
+  .guirnalda-banderin, .escena-principal, .escena-secundaria, .escena-halo { animation: none; }
+  .hco-menu .hero-left.festivo .hero-scene { animation: none; }
+}

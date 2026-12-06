@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   FaArrowRight,
   FaBoxOpen,
@@ -25,6 +25,8 @@ import {
 } from "react-icons/fa";
 
 import "./Menu.css";
+import DecoracionFestiva, { GuirnaldaFestiva, EscenaFestiva, EmojiFestivo } from "./DecoracionFestiva";
+import { obtenerTemaMenu, fechaDesdeUrl } from "./fechasCelebres";
 
 const LOGIN_URL = "/";
 const API_ALMUERZO_URL =
@@ -218,6 +220,7 @@ function guardarCachePopup(data) {
 
 function MenuContenido() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [authUser] = useState(() => getStoredAuthUser());
   const [now, setNow] = useState(() => new Date());
 
@@ -758,6 +761,9 @@ function MenuContenido() {
   if (!authUser) return null;
 
   const theme = getTimeTheme(now);
+  // Tema por fecha célebre (para probar: /menu?fecha=2026-07-28)
+  // Si hoy no hay fecha propia pero mañana sí, muestra la víspera ("Mañana se celebra…")
+  const festivo = obtenerTemaMenu(fechaDesdeUrl(location.search) || now);
 
   const fechaCorta = new Intl.DateTimeFormat("es-PE", {
     weekday: "long",
@@ -815,22 +821,58 @@ function MenuContenido() {
   }
 
   return (
-    <div className="dashboard-page">
+    <div
+      className={`dashboard-page ${festivo ? `tema-festivo patron-${festivo.patron || "confeti"}` : ""}`}
+      style={
+        festivo
+          ? {
+              "--fest-1": festivo.colores?.[0] || festivo.acento,
+              "--fest-2": festivo.colores?.[1] || festivo.acento,
+              "--fest-3": festivo.colores?.[2] || "#ffffff",
+            }
+          : undefined
+      }
+    >
+      {festivo && <DecoracionFestiva tema={festivo} />}
       <main className="contenedor-principal">
+        {festivo && <GuirnaldaFestiva tema={festivo} />}
         <section className="hero-panel">
-          <div className={`hero-left ${theme.className}`}>
-            <div className="hero-scene">{theme.icon}</div>
+          <div
+            className={`hero-left ${theme.className} ${festivo ? "festivo" : ""}`}
+            style={festivo ? { background: festivo.fondo, "--festivo-acento": festivo.acento } : undefined}
+          >
+            <div className="hero-scene">{festivo ? <EmojiFestivo e={festivo.emoji} /> : theme.icon}</div>
+            {festivo && <EscenaFestiva tema={festivo} />}
 
             <div className="hero-tags">
               <span className="hero-tag">Portal de aplicativos</span>
-              <span className="hero-tag soft">{theme.label}</span>
+              {festivo ? (
+                <>
+                  {festivo.manana && <span className="hero-tag manana-tag">Mañana</span>}
+                  <span className="hero-tag festivo-tag"><EmojiFestivo e={festivo.emoji} />&nbsp;{festivo.titulo}</span>
+                  {festivo.feriado && (
+                    <span className="hero-tag feriado-tag">{festivo.manana ? "Mañana es feriado" : "Feriado nacional"}</span>
+                  )}
+                </>
+              ) : (
+                <span className="hero-tag soft">{theme.label}</span>
+              )}
             </div>
+
+            {festivo && (
+              <div className="festivo-titulo">
+                {festivo.manana && <span className="festivo-antetitulo">Mañana se celebra</span>}
+                {festivo.titulo}
+              </div>
+            )}
 
             <h1>
               Hola, {nombreMostrar}. {theme.label}.
             </h1>
 
-            <p>{theme.description}</p>
+            <p className={festivo ? "festivo-mensaje" : undefined}>
+              {festivo ? festivo.mensaje : theme.description}
+            </p>
 
             <div className="hero-mini-cards">
               <div className="hero-mini-card">

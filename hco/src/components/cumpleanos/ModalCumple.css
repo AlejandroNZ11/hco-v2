@@ -49,13 +49,23 @@ body.cumple-modal-open {
   overflow: hidden;
 }
 
-/* Fondo animado fuera del modal */
+/* Globos y fuegos: por DELANTE de la tarjeta (no bloquean clics) */
 .cumple-bg-anim {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 20;
   pointer-events: none;
   overflow: hidden;
+}
+
+/* Canvas de fuegos artificiales (cubre toda la pantalla, por delante) */
+.cumple-fuegos {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 25;
+  pointer-events: none;
 }
 
 /* Contenedor: tarjeta + controles del carrusel */
@@ -569,44 +579,53 @@ body.cumple-modal-open {
     aspect-ratio: auto;
     display: flex;
     flex-direction: column;
-    max-height: calc(92dvh - 70px);
-    overflow-y: auto;
+    max-height: calc(100dvh - 90px);
+    overflow: hidden;
   }
 
-  .cumple-left { padding: 58px 28px 12px; }
+  .cumple-left { padding: clamp(44px, 7dvh, 58px) 24px clamp(4px, 1.2dvh, 12px); }
 
   .cumple-right {
-    padding: 10px 28px 42px;
+    padding: 4px 24px clamp(14px, 3dvh, 36px);
     align-items: center;
     text-align: center;
   }
 
-  .cumple-aviso { align-self: center; margin-left: 0; }
-
-  .cumple-photo-frame {
-    width: min(280px, 70vw);
-    height: min(300px, 36vh);
+  .cumple-aviso {
+    align-self: center;
+    margin: 0 0 clamp(4px, 1.2dvh, 14px);
+    padding: 4px 14px;
+    font-size: min(16px, 1.9dvh);
   }
 
+  .cumple-photo-frame {
+    width: min(280px, 70vw, 30dvh);
+    height: min(300px, 32dvh);
+  }
+
+  .cumple-hashtag { margin-top: clamp(8px, 2dvh, 24px); }
+
   .cumple-right h2 {
-    margin: 16px 0 18px;
-    font-size: clamp(54px, 13vw, 78px);
+    margin: clamp(4px, 1.2dvh, 16px) 0 clamp(8px, 1.8dvh, 18px);
+    font-size: min(clamp(54px, 13vw, 78px), 8dvh);
     line-height: 0.9;
     letter-spacing: -2px;
   }
 
   .cumple-right h2.cumple-titulo-manana {
-    font-size: clamp(34px, 8vw, 50px);
+    font-size: min(clamp(34px, 8vw, 50px), 4.6dvh);
+    margin-bottom: clamp(8px, 1.8dvh, 18px);
   }
 
   .cumple-name-box {
     width: min(360px, 88vw);
     margin-left: 0;
-    font-size: clamp(24px, 6vw, 32px);
+    padding: clamp(6px, 1.2dvh, 14px) 16px;
+    font-size: min(clamp(24px, 6vw, 32px), 3.6dvh);
   }
 
-  .cumple-message { margin: 22px 0 6px; font-size: 20px; }
-  .cumple-firma { font-size: 25px; }
+  .cumple-message { margin: clamp(6px, 1.8dvh, 22px) 0 4px; font-size: min(20px, 2.3dvh); }
+  .cumple-firma { font-size: min(25px, 2.9dvh); }
 
   .cumple-balloons {
     top: -58px;
@@ -660,18 +679,18 @@ body.cumple-modal-open {
     font-size: 32px;
   }
 
-  .cumple-left { padding: 58px 20px 10px; }
-  .cumple-right { padding: 6px 20px 34px; }
+  .cumple-left { padding: clamp(44px, 7dvh, 58px) 20px clamp(4px, 1dvh, 10px); }
+  .cumple-right { padding: 4px 20px clamp(14px, 3dvh, 30px); }
 
   .cumple-photo-frame {
-    width: min(240px, 68vw);
-    height: min(260px, 33vh);
+    width: min(240px, 66vw, 28dvh);
+    height: min(260px, 30dvh);
   }
 
   .cumple-hashtag {
     width: min(280px, 77vw);
-    margin-top: 17px;
-    padding: 8px 9px;
+    margin-top: clamp(8px, 1.8dvh, 17px);
+    padding: 6px 9px;
     font-size: 13px;
   }
 
@@ -679,21 +698,20 @@ body.cumple-modal-open {
   .cumple-hashtag::after { right: -21px; border-bottom-width: 18px; border-right-width: 18px; }
 
   .cumple-right h2 {
-    margin: 10px 0 18px;
-    font-size: clamp(46px, 14vw, 62px);
+    font-size: min(clamp(46px, 14vw, 62px), 7.5dvh);
     letter-spacing: -1px;
   }
 
-  .cumple-right h2.cumple-titulo-manana { font-size: clamp(30px, 9vw, 40px); }
+  .cumple-right h2.cumple-titulo-manana { font-size: min(clamp(30px, 9vw, 40px), 4.4dvh); }
 
   .cumple-name-box {
     width: min(320px, 83vw);
-    padding: 10px 10px;
-    font-size: clamp(23px, 7vw, 30px);
+    padding: clamp(6px, 1.1dvh, 10px) 10px;
+    font-size: min(clamp(23px, 7vw, 30px), 3.4dvh);
   }
 
-  .cumple-message { margin: 22px 0 6px; font-size: 18px; }
-  .cumple-firma { font-size: 23px; }
+  .cumple-message { font-size: min(18px, 2.2dvh); }
+  .cumple-firma { font-size: min(23px, 2.8dvh); }
 
   .cumple-balloons { top: -55px; right: -10px; transform: scale(0.58); }
 

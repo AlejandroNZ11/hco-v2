@@ -453,8 +453,9 @@ Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y
         <Outlet />
       </main>
 
-      {/* Saludo de cumpleaños: el día anterior y el mismo día (carrusel si hay varios) */}
-      {authUser && <ModalCumple />}
+      {/* Saludo de cumpleaños: el día anterior y el mismo día (carrusel si hay varios).
+          Sale CADA VEZ que se entra al menú (la key fuerza a volver a montarlo). */}
+      {authUser && isMenuPage && <ModalCumple key={location.key} />}
 
       {showLogoutModal && (
         <>

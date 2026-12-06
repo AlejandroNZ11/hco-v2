@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { obtenerCumpleanosHoyYManana, fuentesFotoCumple, claveDiaPeru } from '../../services/cumpleanosService';
+import { obtenerCumpleanosHoyYManana, fuentesFotoCumple } from '../../services/cumpleanosService';
+import FuegosArtificiales from './FuegosArtificiales';
 import './ModalCumple.css';
 
 const AUTO_AVANCE_MS = 7000;
@@ -40,23 +41,18 @@ function FotoCumple({ url, alt }) {
 /**
  * Modal de cumpleaños: sale el día ANTERIOR ("Mañana es el cumpleaños de…") y el MISMO día
  * ("Happy Birthday"). Si hay varias personas se muestra como carrusel.
- * Se muestra una vez por día por usuario (al cerrarlo no vuelve a salir hasta el día siguiente).
+ * Se muestra cada vez que se entra al menú (lo monta MainLayout).
  */
 export default function ModalCumple() {
   const [cumpleaneros, setCumpleaneros] = useState([]);
   const [abierto, setAbierto] = useState(false);
   const [actual, setActual] = useState(0);
   const [pausado, setPausado] = useState(false);
-  const storageKeyRef = useRef('');
 
   useEffect(() => {
     let cancelado = false;
     const user = leerAuthUser();
     if (!user) return undefined;
-
-    const usuarioKey = String(user.dni || user.usuario || user.id || user.nombre || 'usuario').trim();
-    storageKeyRef.current = `hco_modal_cumple_${claveDiaPeru()}_${usuarioKey}`;
-    if (localStorage.getItem(storageKeyRef.current)) return undefined;
 
     obtenerCumpleanosHoyYManana()
       .then((lista) => {
@@ -74,7 +70,6 @@ export default function ModalCumple() {
 
   const cerrar = useCallback(() => {
     setAbierto(false);
-    if (storageKeyRef.current) localStorage.setItem(storageKeyRef.current, '1');
   }, []);
 
   const ir = useCallback((delta) => {
@@ -117,8 +112,10 @@ export default function ModalCumple() {
     >
       <div className="cumple-bg-anim" aria-hidden="true">
         {['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map(b => <span key={b} className={`cumple-bg-balloon ${b}`} />)}
-        {['f1', 'f2', 'f3'].map(f => <span key={f} className={`cumple-firework ${f}`} />)}
       </div>
+
+      {/* Fuegos artificiales: suben y explotan (por delante, sin bloquear clics) */}
+      <FuegosArtificiales className="cumple-fuegos" />
 
       <div
         className="cumple-stage"
@@ -129,10 +126,6 @@ export default function ModalCumple() {
           <button className="cumple-close" type="button" onClick={cerrar} aria-label="Cerrar">&times;</button>
 
           <div className="cumple-doodles" aria-hidden="true" />
-
-          <div className="cumple-card-effects" aria-hidden="true">
-            {['f1', 'f2', 'f3'].map(f => <span key={f} className={`cumple-firework ${f}`} />)}
-          </div>
 
           <div className="cumple-left">
             <div className="cumple-photo-frame">

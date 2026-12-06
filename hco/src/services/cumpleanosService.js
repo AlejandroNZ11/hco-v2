@@ -43,7 +43,7 @@ const cumpleEnFecha = (cumple, { anio, mes, dia }) => {
 export const formatearNombreCumple = (nombreCompleto) => {
   const texto = String(nombreCompleto || '').trim();
   if (!texto) return 'Usuario';
-  const titulo = (v) => v.toLowerCase().replace(/(^|\s)([a-záéíóúñü])/g, (_, s, l) => s + l.toUpperCase());
+  const titulo = (v) => v.toLowerCase().replace(/(^|[\s-])([a-záéíóúñü])/g, (_, s, l) => s + l.toUpperCase());
   if (texto.includes(',')) {
     const [ape = '', nom = ''] = texto.split(',');
     const apellido = ape.trim().split(/\s+/)[0] || '';
@@ -107,6 +107,8 @@ export const obtenerCumpleanosHoyYManana = async () => {
       cuando
     });
   });
+
+  console.info(`[Cumpleaños] hoy: ${resultado.filter(r => r.cuando === 'hoy').length}, mañana: ${resultado.filter(r => r.cuando === 'manana').length}`);
 
   // Primero los de hoy, luego los de mañana; dentro de cada grupo por nombre
   return resultado.sort((a, b) =>

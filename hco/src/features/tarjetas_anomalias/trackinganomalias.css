@@ -536,7 +536,14 @@
       transition: all 0.2s ease;
     }
 
-    .btn-tabla-cerrar:hover {
+    .btn-tabla-cerrar:disabled {
+      background: #f1f5f9;
+      color: #94a3b8;
+      border-color: #e2e8f0;
+      cursor: not-allowed;
+    }
+
+    .btn-tabla-cerrar:hover:not(:disabled) {
       background: #16a34a;
       color: #ffffff;
       border-color: #16a34a;

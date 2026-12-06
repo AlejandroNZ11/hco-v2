@@ -6,10 +6,13 @@
 // fecha planificada vigente (3ª ?? 2ª ?? 1ª) ya pasó (Atrasado) o vence entre hoy y hoy + DIAS_EN_PROCESO
 // (En proceso). MANTENIMIENTO queda fuera.
 //
+// Responsable de cada tarjeta (en este orden, el primero que tenga):
+//   1) responsable_cierre  2) usuario_asignado (dueño de la zona)  3) usuario_registro
+//
 // A quién va:
-//   - Lista base (secreto ANOMALIA_CORREOS_REPORTE, separada por comas).
-//   - Jefe directo (empleados.jefe_directo_id → correo_3m y correo_ceva si tiene, solo si está "Activo") del responsable
-//     de cada tarjeta ATRASADA.
+//   - Lista base (secreto ANOMALIA_CORREOS_REPORTE, separada por comas) + SIEMPRE.
+//   - El RESPONSABLE de cada tarjeta del reporte (atrasada o en proceso): correo_3m y correo_ceva, si está "Activo".
+//   - El JEFE DIRECTO (empleados.jefe_directo_id) del responsable de cada tarjeta ATRASADA, si está "Activo".
 //
 // Seguridad: la función no usa JWT; solo responde si llega la cabecera x-cron-secret igual al
 // secreto REPORTE_ANOMALIAS_CRON_SECRET.
@@ -109,6 +112,8 @@ interface Anomalia {
   responsable_cierre_id: string | null;
   usuario_asignado: string | null;
   usuario_asignado_id: string | null;
+  usuario_registro: string | null;
+  usuario_registro_id: string | null;
   fecha_planificada: string | null;
   segunda_fecha_planificada: string | null;
   tercera_fecha_planificada_elevacion: string | null;
@@ -127,8 +132,9 @@ interface Item {
 }
 
 interface Lider {
-  jefe: string;
-  correos: string[]; // correo_3m y/o correo_ceva; vacío = falta correo / jefe inactivo / sin jefe
+  jefe: string; // nombre de la persona
+  rol: string; // "Responsable" o "Jefe directo de …"
+  correos: string[]; // correo_3m y/o correo_ceva; vacío = falta correo / inactivo / sin jefe
   motivo?: string;
 }
 
@@ -281,14 +287,14 @@ function construirHtml(p: {
           const borde = ultimo ? "" : `border-bottom:1px solid ${C.bordeSuave};`;
           return l.correos.length
             ? `<tr><td style="${F}padding:10px 14px;${borde}font-size:13px;line-height:18px;color:${C.texto};">
-                 <b>${esc(l.jefe)}</b><br>${l.correos.map((c) => `<a href="mailto:${esc(c)}" style="color:#2563eb;text-decoration:none;font-size:12px;">${esc(c)}</a>`).join(` <span style="color:${C.muted};font-size:12px;">·</span> `)}
+                 <b>${esc(l.jefe)}</b> <span style="color:${C.muted};font-size:12px;">· ${esc(l.rol)}</span><br>${l.correos.map((c) => `<a href="mailto:${esc(c)}" style="color:#2563eb;text-decoration:none;font-size:12px;">${esc(c)}</a>`).join(` <span style="color:${C.muted};font-size:12px;">·</span> `)}
                </td></tr>`
             : `<tr><td bgcolor="${TONO.rojo.bg}" style="${F}padding:10px 14px;${borde}background-color:${TONO.rojo.bg};font-size:13px;line-height:18px;color:${TONO.rojo.fg};">
-                 <b>⚠️ ${esc(l.jefe)}</b><br><span style="font-size:12px;">${esc(l.motivo ?? "sin correo")}</span>
+                 <b>⚠️ ${esc(l.jefe)}</b> <span style="font-size:12px;">· ${esc(l.rol)}</span><br><span style="font-size:12px;">${esc(l.motivo ?? "sin correo")}</span>
                </td></tr>`;
         })
         .join("")
-    : `<tr><td style="${F}padding:12px 14px;font-size:13px;color:${TONO.verde.fg};background-color:${TONO.verde.bg};">✓ No hay líderes con anomalías atrasadas.</td></tr>`;
+    : `<tr><td style="${F}padding:12px 14px;font-size:13px;color:${TONO.verde.fg};background-color:${TONO.verde.bg};">✓ No hay tarjetas atrasadas ni por vencer: no hay responsables a quienes avisar.</td></tr>`;
 
   let secciones = "";
   for (const t of tipos) secciones += tablaSeccion(t, true, t === "operacion" ? "Sin afectación al Radar QHSE" : "", grupos.atrasado[t], hoy);
@@ -365,7 +371,7 @@ function construirHtml(p: {
 
   <!-- Líderes -->
   <tr><td class="px" style="padding:0 28px 22px;">
-    <div style="${F}font-size:13px;line-height:18px;font-weight:700;color:${C.texto};padding-bottom:8px;">Líderes con anomalías atrasadas</div>
+    <div style="${F}font-size:13px;line-height:18px;font-weight:700;color:${C.texto};padding-bottom:8px;">Responsables y jefes directos notificados</div>
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:separate;border:1px solid ${C.borde};border-radius:10px;overflow:hidden;">
       ${lideresHtml}
     </table>
@@ -406,6 +412,19 @@ async function enviarGmail(para: string[], asunto: string, html: string, texto: 
   });
 }
 
+/* ════════════════════════════ RESPONSABLE ════════════════════════════ */
+
+/** Responsable de la tarjeta: responsable de cierre → dueño de la zona (usuario_asignado) → quien la registró. */
+const responsableDe = (a: Anomalia) => {
+  const opciones = [
+    { nombre: a.responsable_cierre, id: a.responsable_cierre_id },
+    { nombre: a.usuario_asignado, id: a.usuario_asignado_id },
+    { nombre: a.usuario_registro, id: a.usuario_registro_id },
+  ];
+  const r = opciones.find((o) => o.id || String(o.nombre ?? "").trim());
+  return { nombre: String(r?.nombre ?? "").trim(), id: String(r?.id ?? "") };
+};
+
 /* ════════════════════════════ FUNCIÓN ════════════════════════════ */
 
 Deno.serve(async (req) => {
@@ -437,7 +456,7 @@ Deno.serve(async (req) => {
         .from("tarjetas_anomalias")
         .select(
           "id_anomalia,tipo_tarjeta,ubicacion,zona_asignada,descripcion,estado,responsable_cierre,responsable_cierre_id," +
-            "usuario_asignado,usuario_asignado_id,fecha_planificada,segunda_fecha_planificada,tercera_fecha_planificada_elevacion",
+            "usuario_asignado,usuario_asignado_id,usuario_registro,usuario_registro_id,fecha_planificada,segunda_fecha_planificada,tercera_fecha_planificada_elevacion",
         )
         .in("estado", ["EN PROCESO", "ATRASADO", "FUTURO"])
         .order("id", { ascending: true })
@@ -474,8 +493,11 @@ Deno.serve(async (req) => {
         ubicacion: a.ubicacion ?? "",
         zona: a.zona_asignada ?? "",
         descripcion: a.descripcion ?? "",
-        responsable: a.responsable_cierre || a.usuario_asignado || "",
-        responsableId: a.responsable_cierre_id || a.usuario_asignado_id || "",
+        // Orden: responsable de cierre → dueño de la zona → quien registró (nombre e id de la MISMA persona)
+        ...(() => {
+          const r = responsableDe(a);
+          return { responsable: r.nombre, responsableId: r.id };
+        })(),
         fechaPlan,
         atrasado,
       };
@@ -492,9 +514,9 @@ Deno.serve(async (req) => {
       x.idAnomalia.localeCompare(y.idAnomalia, "es", { numeric: true });
     for (const g of Object.values(grupos)) for (const lista of Object.values(g)) lista.sort(ordenar);
 
-    // ── Jefes directos de los responsables con tarjetas ATRASADAS ──
-    const atrasadas = Object.values(grupos.atrasado).flat();
-    const idsResp = [...new Set(atrasadas.map((i) => i.responsableId).filter(Boolean))];
+    // ── Responsables (todas las tarjetas del reporte) y jefes directos (solo de las ATRASADAS) ──
+    const listadas = [...Object.values(grupos.atrasado).flat(), ...Object.values(grupos.enProceso).flat()];
+    const idsResp = [...new Set(listadas.map((i) => i.responsableId).filter(Boolean))];
 
     const empleados = new Map<string, { id: string; nombre: string; jefe_directo_id: string | null; correo_3m: string | null; correo_ceva: string | null; estado: string | null }>();
     const cargarEmpleados = async (ids: string[]) => {
@@ -512,34 +534,56 @@ Deno.serve(async (req) => {
     await cargarEmpleados(idsResp);
     await cargarEmpleados(idsResp.map((id) => empleados.get(id)?.jefe_directo_id ?? "").filter(Boolean));
 
+    const correosDe = (e: { correo_3m: string | null; correo_ceva: string | null }) =>
+      [...new Set([e.correo_3m, e.correo_ceva].map((c) => String(c ?? "").trim().toLowerCase()).filter((c) => c.includes("@")))];
+
     const lideresMap = new Map<string, Lider>();
-    for (const it of atrasadas) {
+    const agregar = (clave: string, l: Lider) => {
+      if (!lideresMap.has(clave)) lideresMap.set(clave, l);
+    };
+    for (const it of listadas) {
       const resp = it.responsableId ? empleados.get(it.responsableId) : undefined;
       if (!resp) {
-        lideresMap.set("sinresp:" + normalizar(it.responsable), {
+        agregar("sinresp:" + normalizar(it.responsable), {
           jefe: it.responsable || "Sin responsable",
+          rol: "Responsable",
           correos: [],
           motivo: "responsable no encontrado en empleados",
         });
         continue;
       }
+
+      // 1) El responsable
+      const correosResp = correosDe(resp);
+      if (normalizar(resp.estado) !== "activo") {
+        agregar("resp:" + resp.id, { jefe: resp.nombre, rol: "Responsable", correos: [], motivo: "responsable no está Activo" });
+      } else if (!correosResp.length) {
+        agregar("resp:" + resp.id, { jefe: resp.nombre, rol: "Responsable", correos: [], motivo: "responsable sin correo_3m ni correo_ceva" });
+      } else {
+        agregar("resp:" + resp.id, { jefe: resp.nombre, rol: "Responsable", correos: correosResp });
+      }
+
+      // 2) Su jefe directo, solo si la tarjeta está atrasada
+      if (!it.atrasado) continue;
+      const rolJefe = `Jefe directo de ${resp.nombre}`;
       const jefe = resp.jefe_directo_id ? empleados.get(resp.jefe_directo_id) : undefined;
       if (!jefe) {
-        lideresMap.set("sinjefe:" + resp.id, { jefe: resp.nombre, correos: [], motivo: "no tiene jefe directo asignado" });
+        agregar("sinjefe:" + resp.id, { jefe: resp.nombre, rol: "Sin jefe directo", correos: [], motivo: "no tiene jefe directo asignado" });
         continue;
       }
-      const correos = [...new Set([jefe.correo_3m, jefe.correo_ceva]
-        .map((c) => String(c ?? "").trim().toLowerCase())
-        .filter((c) => c.includes("@")))];
+      const correosJefe = correosDe(jefe);
       if (normalizar(jefe.estado) !== "activo") {
-        lideresMap.set("inactivo:" + jefe.id, { jefe: jefe.nombre, correos: [], motivo: "jefe directo no está Activo" });
-      } else if (!correos.length) {
-        lideresMap.set("sincorreo:" + jefe.id, { jefe: jefe.nombre, correos: [], motivo: "jefe directo sin correo_3m ni correo_ceva" });
+        agregar("jefe:" + jefe.id, { jefe: jefe.nombre, rol: rolJefe, correos: [], motivo: "jefe directo no está Activo" });
+      } else if (!correosJefe.length) {
+        agregar("jefe:" + jefe.id, { jefe: jefe.nombre, rol: rolJefe, correos: [], motivo: "jefe directo sin correo_3m ni correo_ceva" });
       } else {
-        lideresMap.set("jefe:" + jefe.id, { jefe: jefe.nombre, correos });
+        agregar("jefe:" + jefe.id, { jefe: jefe.nombre, rol: rolJefe, correos: correosJefe });
       }
     }
-    const lideres = [...lideresMap.values()].sort((a, b) => a.jefe.localeCompare(b.jefe, "es"));
+    // Responsables primero, luego jefes; cada grupo por nombre
+    const lideres = [...lideresMap.values()].sort(
+      (a, b) => Number(a.rol !== "Responsable") - Number(b.rol !== "Responsable") || a.jefe.localeCompare(b.jefe, "es"),
+    );
 
     // ── Destinatarios ──
     const destinatarios = soloA.length

@@ -507,6 +507,13 @@ function TrackingAnomaliasContenido() {
                 paginadas.map((a, idx) => {
                   const pendiente = a._estado === ESTADO_PENDIENTE_ENVIO;
                   const puedeCerrar = puedeCerrarAnomalia(a, currentUser);
+                  const motivoNoCierre = (x) => {
+                    if (x._estado === 'CERRADO') return 'Anomalía ya cerrada';
+                    if (x._estado === 'CANCELADO') return 'Anomalía cancelada';
+                    if (pendiente) return 'Pendiente de envío: se podrá cerrar cuando se sincronice';
+                    if (x._estado !== 'EN PROCESO' && x._estado !== 'ATRASADO') return 'Se puede cerrar cuando esté EN PROCESO o ATRASADO';
+                    return `Solo pueden cerrarla: ${[x.responsable_cierre, x.usuario_asignado, x.usuario_registro].filter(Boolean).join(', ') || 'el responsable'}`;
+                  };
                   const nFecha = numeroFechaVigente(a);
                   return (
                     <tr key={a.id} className={pendiente ? 'fila-pendiente' : ''}>
@@ -533,11 +540,16 @@ function TrackingAnomaliasContenido() {
                       </td>
                       <td>
                         <div className="acciones-cell">
-                          {puedeCerrar && (
-                            <button type="button" className="btn-tabla-cerrar" onClick={() => abrir(a, 'cierre')} title="Cerrar anomalía">
-                              <FaCheckCircle />
-                            </button>
-                          )}
+                          {/* Siempre visible: habilitado solo para quien puede cerrarla; si no, en gris con el motivo */}
+                          <button
+                            type="button"
+                            className="btn-tabla-cerrar"
+                            onClick={() => abrir(a, 'cierre')}
+                            disabled={!puedeCerrar}
+                            title={puedeCerrar ? 'Cerrar anomalía' : motivoNoCierre(a)}
+                          >
+                            <FaCheckCircle />
+                          </button>
                           <button
                             type="button"
                             className="btn-tabla-editar"

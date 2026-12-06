@@ -147,14 +147,20 @@ export const esMismaPersona = (usuario, id, nombre) => {
   return Boolean(n) && (n === normalizar(usuario.nombre) || n === normalizar(usuario.usuario));
 };
 
-/** Cierra la tarjeta el responsable de cierre (principal) o el dueño de la zona (secundario). */
+/**
+ * Pueden cerrar la tarjeta (EN PROCESO / ATRASADO):
+ *   1) el responsable de cierre (principal; por defecto el dueño de la zona, se puede cambiar en el análisis)
+ *   2) el dueño de la zona (usuario_asignado)
+ *   3) quien la registró (usuario_registro)
+ */
 export const puedeCerrarAnomalia = (item, usuario) => {
   if (!item || esPendienteEnvio(item)) return false;
   const est = estadoVisualAnomalia(item);
   if (est !== 'EN PROCESO' && est !== 'ATRASADO') return false;
   return (
     esMismaPersona(usuario, item.responsable_cierre_id, item.responsable_cierre) ||
-    esMismaPersona(usuario, item.usuario_asignado_id, item.usuario_asignado)
+    esMismaPersona(usuario, item.usuario_asignado_id, item.usuario_asignado) ||
+    esMismaPersona(usuario, item.usuario_registro_id, item.usuario_registro)
   );
 };
 

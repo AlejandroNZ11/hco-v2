@@ -1195,7 +1195,7 @@ function RegistroAnomaliaContenido() {
                   {estadoGuardado === 'CANCELADO'
                     ? 'La anomalía fue cancelada.'
                     : estadoGuardado === 'EN PROCESO' || estadoGuardado === 'ATRASADO'
-                      ? `Solo puede cerrarla ${form.responsable_cierre || 'el responsable de cierre'} o ${form.usuario_asignado || 'el dueño de la zona'}.`
+                      ? `Solo puede cerrarla ${form.responsable_cierre || 'el responsable de cierre'} (responsable), ${form.usuario_asignado || 'el dueño de la zona'} o ${form.usuario_registro || 'quien la registró'}.`
                       : 'El cierre se habilita cuando la anomalía tiene fecha planificada (EN PROCESO o ATRASADO).'}
                 </div>
               )}

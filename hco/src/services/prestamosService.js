@@ -232,9 +232,12 @@ const construirDatosPrestamo = (payload, ahoraISO, { empresaId, areaFinal }) => 
   if (esClienteRecoge) {
     dniConductorFinal = null;
     const metaRecoge = [];
+    if (payload.cliente_nombre && String(payload.cliente_nombre).trim()) {
+      metaRecoge.push(`[CLIENTE RECOGE: ${String(payload.cliente_nombre).trim().toUpperCase()}]`);
+    }
     if (payload.conductor_nombre) metaRecoge.push(`[CONDUCTOR RECOGE: ${payload.conductor_nombre.trim().toUpperCase()}]`);
     if (nroPlacaFinal) metaRecoge.push(`[PLACA RECOGE: ${nroPlacaFinal}]`);
-    nroPlacaFinal = null; 
+    nroPlacaFinal = null;
 
     const prefixRecoge = metaRecoge.join(' ');
     observacionFinal = observacionFinal ? `${prefixRecoge} - ${observacionFinal}` : prefixRecoge;
@@ -457,7 +460,8 @@ export const crearFormateadorPrestamos = (maestros = {}) => {
       empresa_transporte_nombre: empMap[String(row.empresa_transporte_id)] || (row.empresa_transporte_id === 0 ? 'OTHER' : ''),
       conductor_nombre: conductorFinal || '-',
       conductor_retorno_nombre: condMap[String(row.conductor_retorno)] || row.conductor_retorno || '',
-      cliente_nombre: cliMap[String(row.cliente_id)] || '',
+      cliente_nombre: cliMap[String(row.cliente_id)]
+        || ((row.observacion_salida || '').match(/\[CLIENTE RECOGE:\s*([^\]]+)\]/i)?.[1]?.trim() ?? ''),
       tipo_paleta_nombre: tipMap[String(row.tipo_paleta_id)] || '',
       area_registrador: areaRegistradorFinal || '-',
       fecha_retorno_calculada: fechaRetornoDate ? fechaRetornoDate.toISOString() : null,

@@ -144,6 +144,13 @@ function ModalPrestamoContenido() {
   const cantPaletasNum = formData.nr_paletas === '' ? 0 : Number(formData.nr_paletas);
   const sinSalidaPallet = formData.nr_paletas === '' || cantPaletasNum === 0;
 
+  // OUTBOUND PRINCIPAL: el cliente "OTHER" no debe aparecer ni poder agregarse
+  const esClienteOther = (nombre) => String(nombre || '').trim().toUpperCase() === 'OTHER';
+  const clientesSinOther = useMemo(
+    () => clientes.filter(c => !esClienteOther(c.nombre_cliente)),
+    [clientes]
+  );
+
   const conductoresFiltradosPorEmpresa = useMemo(() => {
     if (!formData.empresa_transporte_id) return conductores;
     return conductores.filter(c => String(c.empresa_id) === String(formData.empresa_transporte_id));
@@ -280,7 +287,7 @@ function ModalPrestamoContenido() {
     const buscado = normalizar(valorEscrito);
 
     // Buscar coincidencia exacta en la lista de clientes de la base de datos
-    const clienteValido = clientes.find(
+    const clienteValido = clientesSinOther.find(
       c => normalizar(c.nombre_cliente) === buscado
     );
 
@@ -432,7 +439,7 @@ function ModalPrestamoContenido() {
     }
     }
 
-    if (esOutboundRetail && !formData.cliente_nombre.trim()) {
+    if ((esOutboundRetail || esClienteRecoge) && !formData.cliente_nombre.trim()) {
       return mostrarAviso('warning', 'Falta cliente', 'Indique el Cliente.');
     }
     if (esOutboundPrincipal) {
@@ -440,7 +447,7 @@ function ModalPrestamoContenido() {
         return mostrarAviso('warning', 'Falta cliente', 'Seleccione al menos un Cliente válido de la lista.');
       }
       const catalogoValido = new Set(
-        clientes.map(c => String(c.nombre_cliente || '').trim().toUpperCase())
+        clientesSinOther.map(c => String(c.nombre_cliente || '').trim().toUpperCase())
       );
       if (clientesSeleccionados.some(cli => !catalogoValido.has(cli))) {
         return mostrarAviso('warning', 'Cliente no válido', 'Solo se permiten clientes registrados en la base de datos.');
@@ -459,9 +466,10 @@ function ModalPrestamoContenido() {
       }
     }
 
-    // 1. Obtener el cliente_id para OUTBOUND RETAIL
+    // 1. Obtener el cliente_id para OUTBOUND RETAIL / CLIENTE RECOGE
+    //    (en CLIENTE RECOGE se permite texto libre: si no está en catálogo queda en la observación)
     let clienteIdFinal = null;
-    if (esOutboundRetail && formData.cliente_nombre.trim()) {
+    if ((esOutboundRetail || esClienteRecoge) && formData.cliente_nombre.trim()) {
       const normalizar = (str) => String(str || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       const buscado = normalizar(formData.cliente_nombre);
       
@@ -521,7 +529,8 @@ function ModalPrestamoContenido() {
       const payloadEnvio = {
         ...formData,
         despachador: despachadorInicial,
-        cliente_id: esOutboundRetail ? clienteIdFinal : null,
+        cliente_id: (esOutboundRetail || esClienteRecoge) ? clienteIdFinal : null,
+        cliente_nombre: esClienteRecoge ? formData.cliente_nombre.trim().toUpperCase() : formData.cliente_nombre,
         tipo_paleta_id: esOutboundRetail ? (formData.tipo_paleta_id ? Number(formData.tipo_paleta_id) : null) : null,
         retorno: esClienteRecoge ? 'NO' : formData.retorno,
         clientes_multiples: esOutboundPrincipal ? clientesSeleccionados : null,
@@ -760,8 +769,8 @@ function ModalPrestamoContenido() {
               </div>
             )}
 
-            {/* Clientes OUTBOUND RETAIL */}
-            {esOutboundRetail && (
+            {/* Cliente OUTBOUND RETAIL / CLIENTE RECOGE (lista o texto libre) */}
+            {(esOutboundRetail || esClienteRecoge) && (
               <div className="field-p field-manual-p">
                 <div className="label-head-p">
                   <label>Cliente</label>
@@ -771,7 +780,7 @@ function ModalPrestamoContenido() {
                   list="listaCli"
                   value={formData.cliente_nombre}
                   onChange={e => setFormData({ ...formData, cliente_nombre: e.target.value.toUpperCase() })}
-                  placeholder="Buscar o escribir cliente..."
+                  placeholder={esClienteRecoge ? "Elija de la lista o escriba el cliente..." : "Buscar o escribir cliente..."}
                   autoComplete="off"
                   required
                 />
@@ -813,7 +822,7 @@ function ModalPrestamoContenido() {
                   </button>
                 </div>
                 <datalist id="listaCli">
-                  {clientes.map(cli => <option key={cli.id} value={cli.nombre_cliente} />)}
+                  {clientesSinOther.map(cli => <option key={cli.id} value={cli.nombre_cliente} />)}
                 </datalist>
 
                 <div className="clientes-chips-box">

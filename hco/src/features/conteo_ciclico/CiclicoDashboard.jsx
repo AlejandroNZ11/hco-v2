@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FaArrowLeft, FaSyncAlt, FaFileExport, FaBoxes, FaCheckCircle, FaArrowDown, FaArrowUp, FaChartPie, FaChartBar, FaListUl,
-  FaChevronLeft, FaChevronRight, FaTrophy, FaBullseye, FaBalanceScale,
+  FaChevronLeft, FaChevronRight, FaTrophy, FaBullseye, FaBalanceScale, FaMinusCircle, FaQuestionCircle,
 } from 'react-icons/fa';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import { diaLocal, diaCorto, conciliarAs400 } from '../../services/conciliacionService';
@@ -13,13 +13,16 @@ import './ciclico.css';
 
 const POR_PAGINA = 50;
 
-// Estados del dashboard: conforme verde · faltante rojo · sobrante amarillo (siempre con ícono + texto)
+// Estados del dashboard: conforme verde · faltante rojo · sobrante amarillo · no contado plomo ·
+// no en AS400 violeta (siempre con ícono + texto)
 const EST = {
   ok: { texto: 'Conforme', plural: 'SKU conciliados', color: '#16a34a', tinta: '#15803d', fondo: '#dcfce7', Icono: FaCheckCircle },
   fal: { texto: 'Faltante', plural: 'SKU faltantes', color: '#dc2626', tinta: '#b91c1c', fondo: '#fee2e2', Icono: FaArrowDown },
   sob: { texto: 'Sobrante', plural: 'SKU sobrantes', color: '#eab308', tinta: '#a16207', fondo: '#fef9c3', Icono: FaArrowUp },
+  noc: { texto: 'No contado', plural: 'SKU no contados', color: '#94a3b8', tinta: '#475569', fondo: '#e2e8f0', Icono: FaMinusCircle },
+  nas: { texto: 'No en AS400', plural: 'SKU no en AS400', color: '#8b5cf6', tinta: '#6d28d9', fondo: '#ede9fe', Icono: FaQuestionCircle },
 };
-const ORDEN = ['ok', 'fal', 'sob'];
+const ORDEN = ['ok', 'fal', 'sob', 'noc', 'nas'];
 
 const soles = (v) => (v === null || v === undefined ? '—' : `S/ ${Number(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const numero = (v) => (v === null || v === undefined ? '' : Number(v).toLocaleString('es-PE', { maximumFractionDigits: 3 }));
@@ -28,9 +31,10 @@ const pctTxt = (p, t) => `${pct(p, t).toLocaleString('es-PE', { maximumFractionD
 
 /** Valor de la diferencia separado en faltante / sobrante (siempre positivo). */
 function valorizar(f) {
-  const vFal = f.dif !== null && f.dif < 0 && f.valorUnit !== null ? Math.abs(f.difValor) : 0;
-  const vSob = f.dif !== null && f.dif > 0 && f.valorUnit !== null ? f.difValor : 0;
-  return { ...f, vFal, vSob, impacto: vFal + vSob, sinValor: f.valorUnit === null };
+  const vFal = f.estado === 'fal' && f.difValor !== null ? Math.abs(f.difValor) : 0;
+  const vSob = f.estado === 'sob' && f.difValor !== null ? f.difValor : 0;
+  // Los "No en AS400" nunca tienen valorizado: no se avisan como faltos de valor
+  return { ...f, vFal, vSob, impacto: vFal + vSob, sinValor: f.valorUnit === null && f.estado !== 'nas' };
 }
 
 function EstadoChip({ estado }) {
@@ -98,11 +102,8 @@ function Donut({ conteos, total, filtro, onElegir }) {
         {ORDEN.map((k) => (
           <li key={k} className={filtro === k ? 'activo' : ''} onClick={() => onElegir(filtro === k ? 'all' : k)}>
             <span className="cd-punto" style={{ background: EST[k].color }} />
-            <span>
-              <b>{EST[k].texto}</b>
-              <br />
-              {conteos[k]} ({pctTxt(conteos[k], total)})
-            </span>
+            <b>{EST[k].texto}</b>
+            <span className="cd-leyenda-val">{conteos[k]} <small>({pctTxt(conteos[k], total)})</small></span>
           </li>
         ))}
       </ul>
@@ -140,13 +141,13 @@ function Barras({ items, onElegir }) {
 async function exportarDashboard(filas, ini, fin) {
   const XLSX = await import('xlsx');
   const hoja = XLSX.utils.aoa_to_sheet([
-    ['Fecha descarga', 'SKU', 'Descripción', 'UM', 'Valor unitario', 'Sistema AS400', 'Conteo HCO', 'Dif.', 'Valor inventario', 'Valor faltante', 'Valor sobrante', 'Estado'],
-    ...filas.map((f) => [
-      diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.valorUnit, f.stock, f.conteo, f.dif, f.valorInv,
+    ['N°', 'Fecha descarga', 'SKU', 'Descripción', 'UM', 'Valor unitario', 'Sistema AS400', 'Conteo HCO', 'Dif.', 'Valor inventario', 'Valor faltante', 'Valor sobrante', 'Estado'],
+    ...filas.map((f, i) => [
+      i + 1, diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.valorUnit, f.stock, f.conteo, f.dif, f.valorInv,
       f.vFal || null, f.vSob || null, EST[f.estado].texto,
     ]),
   ]);
-  hoja['!cols'] = [13, 14, 40, 7, 13, 13, 12, 9, 15, 14, 14, 11].map((wch) => ({ wch }));
+  hoja['!cols'] = [6, 13, 14, 40, 7, 13, 13, 12, 9, 15, 14, 14, 11].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Dashboard valorizado');
   XLSX.writeFile(libro, `Dashboard_Valorizado_${ini}_${fin}.xlsx`);
@@ -164,29 +165,31 @@ function Contenido() {
   const [aviso, setAviso] = useState(null);
   const { lineas, stock, cargando, actualizado, recientes, estadoRt, cargar } = useConciliacionEnVivo(rango, { enabled: usuario.esAdmin, onAviso: setAviso });
 
-  // Solo SKU conciliados (contados en HCO y con fecha de descarga AS400); los no contados no tienen estado
+  // Todos los SKU de los días con carga AS400: conciliados, no contados (solo AS400) y no en AS400 (solo HCO)
   const todas = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock) : []), [lineas, stock]);
-  const noContados = useMemo(() => todas.filter((f) => f.estado === 'sin').length, [todas]);
   const base = useMemo(() => {
     const q = sku.trim().toLowerCase();
     return todas
-      .filter((f) => f.estado !== 'sin')
       .filter((f) => !q || `${f.sku_code} ${f.sku_desc || ''}`.toLowerCase().includes(q))
       .map(valorizar);
   }, [todas, sku]);
 
   const resumen = useMemo(() => {
-    const r = { total: base.length, ok: 0, fal: 0, sob: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, sinValor: 0 };
+    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, sinValor: 0 };
     base.forEach((f) => {
       r[f.estado]++;
       r.vInv += f.valorInv || 0;
       if (f.estado === 'ok') r.vOk += f.valorInv || 0;
+      if (f.estado === 'noc') r.vNoc += f.valorInv || 0;
+      if (f.estado === 'nas' && f.conteo !== null) r.nasContados++;
       r.vFal += f.vFal;
       r.vSob += f.vSob;
       if (f.sinValor) r.sinValor++;
     });
-    // ERI: SKU conformes ÷ total de SKU conciliados contra el AS400
-    r.eri = r.total ? (r.ok * 100) / r.total : null;
+    // ERI: SKU conformes ÷ SKU contados (conformes + faltantes + sobrantes + contados que no están en
+    // el AS400). Los no contados no entran: aún no hay con qué comparar.
+    r.contados = r.ok + r.fal + r.sob + r.nasContados;
+    r.eri = r.contados ? (r.ok * 100) / r.contados : null;
     return r;
   }, [base]);
 
@@ -247,14 +250,16 @@ function Contenido() {
   }
 
   const tarjetas = [
-    { k: 'all', titulo: 'Total SKU', valor: resumen.total, sub: soles(resumen.vInv), detalle: 'valor inventario', clase: 'total', Icono: FaBoxes },
+    // Total y % solo de lo contado (conforme + faltante + sobrante + no en AS400 contado); los no contados van aparte
+    // (SKU contados y no contados: % sobre el total de SKU, avance del conteo)
+    { k: 'all', titulo: <>SKU contados <small>de {resumen.total}</small></>, valor: resumen.contados, pct: pct(resumen.contados, resumen.total), sub: soles(resumen.vInv), detalle: 'valor inventario', clase: 'total', Icono: FaBoxes },
     ...ORDEN.map((k) => ({
       k,
       titulo: EST[k].plural,
       valor: resumen[k],
-      pct: pct(resumen[k], resumen.total),
-      sub: soles(k === 'ok' ? resumen.vOk : k === 'fal' ? resumen.vFal : resumen.vSob),
-      detalle: k === 'ok' ? 'valor conciliado' : k === 'fal' ? 'valor faltante' : 'valor sobrante',
+      pct: k === 'noc' ? pct(resumen.noc, resumen.total) : pct(k === 'nas' ? resumen.nasContados : resumen[k], resumen.contados),
+      sub: k === 'nas' ? '—' : soles({ ok: resumen.vOk, fal: resumen.vFal, sob: resumen.vSob, noc: resumen.vNoc }[k]),
+      detalle: { ok: 'valor conciliado', fal: 'valor faltante', sob: 'valor sobrante', noc: 'valor sin contar', nas: 'sin valorizado AS400' }[k],
       clase: k,
       Icono: EST[k].Icono,
     })),
@@ -311,11 +316,8 @@ function Contenido() {
       {stock !== null && !stock.length && (
         <div className="cc-aviso warn">No hay stock AS400 cargado en este rango. Súbalo en <b>Conciliación → AS400</b> para ver el valorizado.</div>
       )}
-      {(noContados > 0 || resumen.sinValor > 0) && (
-        <div className="cc-aviso info">
-          {noContados > 0 && <>{noContados} SKU del AS400 aún no se contaron: no entran en el dashboard. </>}
-          {resumen.sinValor > 0 && <>{resumen.sinValor} SKU no tienen valorizado en el AS400 (se cuentan, pero suman S/ 0).</>}
-        </div>
+      {resumen.sinValor > 0 && (
+        <div className="cc-aviso info">{resumen.sinValor} SKU no tienen valorizado en el AS400 (se cuentan, pero suman S/ 0).</div>
       )}
 
       <section className="cd-tarjetas">
@@ -324,9 +326,13 @@ function Contenido() {
             <t.Icono className="cd-tarjeta-icono" aria-hidden="true" />
             <span className="cd-tarjeta-cuerpo">
               <span className="cd-tarjeta-titulo">{t.titulo}</span>
-              <span className="cd-tarjeta-num">{t.valor}</span>
-              {t.pct !== undefined && <span className="cd-tarjeta-pct">{t.pct.toLocaleString('es-PE', { maximumFractionDigits: 2 })}%</span>}
-              <span className="cd-tarjeta-sub" title={t.detalle}>{t.sub} <small>{t.detalle}</small></span>
+              <span className="cd-tarjeta-linea">
+                <span className="cd-tarjeta-num">{t.valor}</span>
+                {t.pct !== undefined && <span className="cd-tarjeta-pct">{t.pct.toLocaleString('es-PE', { maximumFractionDigits: 2 })}%</span>}
+              </span>
+            </span>
+            <span className="cd-tarjeta-pie">
+              <span className="cd-tarjeta-sub" title={`${t.sub} ${t.detalle}`}>{t.sub} <small>{t.detalle}</small></span>
               {t.pct !== undefined && (
                 <span className="cd-tarjeta-barra"><span style={{ width: `${t.pct}%` }} /></span>
               )}
@@ -339,8 +345,8 @@ function Contenido() {
             titulo: 'ERI',
             nombre: 'SKU AS400',
             valor: resumen.eri,
-            sub: `${resumen.ok} conformes / ${resumen.total} SKU`,
-            formula: 'ERI = SKU conformes ÷ total de SKU conciliados contra el AS400',
+            sub: `${resumen.ok} conformes / ${resumen.contados} SKU contados`,
+            formula: 'ERI = SKU conformes ÷ SKU contados (conformes + faltantes + sobrantes + contados que no están en el AS400). Los no contados no entran.',
             Icono: FaBullseye,
           },
           {
@@ -358,7 +364,9 @@ function Contenido() {
             <span className="cd-tarjeta-cuerpo">
               <span className="cd-tarjeta-titulo">{t.titulo} <small>· {t.nombre}</small></span>
               <span className="cd-tarjeta-num">{t.valor === null ? '—' : `${t.valor.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</span>
-              <span className="cd-tarjeta-sub">{t.sub}</span>
+            </span>
+            <span className="cd-tarjeta-pie">
+              <span className="cd-tarjeta-sub" title={t.sub}>{t.sub}</span>
               <span className="cd-tarjeta-barra"><span style={{ width: `${t.valor ?? 0}%` }} /></span>
             </span>
           </div>
@@ -382,6 +390,7 @@ function Contenido() {
               { clave: 'fal', etiqueta: 'Faltantes', valor: resumen.vFal, color: EST.fal.color, detalle: `${resumen.fal} SKU` },
               { clave: 'sob', etiqueta: 'Sobrantes', valor: resumen.vSob, color: EST.sob.color, detalle: `${resumen.sob} SKU` },
               { clave: 'ok', etiqueta: 'Conciliados', valor: resumen.vOk, color: EST.ok.color, detalle: `${resumen.ok} SKU · valor inventario` },
+              { clave: 'noc', etiqueta: 'No contados', valor: resumen.vNoc, color: EST.noc.color, detalle: `${resumen.noc} SKU · valor inventario AS400` },
             ]}
           />
           <div className="cd-neto">
@@ -423,6 +432,7 @@ function Contenido() {
           <table className="cc-tabla">
             <thead>
               <tr>
+                <th>N°</th>
                 {varios && <th>F. descarga</th>}
                 <th>SKU</th>
                 <th>Descripción</th>
@@ -438,17 +448,18 @@ function Contenido() {
             </thead>
             <tbody>
               {!visibles.length && (
-                <tr><td colSpan={varios ? 11 : 10} className="vacio">{lineas === null ? 'Consultando…' : 'No hay SKU con estos filtros.'}</td></tr>
+                <tr><td colSpan={varios ? 12 : 11} className="vacio">{lineas === null ? 'Consultando…' : 'No hay SKU con estos filtros.'}</td></tr>
               )}
-              {visibles.map((f) => (
-                <tr key={f.clave} className={recientes.has(f.clave) ? 'cc-flash' : ''}>
+              {visibles.map((f, i) => (
+                <tr key={f.clave} className={`${f.estado === 'noc' || f.estado === 'nas' ? `fila-${f.estado}` : ''} ${recientes.has(f.clave) ? 'cc-flash' : ''}`}>
+                  <td className="cc-correlativo">{(pag - 1) * POR_PAGINA + i + 1}</td>
                   {varios && <td>{diaCorto(f.dia)}</td>}
                   <td><b>{f.sku_code}</b></td>
                   <td className="izq">{f.sku_desc}</td>
                   <td className="der">{f.valorUnit === null ? '—' : numero(f.valorUnit)}</td>
-                  <td className="der">{numero(f.stock)}</td>
+                  <td className="der">{f.enAs400 ? numero(f.stock) : '—'}</td>
                   <td className="der">{numero(f.conteo)}</td>
-                  <td className="der" style={{ fontWeight: 800, color: f.dif < 0 ? EST.fal.tinta : f.dif > 0 ? EST.sob.tinta : EST.ok.tinta }}>{f.dif > 0 ? '+' : ''}{numero(f.dif)}</td>
+                  <td className="der" style={{ fontWeight: 800, color: f.estado === 'nas' ? EST.nas.tinta : f.dif < 0 ? EST.fal.tinta : f.dif > 0 ? EST.sob.tinta : EST.ok.tinta }}>{f.dif > 0 ? '+' : ''}{numero(f.dif)}</td>
                   <td className="der">{f.valorInv === null ? '—' : soles(f.valorInv).replace('S/ ', '')}</td>
                   <td className="der" style={{ color: f.vFal ? EST.fal.tinta : undefined }}>{f.vFal ? soles(f.vFal).replace('S/ ', '') : '—'}</td>
                   <td className="der" style={{ color: f.vSob ? EST.sob.tinta : undefined }}>{f.vSob ? soles(f.vSob).replace('S/ ', '') : '—'}</td>
@@ -459,7 +470,7 @@ function Contenido() {
             {visibles.length > 0 && (
               <tfoot>
                 <tr>
-                  <td colSpan={varios ? 7 : 6} className="izq"><b>Total ({filtradas.length} SKU)</b></td>
+                  <td colSpan={varios ? 8 : 7} className="izq"><b>Total ({filtradas.length} SKU)</b></td>
                   <td className="der"><b>{soles(totales.vInv).replace('S/ ', '')}</b></td>
                   <td className="der" style={{ color: EST.fal.tinta }}><b>{soles(totales.vFal).replace('S/ ', '')}</b></td>
                   <td className="der" style={{ color: EST.sob.tinta }}><b>{soles(totales.vSob).replace('S/ ', '')}</b></td>

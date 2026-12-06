@@ -170,12 +170,18 @@
   .cc-chip-carga button:hover:not(:disabled) { background: #fee2e2; }
   /* Fila que acaba de cambiar en vivo */
   .cc-tabla tr.cc-flash td { animation: cc-flash 4s ease-out; }
+  /* Correlativo (N°) y filas que no se concilian: no contado (plomo) / no en AS400 (violeta) */
+  .cc-tabla td.cc-correlativo { color: #64748b; font-weight: 700; font-variant-numeric: tabular-nums; width: 1%; white-space: nowrap; }
+  .cc-tabla tr.fila-noc td { background: #f1f5f9; color: #64748b; }
+  .cc-tabla tr.fila-nas td { background: #f5f3ff; }
   /* Dashboard valorizado */
   .cc-tabla td.der { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .cd-filtros { grid-template-columns: 2fr 1fr 1fr 1fr; }
-  .cd-tarjetas { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .cd-tarjetas { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  /* Tarjeta compacta: ícono + (título, número, %) arriba; valor y barra a todo el ancho abajo */
   .cd-tarjeta {
-    display: flex; align-items: center; gap: 14px; border: none; border-radius: 16px; padding: 16px 18px; color: #fff;
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 6px;
+    border: none; border-radius: 14px; padding: 12px 12px 10px; color: #fff;
     text-align: left; cursor: pointer; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12); transition: transform .12s, box-shadow .12s; min-width: 0;
   }
   .cd-tarjeta:hover { transform: translateY(-2px); box-shadow: 0 10px 22px rgba(15, 23, 42, 0.18); }
@@ -184,20 +190,24 @@
   .cd-tarjeta.ok { background: linear-gradient(135deg, #16a34a, #15803d); }
   .cd-tarjeta.fal { background: linear-gradient(135deg, #dc2626, #b91c1c); }
   .cd-tarjeta.sob { background: linear-gradient(135deg, #facc15, #eab308); color: #422006; }
+  .cd-tarjeta.noc { background: linear-gradient(135deg, #94a3b8, #64748b); }
+  .cd-tarjeta.nas { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
   /* ERI / ERU: indicadores (no filtran), colores fuera de los de estado */
   .cd-tarjeta.indicador { cursor: default; }
   .cd-tarjeta.indicador:hover { transform: none; box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12); }
   .cd-tarjeta.eri { background: linear-gradient(135deg, #4f46e5, #3730a3); }
   .cd-tarjeta.eru { background: linear-gradient(135deg, #0d9488, #0f766e); }
   .cd-tarjeta-titulo small { font-weight: 600; opacity: 0.85; }
-  .cd-tarjeta-icono { font-size: 34px; flex: 0 0 auto; opacity: 0.95; }
-  .cd-tarjeta-cuerpo { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-  .cd-tarjeta-titulo { font-size: 13px; font-weight: 700; }
-  .cd-tarjeta-num { font-size: 34px; font-weight: 900; line-height: 1.05; }
-  .cd-tarjeta-pct { font-size: 14px; font-weight: 800; }
-  .cd-tarjeta-sub { font-size: 12.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .cd-tarjeta-icono { font-size: 28px; opacity: 0.95; }
+  .cd-tarjeta-cuerpo { display: flex; flex-direction: column; min-width: 0; }
+  .cd-tarjeta-pie { grid-column: 1 / -1; display: flex; flex-direction: column; min-width: 0; }
+  .cd-tarjeta-titulo { font-size: 12px; font-weight: 700; line-height: 1.2; }
+  .cd-tarjeta-num { font-size: 28px; font-weight: 900; line-height: 1.05; }
+  .cd-tarjeta-linea { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .cd-tarjeta-pct { font-size: 18px; font-weight: 800; white-space: nowrap; }
+  .cd-tarjeta-sub { font-size: 11.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .cd-tarjeta-sub small { font-weight: 600; opacity: 0.85; }
-  .cd-tarjeta-barra { display: block; height: 6px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); margin-top: 6px; overflow: hidden; }
+  .cd-tarjeta-barra { display: block; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, 0.35); margin-top: 5px; overflow: hidden; }
   .cd-tarjeta-barra span { display: block; height: 100%; border-radius: 999px; background: #fff; }
   .cd-tarjeta.sob .cd-tarjeta-barra { background: rgba(66, 32, 6, 0.18); }
   .cd-tarjeta.sob .cd-tarjeta-barra span { background: #422006; }
@@ -211,10 +221,12 @@
   .cd-donut { width: 190px; height: 190px; flex: 0 0 auto; }
   .cd-donut-num { font-size: 34px; font-weight: 900; fill: #0f172a; }
   .cd-donut-sub { font-size: 14px; font-weight: 800; fill: #475569; }
-  .cd-leyenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: #334155; }
-  .cd-leyenda li { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; padding: 2px 6px; border-radius: 8px; }
+  .cd-leyenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #334155; min-width: 210px; }
+  .cd-leyenda li { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; cursor: pointer; padding: 4px 8px; border-radius: 8px; }
+  .cd-leyenda-val { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 700; }
+  .cd-leyenda-val small { font-size: 12px; font-weight: 600; color: #64748b; }
   .cd-leyenda li.activo, .cd-leyenda li:hover { background: #f1f5f9; }
-  .cd-punto { width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; flex: 0 0 auto; }
+  .cd-punto { width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; }
   .cd-barras { display: flex; flex-direction: column; gap: 10px; }
   .cd-barra-fila { display: grid; grid-template-columns: 92px 1fr auto; align-items: center; gap: 10px; font-size: 12.5px; padding: 3px 0; }
   .cd-barra-fila.clic { cursor: pointer; }
@@ -228,8 +240,8 @@
     position: absolute; transform: translate(12px, -110%); background: #0f172a; color: #fff; font-size: 12px; line-height: 1.35;
     padding: 6px 10px; border-radius: 8px; pointer-events: none; white-space: nowrap; z-index: 5; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   }
-  @media (max-width: 1400px) {
-    .cd-tarjetas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 1280px) {
+    .cd-tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   @media (max-width: 1200px) {
     .cd-fila { grid-template-columns: 1fr 1fr; }

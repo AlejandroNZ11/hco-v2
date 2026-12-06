@@ -18,6 +18,9 @@ export const ESTADO_CONCILIACION = {
   fal: { texto: 'Faltante', simbolo: '▼', color: '#b91c1c', fondo: '#fee2e2' },
   sob: { texto: 'Sobrante', simbolo: '▲', color: '#b45309', fondo: '#fef3c7' },
   sin: { texto: 'Sin contar', simbolo: '•', color: '#475569', fondo: '#f1f5f9' },
+  // Solo conciliación AS400
+  noc: { texto: 'No contado', simbolo: '•', color: '#475569', fondo: '#e2e8f0' },
+  nas: { texto: 'No en AS400', simbolo: '◆', color: '#6d28d9', fondo: '#ede9fe' },
 };
 
 const texto = (v) => String(v ?? '').trim();
@@ -138,8 +141,11 @@ export async function stockAs400(ini, fin) {
 /**
  * Conciliación AS400: por fecha de descarga y SKU, stock AS400 (suma de bodegas) contra lo
  * contado en HCO (suma del conteo vigente de las líneas del SKU en las fichas de ese día).
- * Solo se concilian los días que tienen carga AS400. Los SKU del AS400 sin conteo salen como
- * "Sin contar"; los contados que no están en el AS400 se comparan contra 0.
+ * Solo se concilian los días que tienen carga AS400. Estados:
+ *   ok / fal / sob: está en el AS400 y se contó en HCO.
+ *   noc "No contado": está en el AS400 pero no tiene conteo en HCO (no vino en las fichas WMS
+ *        de ese día, o sus líneas aún no se cuentan).
+ *   nas "No en AS400": está en las fichas HCO/WMS pero no en el AS400 (dif. contra 0).
  */
 export function conciliarAs400(lineasWms, stock) {
   const fechas = new Set(stock.map((s) => s.fecha_descarga));
@@ -181,7 +187,8 @@ export function conciliarAs400(lineasWms, stock) {
   return [...filas.values()]
     .map((f) => {
       const dif = f.conteo === null ? null : redondear(f.conteo - f.stock);
-      return { ...f, dif, estado: estadoDe(dif), difValor: dif !== null && f.valorUnit !== null ? redondear(dif * f.valorUnit) : null };
+      const estado = !f.enAs400 ? 'nas' : dif === null ? 'noc' : estadoDe(dif);
+      return { ...f, dif, estado, difValor: dif !== null && f.valorUnit !== null ? redondear(dif * f.valorUnit) : null };
     })
     .sort((a, b) => a.dia.localeCompare(b.dia) || a.sku_code.localeCompare(b.sku_code));
 }
@@ -380,13 +387,13 @@ const NOMBRE_CONTEO = { 1: '1er conteo', 2: '2do conteo', 3: '3er conteo' };
 export async function exportarConciliacionWms(filas, ini, fin) {
   const XLSX = await import('xlsx');
   const hoja = XLSX.utils.aoa_to_sheet([
-    ['Fecha', 'Ficha', 'Ubicación', 'Código', 'Descripción', 'Lote', 'F. Venc.', 'UM', 'Factor', 'Sistema WMS', 'Conteo HCO', 'Conteo', 'Dif.', 'Est.'],
-    ...filas.map((l) => [
-      diaCorto(l.dia), l.order_group, l.ubic_code, l.sku_code, l.sku_desc, l.sku_lote, l.sku_fech_vencimiento, l.sku_um, num(l.sku_fac),
+    ['N°', 'Fecha', 'Ficha', 'Ubicación', 'Código', 'Descripción', 'Lote', 'F. Venc.', 'UM', 'Factor', 'Sistema WMS', 'Conteo HCO', 'Conteo', 'Dif.', 'Est.'],
+    ...filas.map((l, i) => [
+      i + 1, diaCorto(l.dia), l.order_group, l.ubic_code, l.sku_code, l.sku_desc, l.sku_lote, l.sku_fech_vencimiento, l.sku_um, num(l.sku_fac),
       l.sistema, l.conteo, NOMBRE_CONTEO[l.conteoN] || '', l.dif, ESTADO_CONCILIACION[l.estado].texto,
     ]),
   ]);
-  hoja['!cols'] = [11, 26, 12, 14, 40, 12, 11, 7, 7, 12, 12, 12, 9, 11].map((wch) => ({ wch }));
+  hoja['!cols'] = [6, 11, 26, 12, 14, 40, 12, 11, 7, 7, 12, 12, 12, 9, 11].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Conciliación WMS');
   XLSX.writeFile(libro, `Conciliacion_WMS_${ini}_${fin}.xlsx`);
@@ -395,13 +402,13 @@ export async function exportarConciliacionWms(filas, ini, fin) {
 export async function exportarConciliacionAs400(filas, ini, fin) {
   const XLSX = await import('xlsx');
   const hoja = XLSX.utils.aoa_to_sheet([
-    ['Fecha descarga', 'Código', 'Descripción', 'UM', 'Factor', 'Sistema AS400', 'Bodegas', 'Conteo HCO', 'Dif.', 'Est.', 'Dif. valorizada', 'Observación'],
-    ...filas.map((f) => [
-      diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.sku_fac, f.stock, f.bodegas.join(' · '), f.conteo, f.dif,
+    ['N°', 'Fecha descarga', 'Código', 'Descripción', 'UM', 'Factor', 'Sistema AS400', 'Bodegas', 'Conteo HCO', 'Dif.', 'Est.', 'Dif. valorizada', 'Observación'],
+    ...filas.map((f, i) => [
+      i + 1, diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.sku_fac, f.stock, f.bodegas.join(' · '), f.conteo, f.dif,
       ESTADO_CONCILIACION[f.estado].texto, f.difValor, observacionAs400(f),
     ]),
   ]);
-  hoja['!cols'] = [13, 14, 40, 7, 7, 13, 26, 12, 9, 11, 14, 36].map((wch) => ({ wch }));
+  hoja['!cols'] = [6, 13, 14, 40, 7, 7, 13, 26, 12, 9, 11, 14, 36].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Conciliación AS400');
   XLSX.writeFile(libro, `Conciliacion_AS400_${ini}_${fin}.xlsx`);
@@ -409,7 +416,8 @@ export async function exportarConciliacionAs400(filas, ini, fin) {
 
 export function observacionAs400(f) {
   const o = [];
-  if (!f.enAs400) o.push('No está en el AS400');
+  if (!f.enAs400) o.push('Está en las fichas HCO, no en el AS400');
+  if (f.enAs400 && !f.lineas) o.push('No está en las fichas HCO/WMS del día');
   if (f.sinContar && f.conteo !== null) o.push(`${f.sinContar} de ${f.lineas} línea(s) aún sin contar`);
   if (f.lineas && f.conteo === null) o.push(`${f.lineas} línea(s) aún sin contar`);
   return o.join(' · ');

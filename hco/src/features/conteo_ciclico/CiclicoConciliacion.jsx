@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaArrowLeft, FaSyncAlt, FaFileExport, FaFileExcel, FaFileDownload, FaCloudUploadAlt, FaTimes, FaTrashAlt, FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import { FaArrowLeft, FaSyncAlt, FaFileExport, FaFileExcel, FaFileDownload, FaCloudUploadAlt, FaTimes, FaTrashAlt, FaChevronLeft, FaChevronRight, FaChartPie } from 'react-icons/fa';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import { useConciliacionEnVivo, horaCorta } from './useConciliacionEnVivo';
@@ -55,21 +55,49 @@ function Paginacion({ pag, total, setPagina, mostrando, de, nombre }) {
   );
 }
 
-/** Recuadros de estado (Todas / Conforme / Faltante / Sobrante / Sin contar) con totales. */
-function KpisEstado({ filas, filtro, setFiltro, etiquetaSin = 'Sin contar' }) {
-  const c = { all: filas.length, ok: 0, fal: 0, sob: 0, sin: 0 };
-  filas.forEach((f) => c[f.estado]++);
+const SIN_CONTEO = ['sin', 'noc'];
+const contada = (f) => f.conteo !== null && f.conteo !== undefined;
+
+/**
+ * Recuadros de estado con totales. El total y los % son solo de lo contado
+ * (conforme + faltante + sobrante [+ no en AS400 contado]); "Sin contar" / "No contado" va aparte.
+ */
+function KpisEstado({ filas, filtro, setFiltro, estados }) {
+  const c = { all: 0 };
+  const cont = {}; // filas contadas por estado (base de los %)
+  estados.forEach((k) => { c[k] = 0; cont[k] = 0; });
+  filas.forEach((f) => {
+    c[f.estado] = (c[f.estado] || 0) + 1;
+    if (contada(f)) {
+      c.all++;
+      cont[f.estado] = (cont[f.estado] || 0) + 1;
+    }
+  });
+  const pct = (n, base) => `${base ? Math.round((n * 100) / base) : 0}%`;
+  // Total contado y sin contar: % sobre todas las filas (avance del conteo, suman 100%).
+  // Estados contados: % sobre el total contado.
   const def = [
-    ['all', 'Todas', '#0f4c81', '#e0ecf8'],
-    ...['ok', 'fal', 'sob', 'sin'].map((k) => [k, k === 'sin' ? etiquetaSin : ESTADO_CONCILIACION[k].texto, ESTADO_CONCILIACION[k].color, ESTADO_CONCILIACION[k].fondo]),
+    ['all', 'Total contado', '#0f4c81', '#e0ecf8', pct(c.all, filas.length)],
+    ...estados.map((k) => [
+      k, ESTADO_CONCILIACION[k].texto, ESTADO_CONCILIACION[k].color, ESTADO_CONCILIACION[k].fondo,
+      SIN_CONTEO.includes(k) ? pct(c[k], filas.length) : pct(cont[k], c.all),
+    ]),
   ];
   return (
     <section className="cc-card cc-kpis" style={{ marginBottom: 12 }}>
-      {def.map(([k, t, color, fondo]) => (
-        <div key={k} className={`cc-kpi ${filtro === k ? 'activo' : ''}`} style={{ color, background: fondo }} onClick={() => setFiltro(k)} role="button" tabIndex={0}>
+      {def.map(([k, t, color, fondo, sub]) => (
+        <div
+          key={k}
+          className={`cc-kpi ${filtro === k ? 'activo' : ''}`}
+          style={{ color, background: fondo }}
+          onClick={() => setFiltro(k)}
+          role="button"
+          tabIndex={0}
+          title={k === 'all' ? `Total contado = conforme + faltante + sobrante: ${c.all} de ${filas.length} (avance del conteo). Clic: ver todas las filas.` : undefined}
+        >
           <span>{t}</span>
-          <strong>{c[k]}</strong>
-          <em className="cc-kpi-pct">{c.all ? Math.round((c[k] * 100) / c.all) : 0}%</em>
+          <strong>{k === 'all' ? c.all : c[k]}</strong>
+          <em className="cc-kpi-pct">{sub}</em>
         </div>
       ))}
     </section>
@@ -306,6 +334,7 @@ function Contenido() {
           <button type="button" className="cc-btn secundario" onClick={() => navigate('/ciclico')}><FaArrowLeft /> Volver</button>
           <button type="button" className="cc-btn borde-gris" onClick={() => cargar()} disabled={bloqueado || cargando}><FaSyncAlt /> Actualizar</button>
           <button type="button" className="cc-btn primario" onClick={exportar} disabled={!filtradas.length}><FaFileExport /> Exportar ({filtradas.length})</button>
+          <button type="button" className="cc-btn primario" onClick={() => navigate('/ciclico/dashboard')} title="Dashboard valorizado de la conciliación AS400"><FaChartPie /> Dashboard</button>
           {vista === 'AS400' && (
             <>
               <button type="button" className="cc-btn verde" onClick={() => inputRef.current?.click()} disabled={bloqueado}><FaFileExcel /> Subir stock AS400</button>
@@ -408,7 +437,7 @@ function Contenido() {
             </section>
           )}
 
-          <KpisEstado filas={buscadas} filtro={filtro} setFiltro={(k) => { setFiltro(k); setPagina(1); }} etiquetaSin={vista === 'WMS' ? 'Sin contar' : 'No contado'} />
+          <KpisEstado filas={buscadas} filtro={filtro} setFiltro={(k) => { setFiltro(k); setPagina(1); }} estados={vista === 'WMS' ? ['ok', 'fal', 'sob', 'sin'] : ['ok', 'fal', 'sob', 'noc', 'nas']} />
 
           <section className="cc-card cc-tabla-card">
             <Paginacion pag={pag} total={totalPaginas} setPagina={setPagina} mostrando={visibles.length} de={filtradas.length} nombre={vista === 'WMS' ? 'línea(s)' : 'SKU'} />
@@ -417,16 +446,18 @@ function Contenido() {
                 <table className="cc-tabla">
                   <thead>
                     <tr>
+                      <th>N°</th>
                       {varios && <th>Fecha</th>}
                       <th>Ficha</th><th>Ubicación</th><th>Código</th><th>Descripción</th><th>Lote</th><th>F. Venc.</th><th>UM</th><th>Factor</th>
                       <th>Sistema WMS</th><th>Conteo HCO</th><th>Conteo</th><th>Dif.</th><th>Est.</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {lineas === null && <tr><td colSpan={14} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
-                    {lineas !== null && !visibles.length && <tr><td colSpan={14} className="vacio">No hay líneas en este rango o con estos filtros.</td></tr>}
-                    {visibles.map((l) => (
+                    {lineas === null && <tr><td colSpan={16} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
+                    {lineas !== null && !visibles.length && <tr><td colSpan={16} className="vacio">No hay líneas en este rango o con estos filtros.</td></tr>}
+                    {visibles.map((l, i) => (
                       <tr key={l.uuid} className={`${l.line_status === 'N' ? 'fila-n' : ''} ${recientes.has(l.uuid) ? 'cc-flash' : ''}`}>
+                        <td className="cc-correlativo">{(pag - 1) * POR_PAGINA + i + 1}</td>
                         {varios && <td>{diaCorto(l.dia)}</td>}
                         <td className="izq">{l.order_group}</td>
                         <td>{l.ubic_code}</td>
@@ -447,7 +478,7 @@ function Contenido() {
                   {visibles.length > 0 && (
                     <tfoot>
                       <tr>
-                        <td colSpan={varios ? 9 : 8} className="izq"><b>Total ({filtradas.length} línea(s) filtradas)</b></td>
+                        <td colSpan={varios ? 10 : 9} className="izq"><b>Total ({filtradas.length} línea(s) filtradas)</b></td>
                         <td><b>{fmt(totales.sistema)}</b></td>
                         <td><b>{fmt(totales.conteo)}</b></td>
                         <td />
@@ -461,16 +492,18 @@ function Contenido() {
                 <table className="cc-tabla">
                   <thead>
                     <tr>
+                      <th>N°</th>
                       {varios && <th>F. descarga</th>}
                       <th>Código</th><th>Descripción</th><th>UM</th><th>Factor</th><th>Sistema AS400</th><th>Conteo HCO</th><th>Dif.</th><th>Est.</th>
                       <th title="Diferencia × valorizado por uno">Dif. valorizada</th><th>Observación</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {stock === null && <tr><td colSpan={11} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
-                    {stock !== null && !visibles.length && <tr><td colSpan={11} className="vacio">{cargas.length ? 'No hay SKU con estos filtros.' : 'No hay stock AS400 cargado en este rango.'}</td></tr>}
-                    {visibles.map((f) => (
-                      <tr key={f.clave} className={recientes.has(f.clave) ? 'cc-flash' : ''}>
+                    {stock === null && <tr><td colSpan={13} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
+                    {stock !== null && !visibles.length && <tr><td colSpan={13} className="vacio">{cargas.length ? 'No hay SKU con estos filtros.' : 'No hay stock AS400 cargado en este rango.'}</td></tr>}
+                    {visibles.map((f, i) => (
+                      <tr key={f.clave} className={`${f.estado === 'noc' || f.estado === 'nas' ? `fila-${f.estado}` : ''} ${recientes.has(f.clave) ? 'cc-flash' : ''}`}>
+                        <td className="cc-correlativo">{(pag - 1) * POR_PAGINA + i + 1}</td>
                         {varios && <td>{diaCorto(f.dia)}</td>}
                         <td><b>{f.sku_code}</b></td>
                         <td className="izq">{f.sku_desc}</td>
@@ -488,7 +521,7 @@ function Contenido() {
                   {visibles.length > 0 && (
                     <tfoot>
                       <tr>
-                        <td colSpan={varios ? 5 : 4} className="izq"><b>Total ({filtradas.length} SKU filtrados)</b></td>
+                        <td colSpan={varios ? 6 : 5} className="izq"><b>Total ({filtradas.length} SKU filtrados)</b></td>
                         <td><b>{fmt(totales.sistema)}</b></td>
                         <td><b>{fmt(totales.conteo)}</b></td>
                         <td style={{ fontWeight: 800, color: colorDif(totales.dif) }}>{fmtDif(totales.dif)}</td>

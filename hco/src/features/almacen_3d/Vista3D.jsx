@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import {
   alturaMaxima, codProf, codRack, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
-  columnasDeRack, filaDe, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, leerRack, listaRacks, rangoProfundidades, zonaDe,
+  columnasDeRack, filaDe, geometriaRackbay, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, listaRacks, rangoProfundidades, zonaDe,
 } from './almacenModelo';
 
 // Vista 3D del almacén (three.js).
@@ -720,7 +720,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     let nVigas = 0;
     racks.forEach((r) => {
       const [pD, pH] = rangoProfundidades(cfg, r);
-      nParantes += (pH - pD + 2 + columnasDeRack(cfg, r).length) * 2 + 20;
+      nParantes += (pH - pD + 2 + columnasDeRack(cfg, r).length) * 4 + 20; // x4: parantes cortados por rackbays
       for (let p = pD; p <= pH; p++) {
         const i = infos[r][p];
         if (!i.inactiva) nVigas += (i.niveles - i.desde + 2) * 2;
@@ -777,6 +777,18 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
           continue;
         }
         const h = Math.max(alto(b), alto(b + 1)) * H || 0.01;
+        // Dentro de un rackbay (entre dos de sus profundidades) el parante no cruza las cajas:
+        // se corta a la altura del rackbay (queda abajo y arriba).
+        const rbA = infos[r][b]?.rackbay;
+        const rbB = infos[r][b + 1]?.rackbay;
+        if (rbA && rbB && String(rbA.rack) === String(rbB.rack) && rbA.desde === rbB.desde) {
+          const ia = infos[r][b];
+          const y0 = ia.bases[rbA.nivel - 1] * H;
+          const y1 = (ia.bases[rbA.nivel - 1] + ia.alturas[rbA.nivel - 1]) * H;
+          parante(zFin, y0, 0);
+          if (h > y1 + 0.01) parante(zFin, h, y1);
+          continue;
+        }
         // Entre dos profundidades del mismo puente no hay parante en el paso de personas:
         // arranca arriba del paso libre. En los bordes del puente sí llega al piso.
         parante(zFin ?? zIni, h, Math.min(libre(b), libre(b + 1)) * H);
@@ -819,7 +831,9 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     // ---------- Cargas + cajas invisibles de clic ----------
     // Cada ubicación lleva 1 a 4 pallets, uno al lado del otro a lo largo de la profundidad.
     const total = Math.max(catalogo.length, 1);
-    const totalPallets = Math.max(catalogo.reduce((s, u) => s + (u.pallets || 1), 0), 1);
+    // en un rackbay cada carril lleva 3 cajas en fila (de atrás hacia el pasillo)
+    const CAJAS_CARRIL = 3;
+    const totalPallets = Math.max(catalogo.reduce((s, u) => s + (u.rackbay ? CAJAS_CARRIL : u.pallets || 1), 0), 1);
     const cargas = new THREE.InstancedMesh(geoCaja, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), totalPallets);
     const clic = new THREE.InstancedMesh(geoCaja, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }), total);
     let ic = 0;
@@ -830,21 +844,85 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     const col = new THREE.Color();
     const hayOcupacion = Object.keys(ocupacion).length > 0;
     const cajas = {};
+    const geoBays = new Map(); // geometría de cada rackbay (una vez)
+    const matRb = new THREE.MeshStandardMaterial({ color: '#7c3aed', roughness: 0.6, metalness: 0.2 });
+    const geoDeBay = (bay) => {
+      const k = `${bay.rack}|${bay.indice}`;
+      if (!geoBays.has(k)) {
+        const g = geometriaRackbay(cfg, dist, bay);
+        geoBays.set(k, g);
+        if (g) {
+          // flow rack: bandejas de rodillos inclinadas (se carga por la espalda y baja hacia el pasillo
+          // del rack dueño), con un carril por profundidad a lo largo del rack
+          const w = g.x1 - g.x0;
+          const l = (g.z1 - g.z0) * A;
+          const zc = ((g.z0 + g.z1) / 2) * A;
+          const inclin = Math.atan2(0.12, w) * g.dir; // baja ~12 cm hacia el pasillo
+          const lane = l / bay.profundidades;
+          for (let n = 0; n < bay.niveles; n++) {
+            const y = Math.max((g.y0 + (n * g.alto) / bay.niveles) * H, 0.02) + 0.08;
+            const bandeja = new THREE.Group();
+            bandeja.position.set(g.x0 + w / 2, y, zc);
+            bandeja.rotation.z = inclin;
+            const rodillos = caja(w, 0.03, l - 0.06, '#c4b5fd', 0, 0, 0);
+            bandeja.add(rodillos);
+            // separadores de carril
+            for (let k = 0; k <= bay.profundidades; k++) {
+              bandeja.add(caja(w, 0.06, 0.025, '#475569', 0, 0.03, -l / 2 + k * lane + (k === 0 ? 0.03 : k === bay.profundidades ? -0.03 : 0)));
+            }
+            grupo.add(bandeja);
+            // viga del frente (donde van las etiquetas) del lado del pasillo
+            const xFrente = g.dir > 0 ? g.x0 + 0.03 : g.x1 - 0.03;
+            grupo.add(caja(0.06, 0.1, l, '#94a3b8', xFrente, y - 0.06 * 1 - 0.06, zc));
+          }
+          [g.x0 + 0.03, g.x1 - 0.03].forEach((x) => [g.z0 * A + 0.05, g.z1 * A - 0.05].forEach((z) => {
+            const poste = new THREE.Mesh(geoCaja, matRb);
+            poste.scale.set(0.05, g.alto * H, 0.05);
+            poste.position.set(x, (g.y0 + g.alto / 2) * H, z);
+            grupo.add(poste);
+          }));
+        }
+      }
+      return geoBays.get(k);
+    };
     catalogo.forEach((u, i) => {
-      const info = infos[u.rack][u.prof];
-      const cx = xRack[u.rack] + F / 2;
-      const cy = info.bases[u.nivel - 1] * H;
-      const hN = info.alturas[u.nivel - 1] * H;
-      const cz = (info.span.inicio + info.span.ancho / 2) * A;
-      const lU = info.span.ancho * A; // largo de la ubicación (más largo si es ancha sobre un puente)
-      cajas[u.codigo] = { y0: cy, h: hN, z: cz, l: lU };
+      let cx;
+      let cy;
+      let hN;
+      let cz;
+      let lU;
+      let fU = F; // fondo (en X) de la ubicación
+      if (u.rackbay) {
+        // ubicación del rackbay: un carril a lo largo del rack (en Z); cruza todo el fondo (en X)
+        const g = geoDeBay(u.rackbay);
+        if (!g) {
+          clic.setMatrixAt(i, cero);
+          return;
+        }
+        const P = u.rackbay.profundidades;
+        const k = u.prof - u.rackbay.primera;
+        fU = g.x1 - g.x0;
+        cx = g.x0 + fU / 2;
+        hN = (g.alto * H) / u.rackbay.niveles;
+        cy = g.y0 * H + (u.nivel - 1) * hN;
+        lU = ((g.z1 - g.z0) * A) / P;
+        cz = g.z0 * A + lU * (k + 0.5);
+      } else {
+        const info = infos[u.rack][u.prof];
+        cx = xRack[u.rack] + F / 2;
+        cy = info.bases[u.nivel - 1] * H;
+        hN = info.alturas[u.nivel - 1] * H;
+        cz = (info.span.inicio + info.span.ancho / 2) * A;
+        lU = info.span.ancho * A; // largo de la ubicación (más largo si es ancha sobre un puente)
+      }
+      cajas[u.codigo] = { y0: cy, h: hN, z: cz, l: lU, x: cx, f: fU, rack: u.rack };
       tmp.position.set(cx, cy + hN / 2, cz);
-      tmp.scale.set(F, hN, lU);
+      tmp.scale.set(fU, hN, lU);
       tmp.updateMatrix();
       clic.setMatrixAt(i, tmp.matrix);
 
       const dato = ocupacion[u.codigo];
-      const np = u.pallets || 1;
+      const np = u.rackbay ? CAJAS_CARRIL : u.pallets || 1;
       if (hayOcupacion && !dato) {
         for (let k = 0; k < np; k++) {
           cargas.setMatrixAt(ic, cero);
@@ -852,13 +930,21 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         }
         return;
       }
-      const hc = Math.max(hN - 0.3, hN * 0.6);
+      const hc = u.rackbay ? Math.min(hN * 0.6, 0.35) : Math.max(hN - 0.3, hN * 0.6);
+      const y0c = u.rackbay ? 0.12 : 0.14;
       const anchoP = lU / np;
       if (hayOcupacion && modoColor === 'cliente') col.set(colorCliente(clientes, dato.cliente));
       else col.copy(zonaDe(cfg, u.rack) === 'peligrosos' ? COLOR_CARTON_PEL : COLOR_CARTON);
       for (let k = 0; k < np; k++) {
-        tmp.position.set(cx, cy + 0.14 + hc / 2, cz - lU / 2 + anchoP * (k + 0.5));
-        tmp.scale.set(F * 0.85, hc, anchoP * 0.85);
+        if (u.rackbay) {
+          // cajas en fila a lo largo del carril (en X), sobre los rodillos
+          const lx = fU / np;
+          tmp.position.set(cx - fU / 2 + lx * (k + 0.5), cy + y0c + hc / 2, cz);
+          tmp.scale.set(lx * 0.85, hc, lU * 0.8);
+        } else {
+          tmp.position.set(cx, cy + y0c + hc / 2, cz - lU / 2 + anchoP * (k + 0.5));
+          tmp.scale.set(fU * 0.85, hc, anchoP * 0.85);
+        }
         tmp.updateMatrix();
         cargas.setMatrixAt(ic, tmp.matrix);
         cargas.setColorAt(ic++, col);
@@ -1021,15 +1107,14 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
 
   // ---- Lleva la cámara (a pie) al pasillo frente a una ubicación ----
   const pararseFrente = (m, cod) => {
-    const { rack: r, p } = (() => {
-      const [a, b] = cod.split('-');
-      return { rack: leerRack(a), p: +b };
-    })();
-    const { F, A, xRack } = m.dims;
+    const c = m.dims.cajas[cod];
+    if (!c) return;
+    const r = c.rack;
+    const { F, xRack } = m.dims;
     const P = cfg.medidas.pasillo;
     const lado = ladoPasillo(m, r);
     const xPasillo = lado < 0 ? xRack[r] - P / 2 : xRack[r] + F + P / 2;
-    m.camera.position.set(xPasillo, ALTURA_OJOS, (filaDe(cfg, r, p) - 0.5) * A - 2.2);
+    m.camera.position.set(xPasillo, ALTURA_OJOS, c.z - 2.2);
     m.walk.yaw = Math.atan2(-lado * (P / 2 + F / 2), 2.2); // mirando a la posición en diagonal
     m.walk.pitch = 0;
   };
@@ -1044,14 +1129,12 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       m.marca.visible = false;
       return;
     }
-    const [a, b] = seleccion.split('-');
-    const r = leerRack(a);
-    const p = +b;
-    const { F, A, xRack, cajas } = m.dims;
+    const { F, xRack, cajas } = m.dims;
     const c = cajas[seleccion];
-    const pos = new THREE.Vector3(xRack[r] + F / 2, c.y0 + c.h / 2, c.z ?? (filaDe(cfg, r, p) - 0.5) * A);
+    const r = c.rack;
+    const pos = new THREE.Vector3(c.x, c.y0 + c.h / 2, c.z);
     m.marca.position.copy(pos);
-    m.marca.scale.set(F + 0.1, c.h + 0.05, (c.l ?? A) + 0.05);
+    m.marca.scale.set(c.f + 0.1, c.h + 0.05, c.l + 0.05);
     m.marca.visible = true;
     if (m.ultimaSel === seleccion) return;
     m.ultimaSel = seleccion;
@@ -1069,18 +1152,17 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
   // ---- Contadores (actividad Cíclico): operario en el pasillo frente a la ubicación que cuenta ----
   // Dónde se para una persona para una ubicación: pegado a la cara del rack, del lado de su pasillo.
   const posPersona = (m, cod) => {
-    const { F, A, xRack, cajas, dist } = m.dims;
-    const [a, b] = cod.split('-');
-    const r = leerRack(a);
+    const { F, xRack, cajas, dist } = m.dims;
     const c = cajas[cod];
-    if (xRack[r] == null || !c) return null;
+    const r = c?.rack;
+    if (!c || xRack[r] == null) return null;
     const lado = ladoDe(cfg, dist, r);
     return {
       x: lado < 0 ? xRack[r] - 0.65 : xRack[r] + F + 0.65,
-      z: c.z ?? (filaDe(cfg, r, +b) - 0.5) * A,
+      z: c.z,
       lado,
       caja: c,
-      xCaja: xRack[r] + F / 2,
+      xCaja: c.x,
     };
   };
 
@@ -1131,12 +1213,12 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       if (k === 0) {
         const c = pos.caja;
         const marca = new THREE.Mesh(
-          new THREE.BoxGeometry(m.dims.F + 0.12, c.h + 0.06, (c.l ?? m.dims.A) + 0.06),
+          new THREE.BoxGeometry(c.f + 0.12, c.h + 0.06, (c.l ?? m.dims.A) + 0.06),
           new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false }),
         );
         marca.position.set(pos.xCaja, c.y0 + c.h / 2, pos.z);
         marca.add(new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(m.dims.F + 0.14, c.h + 0.08, (c.l ?? m.dims.A) + 0.08)),
+          new THREE.EdgesGeometry(new THREE.BoxGeometry(c.f + 0.14, c.h + 0.08, (c.l ?? m.dims.A) + 0.08)),
           new THREE.LineBasicMaterial({ color: pe.inactivo ? '#475569' : '#15803d' }),
         ));
         grupo.add(marca);

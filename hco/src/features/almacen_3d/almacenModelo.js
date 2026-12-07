@@ -113,6 +113,15 @@ export const CONFIG_INICIAL = {
   // En peligrosos y médicos se nombran y `desde` se cuenta desde el inicio del rack.
   // tipo: 'columna' o 'muro'.
   columnas: [{ racks: ['M5'], desde: 5, ocupa: 1, tipo: 'columna' }],
+  // Rackbays: estantería dentro de un nivel del rack. Ocupa `ocupa` profundidades (2) desde `desde`,
+  // en el nivel `nivel` (ese nivel deja de ser ubicación normal) y, con espalda, también el rack de atrás
+  // (el que va espalda con espalda) en las mismas profundidades.
+  // Tiene sus propias ubicaciones R + rack + profundidad (2 díg.) + nivel: R03043 = rack 03, prof. 04, nivel 3.
+  // Es un flow rack: cada profundidad del rackbay es un carril de rodillos, uno al lado del otro a lo largo
+  // del rack (01 del lado de la profundidad más baja), que cruza todo el fondo (se carga por la espalda).
+  // La numeración sigue en el siguiente rackbay del mismo rack
+  // (01–07 en el primero, 08–14 en el segundo…).
+  rackbays: [],
   // Rótulo colgado en la punta de cada rack (número con flecha hacia su pasillo).
   rotulos: { activo: true, altura: 4.5, atras: true },
   // ¿Pasillo después del último rack? (el 35 va pegado al muro)
@@ -171,17 +180,38 @@ export const codProf = (p) => pad(p, 3);
 export const codigoUbicacion = (r, p, n) => `${codRack(r)}-${codProf(p)}-${n}`;
 export const claveProf = (r, p) => `${codRack(r)}-${codProf(p)}`;
 
-/** Acepta "07-007-3", "7-7-3", "070073", "P2-007-1", "P20071" y devuelve el código normalizado (o null). */
+/** Código de una ubicación de rackbay: R03043 = rack 03, profundidad 04, nivel 3. */
+export const codigoRackbay = (r, pos, n) => `R${codRack(r)}${pad(pos, 2)}${n}`;
+/** "R03043", "R03-04-3", "r3 4 3" → { rack, pos, nivel } (o null). */
+export const leerCodigoRackbay = (valor) => {
+  const t = String(valor ?? '').trim().toUpperCase();
+  const m = t.match(/^R(\d{2}|[A-Z]\d)(\d{2})(\d)$/) || t.match(/^R[^A-Z0-9]*(\d{1,2}|[A-Z]\d)[^A-Z0-9]+(\d{1,3})[^A-Z0-9]+(\d)$/);
+  return m ? { rack: leerRack(m[1]), pos: +m[2], nivel: +m[3] } : null;
+};
+export const esCodigoRackbay = (c) => /^R/.test(String(c ?? '').trim().toUpperCase()) && !!leerCodigoRackbay(c);
+
+/** Acepta "07-007-3", "7-7-3", "070073", "P2-007-1", "P20071", "R03043" y devuelve el código normalizado (o null). */
 export const normalizarUbicacion = (valor) => {
   const t = String(valor ?? '').trim().toUpperCase();
   if (!t) return null;
+  const rb = leerCodigoRackbay(t);
+  if (rb) return codigoRackbay(rb.rack, rb.pos, rb.nivel);
   let m = t.match(/^(\d{1,2}|[A-Z][A-Z0-9]{0,3})[^A-Z0-9]+(\d{1,3})[^A-Z0-9]+(\d{1,2})$/);
   if (!m) m = t.match(/^(\d{2}|[A-Z]\d)(\d{3})(\d{1,2})$/);
   if (!m) return null;
   return codigoUbicacion(leerRack(m[1]), +m[2], +m[3]);
 };
 
-export const separarCodigo = (codigo) => {
+/**
+ * { rack, prof, nivel } de un código. Para un rackbay (R03043) devuelve la profundidad y el nivel
+ * del rack donde está el rackbay (con cfg) y en `rackbay` su profundidad y nivel propios.
+ */
+export const separarCodigo = (codigo, cfg = null) => {
+  const rb = leerCodigoRackbay(codigo);
+  if (rb) {
+    const ubic = cfg ? ubicarRackbay(cfg, rb.rack, rb.pos) : null;
+    return { rack: rb.rack, prof: ubic ? ubic.bay.desde : null, nivel: ubic ? ubic.bay.nivel : null, rackbay: { ...rb, bay: ubic?.bay ?? null } };
+  }
   const [r, p, n] = codigo.split('-');
   return { rack: leerRack(r), prof: +p, nivel: +n };
 };
@@ -281,9 +311,22 @@ export const completarConfig = (c) => {
     const hn = +e.hastaNivel;
     return { rack: leerRack(e.rack), desde, hasta: Math.max(desde, +e.hasta || desde), hastaNivel: hn >= 1 ? Math.round(hn) : null };
   });
+  const rackbays = (Array.isArray(c?.rackbays) ? c.rackbays : []).map((b) => ({
+    rack: leerRack(b.rack ?? 1),
+    desde: Math.max(1, Math.round(+b.desde || 1)),
+    ocupa: Math.max(1, Math.round(+b.ocupa || 2)),
+    nivel: Math.max(1, Math.round(+b.nivel || 2)),
+    profundidades: Math.min(99, Math.max(1, Math.round(+b.profundidades || 7))),
+    niveles: Math.min(9, Math.max(1, Math.round(+b.niveles || 3))),
+    espalda: b.espalda !== false,
+    // alturas en niveles base: nivel 1 bajo (pallet en el piso) y alto del rackbay
+    altoPiso: +b.altoPiso > 0 ? +b.altoPiso : 0.4,
+    alto: +b.alto > 0 ? +b.alto : 1.5,
+  }));
   const out = {
     ...base,
     version: 6,
+    rackbays,
     anchoPasilloAtras: Math.max(0, +(base.anchoPasilloAtras ?? 3.2) || 0),
     tuneles: base.tuneles !== false,
     medicos: med,
@@ -431,6 +474,84 @@ export const esProfundidadDePuente = (cfg, p, r = null) =>
 /** Enrejado de la profundidad (o null). hastaNivel = la jaula llega hasta ese nivel. */
 export const enrejadoEn = (cfg, r, p) => cfg.enrejados.find((e) => String(e.rack) === String(r) && p >= e.desde && p <= e.hasta) || null;
 
+// ---------------------------------------------------------------------------
+// Rackbays
+// ---------------------------------------------------------------------------
+/** Rack que va espalda con espalda con r (o null si r tiene pasillo a los dos lados). */
+export const rackEspalda = (cfg, r) => {
+  if (!esRackPeligrosos(r)) {
+    if (r > 1 && !pasilloAntesDe(cfg, r)) return r - 1;
+    if (r < cfg.racks && !pasilloAntesDe(cfg, r + 1)) return r + 1;
+    return null;
+  }
+  const zona = zonaDe(cfg, r);
+  const lista = (cfg[zona]?.racks || []).filter((x) => !x.mismaXQue);
+  const i = lista.findIndex((x) => x.codigo === r);
+  if (i < 0) return null;
+  if (i > 0 && !lista[i].pasilloAntes) return lista[i - 1].codigo;
+  if (lista[i + 1] && !lista[i + 1].pasilloAntes) return lista[i + 1].codigo;
+  return null;
+};
+
+/**
+ * Rackbays del rack r (el dueño), de adelante hacia el fondo, con su numeración:
+ * primera / ultima = profundidades propias del rackbay (01–07, luego 08–14…).
+ * espaldaDe = rack de atrás que también ocupa (o null).
+ */
+export const rackbaysDeRack = (cfg, r) => {
+  let sig = 1;
+  return (cfg.rackbays || [])
+    .map((b, indice) => ({ ...b, indice }))
+    .filter((b) => String(b.rack) === String(r))
+    .sort((a, b) => a.desde - b.desde)
+    .map((b) => {
+      const o = { ...b, primera: sig, ultima: sig + b.profundidades - 1, espaldaDe: b.espalda ? rackEspalda(cfg, r) : null };
+      sig += b.profundidades;
+      return o;
+    });
+};
+
+/** Rackbay del rack r que tiene la profundidad propia pos (R03 + 04 → el que lleva la 04). */
+export const ubicarRackbay = (cfg, r, pos) => {
+  const bay = rackbaysDeRack(cfg, r).find((b) => pos >= b.primera && pos <= b.ultima);
+  return bay ? { bay } : null;
+};
+
+/** Rackbay que ocupa la profundidad p del rack r (como dueño o como rack de atrás), o null. */
+export const rackbayEn = (cfg, r, p) => {
+  for (const b of cfg.rackbays || []) {
+    if (p < b.desde || p > b.desde + b.ocupa - 1) continue;
+    const propio = String(b.rack) === String(r);
+    if (!propio && !(b.espalda && String(rackEspalda(cfg, b.rack)) === String(r))) continue;
+    const bay = rackbaysDeRack(cfg, b.rack).find((x) => x.desde === b.desde && x.nivel === b.nivel);
+    if (bay) return { ...bay, propio };
+  }
+  return null;
+};
+
+/**
+ * Dónde está un rackbay en metros/niveles: X de los racks que cubre, Y (niveles base) del nivel
+ * que reemplaza, Z (filas) de sus profundidades (los carriles se reparten en Z).
+ * dir = +1 si el pasillo del rack dueño está hacia X menor (las bandejas bajan hacia ese lado), -1 al revés.
+ */
+export const geometriaRackbay = (cfg, dist, bay) => {
+  const xs = dist.racks.filter((x) => String(x.rack) === String(bay.rack) || (bay.espaldaDe != null && String(x.rack) === String(bay.espaldaDe)));
+  if (!xs.length) return null;
+  const ini = infoProfundidad(cfg, bay.rack, bay.desde);
+  const fin = infoProfundidad(cfg, bay.rack, bay.desde + bay.ocupa - 1);
+  if (!ini.rackbay) return null;
+  const n = bay.nivel;
+  return {
+    x0: Math.min(...xs.map((x) => x.x0)),
+    x1: Math.max(...xs.map((x) => x.x1)),
+    y0: ini.bases[n - 1],
+    alto: ini.alturas[n - 1],
+    z0: ini.span.inicio,
+    z1: fin.span.inicio + fin.span.ancho,
+    dir: ladoDe(cfg, dist, bay.rack) < 0 ? 1 : -1,
+  };
+};
+
 /**
  * Posición física (contando desde el frente, 1 = la de adelante) de la profundidad p del rack r.
  * La profundidad ocupa de (fila - 1) a fila, en posiciones. Las columnas se saltan.
@@ -502,8 +623,19 @@ export const infoProfundidad = (cfg, r, p) => {
   let niveles = ov.niveles ?? altura;
   let alturas;
   const suma = (a) => a.reduce((s, x) => s + x, 0);
+  const rbAlt = puente ? null : rackbayEn(cfg, r, p);
   if (Array.isArray(ov.alturas) && ov.alturas.length === niveles && Math.abs(suma(ov.alturas) - altura) < 0.01) alturas = ov.alturas;
-  else if (ov.niveles == null && puente?.nivelesArriba && libres < altura) {
+  else if (rbAlt && rbAlt.nivel > 1 && rbAlt.nivel <= niveles) {
+    // Rackbay: el nivel 1 queda bajo (casi en el piso), el rackbay con su alto y el resto se reparte arriba/abajo.
+    const otros = niveles - 2;
+    const piso = Math.min(+rbAlt.altoPiso || 0.4, altura * 0.5);
+    let alto = otros ? Math.min(+rbAlt.alto || 1.5, altura - piso - 0.3 * otros) : altura - piso;
+    alto = Math.max(alto, 0.3);
+    const resto = otros ? (altura - piso - alto) / otros : 0;
+    alturas = Array.from({ length: niveles }, (_, i) => redondear(i === 0 ? piso : i === rbAlt.nivel - 1 ? alto : resto));
+    // que sumen exactamente la altura del rack
+    alturas[niveles - 1] = redondear(alturas[niveles - 1] + altura - suma(alturas));
+  } else if (ov.niveles == null && puente?.nivelesArriba && libres < altura) {
     // Puente con N ubicaciones arriba: abajo quedan niveles de 1 (el paso), arriba N iguales.
     const abajo = libres > 0 ? Math.max(Math.round(libres), 1) : 0;
     const k = puente.nivelesArriba;
@@ -539,9 +671,13 @@ export const infoProfundidad = (cfg, r, p) => {
       desde = niveles + 1; // sin ubicaciones arriba del paso
     } else span = { inicio: inicioPuente + (k * L) / N, ancho: L / N, k, n: N };
   }
+  // rackbay: el nivel que ocupa deja de ser ubicación normal
+  const rb = rackbayEn(cfg, r, p);
+  const rackbay = rb && !sinArriba && rb.nivel >= desde && rb.nivel <= niveles ? rb : null;
   return {
     span,
     sinArriba,
+    rackbay,
     niveles,
     alturas,
     bases,
@@ -567,8 +703,19 @@ export const generarCatalogo = (cfg) => {
     for (let p = pD; p <= pH; p++) {
       const info = infoProfundidad(cfg, r, p);
       if (info.inactiva) continue;
-      for (let n = info.desde; n <= info.niveles; n++) lista.push({ codigo: codigoUbicacion(r, p, n), rack: r, prof: p, nivel: n, pallets: info.pallets });
+      for (let n = info.desde; n <= info.niveles; n++) {
+        if (info.rackbay?.nivel === n) continue; // ese nivel es del rackbay
+        lista.push({ codigo: codigoUbicacion(r, p, n), rack: r, prof: p, nivel: n, pallets: info.pallets });
+      }
     }
+    // ubicaciones propias de los rackbays del rack: R03013 … R03073
+    rackbaysDeRack(cfg, r).forEach((bay) => {
+      const host = infoProfundidad(cfg, r, bay.desde);
+      if (host.inactiva || !host.rackbay) return;
+      for (let pos = bay.primera; pos <= bay.ultima; pos++) {
+        for (let n = 1; n <= bay.niveles; n++) lista.push({ codigo: codigoRackbay(r, pos, n), rack: r, prof: pos, nivel: n, pallets: 1, rackbay: bay });
+      }
+    });
   }
   return lista;
 };
@@ -869,6 +1016,7 @@ export const ocupacionProfundidad = (cfg, ocupacion, r, p) => {
   let ocupadas = 0;
   if (!info.inactiva) {
     for (let n = info.desde; n <= info.niveles; n++) {
+      if (info.rackbay?.nivel === n) continue;
       total++;
       if (ocupacion[codigoUbicacion(r, p, n)]) ocupadas++;
     }

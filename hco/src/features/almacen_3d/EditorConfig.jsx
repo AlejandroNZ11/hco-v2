@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { FaPlus, FaTrash } from 'react-icons/fa';
 import {
-  claveProf, codRack, distribucion, leerAlturas, leerRack, nombrePasillo, pasillosImpares, pasillosPares, profundidadesDeRack,
+  claveProf, codRack, codigoRackbay, distribucion, infoProfundidad, leerAlturas, leerRack, nombrePasillo, pasillosImpares, pasillosPares,
+  profundidadesDeRack, rackbaysDeRack, rackEspalda,
 } from './almacenModelo';
 
 const OPC_PALLETS = [1, 2, 3, 4];
@@ -82,6 +83,9 @@ export default function EditorConfig({ cfg, setCfg }) {
   const setRotulo = (campo, valor) => setCfg((c) => ({ ...c, rotulos: { ...c.rotulos, [campo]: valor } }));
   const setColumna = (i, cambios) =>
     setCfg((c) => ({ ...c, columnas: c.columnas.map((x, j) => (j === i ? { ...x, ...cambios } : x)) }));
+
+  const setRackbay = (i, cambios) =>
+    setCfg((c) => ({ ...c, rackbays: c.rackbays.map((x, j) => (j === i ? { ...x, ...cambios } : x)) }));
 
   const setPuente = (i, campo, valor) =>
     setCfg((c) => ({ ...c, puentes: c.puentes.map((b, j) => (j === i ? { ...b, [campo]: valor } : b)) }));
@@ -437,6 +441,68 @@ export default function EditorConfig({ cfg, setCfg }) {
           </tbody>
         </table>
         <button type="button" className="alm-btn alm-btn-sec" onClick={() => set('puentes', [...cfg.puentes, { desde: 1, hasta: 1, nivelesLibres: 2, racks: [], nivelesArriba: null, pallets: null, ubicacionesAncho: null, soloVigas: false }])}><FaPlus /> Agregar puente</button>
+      </section>
+
+      <section className="alm-card alm-card-ancha">
+        <h3>Rackbays ({cfg.rackbays.length})</h3>
+        <p className="alm-ayuda">
+          Estantería dentro de un nivel del rack. Ocupa <b>Ocupa</b> profundidades desde <b>Desde</b> en el <b>Nivel</b> indicado:
+          esas ubicaciones (ej. <code>03-001-2</code> y <code>03-002-2</code>) dejan de existir y, con <b>Espalda</b>, también las del rack de atrás
+          (<code>04-001-2</code>, <code>04-002-2</code>). Tiene sus propias ubicaciones <code>R03043</code> = rack 03 · profundidad 04 · nivel 3.
+          Es un flow rack: cada profundidad es un carril de rodillos, uno al lado del otro a lo largo del rack (01 del lado de la
+          profundidad más baja), que se carga por la espalda. La numeración sigue en el siguiente rackbay del mismo rack (01–07, 08–14…).
+          Donde hay rackbay el nivel 1 queda bajo (<b>Alto nivel 1</b>, en niveles base: 0.4 ≈ {(0.4 * cfg.medidas.altoNivel).toFixed(2)} m), el rackbay toma
+          su <b>Alto rackbay</b> y los demás niveles se reparten el resto. Si pones alturas a mano en esa profundidad, mandan las tuyas.
+        </p>
+        <table className="alm-tabla">
+          <thead><tr><th>Rack</th><th>Desde</th><th>Ocupa</th><th>Nivel</th><th>Profundidades</th><th>Niveles</th><th title="Alto del nivel 1 del rack (niveles base)">Alto nivel 1</th><th title="Alto del nivel del rackbay (niveles base)">Alto rackbay</th><th>Espalda</th><th>Ubicaciones</th><th /></tr></thead>
+          <tbody>
+            {cfg.rackbays.map((b, i) => {
+              const bay = rackbaysDeRack(cfg, b.rack).find((x) => x.indice === i);
+              const esp = rackEspalda(cfg, b.rack);
+              const host = infoProfundidad(cfg, b.rack, b.desde);
+              const valido = !host.inactiva && !!host.rackbay && host.rackbay.indice === i;
+              return (
+                <tr key={`${i}-${cfg.rackbays.length}`}>
+                  <td><input type="text" defaultValue={codRack(b.rack)} onBlur={(e) => {
+                    const v = e.target.value.trim();
+                    if (!v) { e.target.value = codRack(b.rack); return; }
+                    setRackbay(i, { rack: leerRack(v) });
+                  }} /></td>
+                  <td><input type="number" min="1" value={b.desde} onChange={(e) => { const v = entero(e.target.value, 1); if (v) setRackbay(i, { desde: v }); }} /></td>
+                  <td><input type="number" min="1" value={b.ocupa} onChange={(e) => { const v = entero(e.target.value, 1); if (v) setRackbay(i, { ocupa: v }); }} /></td>
+                  <td><input type="number" min="1" value={b.nivel} onChange={(e) => { const v = entero(e.target.value, 1); if (v) setRackbay(i, { nivel: v }); }} /></td>
+                  <td><input type="number" min="1" max="99" value={b.profundidades} onChange={(e) => { const v = entero(e.target.value, 1); if (v) setRackbay(i, { profundidades: Math.min(v, 99) }); }} /></td>
+                  <td>
+                    <select value={b.niveles} onChange={(e) => setRackbay(i, { niveles: +e.target.value })}>
+                      {[1, 2, 3, 4, 5, 6].map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                  </td>
+                  <td><input type="number" min="0.1" step="0.1" value={b.altoPiso ?? 0.4} onChange={(e) => { const v = decimal(e.target.value); if (v) setRackbay(i, { altoPiso: v }); }} /></td>
+                  <td><input type="number" min="0.3" step="0.1" value={b.alto ?? 1.5} onChange={(e) => { const v = decimal(e.target.value); if (v) setRackbay(i, { alto: v }); }} /></td>
+                  <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    <input type="checkbox" style={{ width: 'auto' }} disabled={esp == null} checked={b.espalda && esp != null}
+                      onChange={(e) => setRackbay(i, { espalda: e.target.checked })} /> {esp != null ? codRack(esp) : 'sin rack atrás'}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {valido && bay
+                      ? <code>{codigoRackbay(b.rack, bay.primera, 1)} … {codigoRackbay(b.rack, bay.ultima, b.niveles)}</code>
+                      : <span className="alm-msg">Nivel {b.nivel} no existe en {codRack(b.rack)}-{String(b.desde).padStart(3, '0')}</span>}
+                  </td>
+                  <td><button type="button" className="alm-btn-icono" title="Quitar" onClick={() => set('rackbays', cfg.rackbays.filter((_, j) => j !== i))}><FaTrash /></button></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <button type="button" className="alm-btn alm-btn-sec" onClick={() => {
+          // por defecto: en el mismo rack que el último, 8 profundidades más allá (1–2 → 9–10)
+          const ult = cfg.rackbays[cfg.rackbays.length - 1];
+          const nuevo = ult
+            ? { ...ult, desde: ult.desde + 8 }
+            : { rack: 3, desde: 1, ocupa: 2, nivel: 2, profundidades: 7, niveles: 3, espalda: true, altoPiso: 0.4, alto: 1.5 };
+          set('rackbays', [...cfg.rackbays, nuevo]);
+        }}><FaPlus /> Agregar rackbay</button>
       </section>
 
       <section className="alm-card">

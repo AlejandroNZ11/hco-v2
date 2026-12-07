@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  alturaMaxima, codProf, codRack, codigoUbicacion, colorCliente, colorOcupacion, distribucion,
+  alturaMaxima, codProf, codRack, codigoRackbay, codigoUbicacion, colorCliente, colorOcupacion, distribucion,
   columnasDeRack, esProfundidadDePuente, esRackPeligrosos, filaDe, infoProfundidad, inicioColumna, ladoDe, leerRack, maxProfundidades, puentesSoloVigas,
   ocupacionProfundidad, rangoProfundidades, zonaDe,
 } from './almacenModelo';
@@ -556,6 +556,36 @@ export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccio
     for (let n = info.desde; n <= info.niveles; n++) {
       const h = info.alturas[n - 1] * UH;
       const y = piso - (info.bases[n - 1] + info.alturas[n - 1]) * UH;
+      if (info.rackbay?.nivel === n) {
+        // nivel ocupado por un rackbay: se dibuja la estantería con sus niveles propios
+        const b = info.rackbay;
+        const titRb = `Rackbay ${codigoRackbay(b.rack, b.primera, 1)} … ${codigoRackbay(b.rack, b.ultima, b.niveles)}`
+          + (b.propio ? '' : ` (de la espalda del rack ${codRack(b.rack)})`);
+        cols.push(
+          <g key={`rb${p}-${n}`} className="alm-celda" onClick={() => onSeleccionarProf(b.rack, b.desde)}
+            onMouseMove={(e) => onHover?.(titRb, e.clientX, e.clientY)} onMouseLeave={() => onHover?.(null)}>
+            <rect x={xU + 1} y={y + 1} width={wU - 2} height={h - 2} rx={2} fill="#ede9fe" stroke="#7c3aed" strokeWidth={1.2} />
+            {Array.from({ length: b.niveles - 1 }, (_, k) => (
+              <line key={k} x1={xU + 3} x2={xU + wU - 3} y1={y + h - ((k + 1) * h) / b.niveles} y2={y + h - ((k + 1) * h) / b.niveles}
+                stroke="#7c3aed" strokeWidth="0.8" pointerEvents="none" />
+            ))}
+            {/* carriles: las profundidades del rackbay van una al lado de la otra a lo largo del rack */}
+            {(() => {
+              const fila0 = infoProfundidad(cfg, rack, b.desde).span.inicio;
+              const filaN = (() => { const s = infoProfundidad(cfg, rack, b.desde + b.ocupa - 1).span; return s.inicio + s.ancho; })();
+              const lane = (filaN - fila0) / b.profundidades;
+              const xs = [];
+              for (let k = 1; k < b.profundidades; k++) {
+                const f = fila0 + k * lane;
+                if (f > info.span.inicio + 0.001 && f < info.span.inicio + info.span.ancho - 0.001) xs.push(izq + (f + 1 - f0) * CW);
+              }
+              return xs.map((xl) => <line key={`l${xl}`} x1={xl} x2={xl} y1={y + 3} y2={y + h - 3} stroke="#a78bfa" strokeWidth="0.7" pointerEvents="none" />);
+            })()}
+            {h >= 16 && <text x={xU + wU / 2} y={y + h / 2 + 3.5} textAnchor="middle" className="alm-txt-n" fill="#5b21b6">RB</text>}
+          </g>,
+        );
+        continue;
+      }
       const cod = codigoUbicacion(rack, p, n);
       const dato = ocupacion[cod];
       let fill = '#dbeafe';

@@ -220,7 +220,7 @@ function Contenido() {
     let titulo;
     if (ini === hoy && fin === hoy) {
       periodo = 'hoy';
-      titulo = 'Avance del día';
+      titulo = 'Avance efectividad del día';
     } else if (ini && ini === fin) {
       periodo = `el ${corta(ini)}`;
       titulo = `Avance del ${corta(ini)}`;
@@ -321,7 +321,7 @@ function Contenido() {
                   <div className="cc-avance-dia-pct">{avanceDia.pctCant}%</div>
                   <div className="cc-avance-dia-cuerpo">
                     <div className="cc-avance-dia-cab">
-                      <span>Avance de conteo{avanceDia.periodo !== 'hoy' && <em className="cc-avance-periodo"> · {avanceDia.periodo}</em>}</span>
+                      <span>Avance de conteo del día{avanceDia.periodo !== 'hoy' && <em className="cc-avance-periodo"> · {avanceDia.periodo}</em>}</span>
                       <b>{avanceDia.fichas ? `${avanceDia.contadas} / ${avanceDia.total} líneas` : `Sin fichas ${avanceDia.periodo}`}</b>
                     </div>
                     <BarraAvance valor={avanceDia.pctCant} alto={10} />

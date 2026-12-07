@@ -6,7 +6,7 @@ import {
 import * as XLSX from 'xlsx';
 import { cargarConfigAlmacen, guardarConfigAlmacen } from '../../services/almacenService';
 import {
-  claveProf, codProf, codRack, codigoUbicacion, colorCliente, generarCatalogo, infoProfundidad,
+  claveProf, codProf, codRack, codigoRackbay, codigoUbicacion, colorCliente, generarCatalogo, infoProfundidad,
   esRackPeligrosos, leerAlturas, leerRack, listaRacks, normalizarUbicacion, separarCodigo, zonaDe,
 } from './almacenModelo';
 import { AlzadoRack, Planta } from './Vista2D';
@@ -154,11 +154,11 @@ export default function Almacen3D() {
   }, []);
 
   const seleccionarUbicacion = useCallback((cod) => {
-    const { rack: r, prof: p } = separarCodigo(cod);
+    const { rack: r, prof: p } = separarCodigo(cod, cfg);
     setSeleccion(cod);
-    setSelProf({ rack: r, prof: p });
+    if (p != null) setSelProf({ rack: r, prof: p });
     setRack(r);
-  }, []);
+  }, [cfg]);
 
   const seleccionarProf = useCallback((r, p) => {
     setSelProf({ rack: r, prof: p });
@@ -179,7 +179,7 @@ export default function Almacen3D() {
   const buscar = (e) => {
     e.preventDefault();
     const cod = normalizarUbicacion(busqueda);
-    if (!cod) return setAviso('Formato: RR-PPP-N, ej. 07-007-3 o P2-007-1');
+    if (!cod) return setAviso('Formato: RR-PPP-N, ej. 07-007-3 o P2-007-1 (rackbay: R03043)');
     if (!validas.has(cod)) return setAviso(`${cod} no existe en la configuración actual.`);
     setAviso('');
     seleccionarUbicacion(cod);
@@ -200,7 +200,11 @@ export default function Almacen3D() {
   };
 
   const exportarCatalogo = () => {
-    const filas = catalogo.map((u) => ({ Ubicacion: u.codigo, Rack: codRack(u.rack), Profundidad: codProf(u.prof), Nivel: u.nivel, Pallets: u.pallets }));
+    const filas = catalogo.map((u) => ({
+      Ubicacion: u.codigo, Tipo: u.rackbay ? 'Rackbay' : 'Rack', Rack: codRack(u.rack),
+      Profundidad: u.rackbay ? String(u.prof).padStart(2, '0') : codProf(u.prof), Nivel: u.nivel, Pallets: u.pallets,
+      'En ubicación': u.rackbay ? `${codigoUbicacion(u.rack, u.rackbay.desde, u.rackbay.nivel)}${u.rackbay.ocupa > 1 ? ` a ${codProf(u.rackbay.desde + u.rackbay.ocupa - 1)}` : ''}` : '',
+    }));
     const ws = XLSX.utils.json_to_sheet(filas);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Ubicaciones');
@@ -366,6 +370,7 @@ export default function Almacen3D() {
               {infoSel.puente && ` · Puente: existe desde el nivel ${infoSel.desde}`}
               {infoSel.enrejado && (infoSel.enrejadoHasta ? ` · Enrejado hasta el nivel ${infoSel.enrejadoHasta}` : ' · Enrejado')}
               {` · ${infoSel.pallets} pallet${infoSel.pallets > 1 ? 's' : ''} por ubicación`}
+              {infoSel.rackbay && ` · Rackbay en el nivel ${infoSel.rackbay.nivel}${infoSel.rackbay.propio ? '' : ` (del rack ${codRack(infoSel.rackbay.rack)})`}`}
             </p>
             {!puedeConfigurar && <p className="alm-sin-acceso"><FaLock /> Solo lectura. No tienes acceso para editar.</p>}
             {puedeConfigurar && <div className="alm-panel-edit">
@@ -402,6 +407,28 @@ export default function Almacen3D() {
             </div>}
             <ul className="alm-niveles">
               {Array.from({ length: infoSel.niveles }, (_, i) => infoSel.niveles - i).map((n) => {
+                const rb = infoSel.rackbay?.nivel === n ? infoSel.rackbay : null;
+                if (rb) {
+                  // nivel del rackbay: sus ubicaciones propias, de la profundidad 01 (pasillo) hacia atrás
+                  const posiciones = Array.from({ length: rb.ultima - rb.primera + 1 }, (_, k) => rb.primera + k);
+                  return (
+                    <li key={n} className="alm-rackbay">
+                      <b>{codigoUbicacion(selProf.rack, selProf.prof, n)}</b>
+                      <span>Rackbay R{codRack(rb.rack)} · {rb.niveles} niveles × {rb.profundidades} profundidades</span>
+                      <div className="alm-rb-grid" style={{ gridTemplateColumns: `repeat(${posiciones.length}, 1fr)` }}>
+                        {Array.from({ length: rb.niveles }, (_, i) => rb.niveles - i).flatMap((nb) => posiciones.map((pos) => {
+                          const c = codigoRackbay(rb.rack, pos, nb);
+                          const d = ocupacion[c];
+                          return (
+                            <button type="button" key={c} title={d ? `${c} · ${d.cliente || 'Sin cliente'} · ${d.skus.length} SKU` : c}
+                              className={`${seleccion === c ? 'sel' : ''} ${d ? 'ocupada' : ''}`}
+                              onClick={(e) => { e.stopPropagation(); seleccionarUbicacion(c); }}>{String(pos).padStart(2, '0')}{nb}</button>
+                          );
+                        }))}
+                      </div>
+                    </li>
+                  );
+                }
                 const cod = codigoUbicacion(selProf.rack, selProf.prof, n);
                 const existe = !infoSel.inactiva && n >= infoSel.desde;
                 const d = ocupacion[cod];

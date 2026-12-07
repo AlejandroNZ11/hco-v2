@@ -312,3 +312,13 @@ body.alm-sin-scroll { overflow: hidden; }
   .alm-lienzo { overflow: hidden; }
   .alm-scroll { height: calc(100dvh - 250px); min-height: 360px; max-height: none; padding: 6px; }
 }
+
+/* Rackbays: ubicaciones propias dentro de un nivel */
+.alm-niveles li.alm-rackbay { flex-wrap: wrap; background: #f5f3ff; border-color: #c4b5fd; cursor: default; }
+.alm-rb-grid { display: grid; gap: 3px; width: 100%; margin-top: 6px; }
+.alm-rb-grid button {
+  font: 600 10px/1 ui-monospace, monospace; padding: 5px 0; border: 1px solid #c4b5fd; border-radius: 4px;
+  background: #fff; color: #5b21b6; cursor: pointer;
+}
+.alm-rb-grid button.ocupada { background: #ddd6fe; }
+.alm-rb-grid button.sel { outline: 2px solid #db2777; outline-offset: -1px; }

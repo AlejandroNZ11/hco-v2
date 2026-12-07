@@ -26,7 +26,7 @@ import {
   sumarDiasFecha,
   fechaPlanPermitida,
   primerDiaFuturo,
-  MESES_FUTURO,
+  DIAS_FUTURO,
   urlImagenDrive,
   TIPOS_TARJETA,
   NIVELES_RIESGO,
@@ -250,18 +250,18 @@ function RegistroAnomaliaContenido() {
   const primeraGuardada = soloFecha(original?.fecha_planificada);
   const segundaGuardada = soloFecha(original?.segunda_fecha_planificada);
   const terceraGuardada = soloFecha(original?.tercera_fecha_planificada_elevacion);
-  // Fechas permitidas: hasta DIAS_MAX_FECHA_PLAN días, o a más de MESES_FUTURO meses (FUTURO). El super admin no tiene límite.
+  // Fechas permitidas: hasta DIAS_MAX_FECHA_PLAN días, o a más de DIAS_FUTURO días (FUTURO). El super admin no tiene límite.
   const limitarFechas = !esSuper;
   const fechaFueraDeRango = (valor, guardada) => limitarFechas && valor && valor !== guardada && !fechaPlanPermitida(valor, hoy);
   const textoRangoFechas = `${sumarDiasFecha(hoy, DIAS_MAX_FECHA_PLAN).split('-').reverse().join('/')} o desde el ${primerDiaFuturo(hoy).split('-').reverse().join('/')}`;
   const permitidoCalendario = (f) => !limitarFechas || fechaPlanPermitida(f, hoy);
-  const saltosCalendario = limitarFechas ? [{ texto: `+${MESES_FUTURO} meses`, fecha: primerDiaFuturo(hoy) }] : [];
+  const saltosCalendario = limitarFechas ? [{ texto: `+${DIAS_FUTURO} días`, fecha: primerDiaFuturo(hoy) }] : [];
   const ayudaFecha = (valor, guardada) => {
     if (fechaFueraDeRango(valor, guardada)) {
-      return <small className="fecha-plan-ayuda error">Solo hasta {DIAS_MAX_FECHA_PLAN} días o a más de {MESES_FUTURO} meses (hasta el {textoRangoFechas}).</small>;
+      return <small className="fecha-plan-ayuda error">Solo hasta {DIAS_MAX_FECHA_PLAN} días o a más de {DIAS_FUTURO} días (hasta el {textoRangoFechas}).</small>;
     }
     if (valor && valor >= primerDiaFuturo(hoy)) {
-      return <small className="fecha-plan-ayuda futuro">Más de {MESES_FUTURO} meses: la anomalía quedará en estado FUTURO.</small>;
+      return <small className="fecha-plan-ayuda futuro">Más de {DIAS_FUTURO} días: la anomalía quedará en estado FUTURO.</small>;
     }
     return null;
   };
@@ -518,7 +518,7 @@ function RegistroAnomaliaContenido() {
       if (esTarjetaSeguridad && !form.nivel_riesgo) return ['Nivel de riesgo', 'Las tarjetas de SEGURIDAD requieren nivel de riesgo.'];
       if (!form.fecha_planificada) return ['Fecha planificada', 'Seleccione la fecha planificada.'];
     }
-    const rangoMsg = `Elija una fecha dentro de los próximos ${DIAS_MAX_FECHA_PLAN} días o a más de ${MESES_FUTURO} meses (estado FUTURO).`;
+    const rangoMsg = `Elija una fecha dentro de los próximos ${DIAS_MAX_FECHA_PLAN} días o a más de ${DIAS_FUTURO} días (estado FUTURO).`;
     if (fechaFueraDeRango(form.fecha_planificada, primeraGuardada)) return ['Fecha planificada', rangoMsg];
     if (fechaFueraDeRango(form.segunda_fecha_planificada, segundaGuardada)) return ['Segunda fecha', rangoMsg];
     if (fechaFueraDeRango(form.tercera_fecha_planificada_elevacion, terceraGuardada)) return ['Fecha de elevación', rangoMsg];
@@ -1038,7 +1038,7 @@ function RegistroAnomaliaContenido() {
                     {!habilitaPrimera && primeraGuardada && <FaLock className="plan-lock" />}
                   </div>
                   <div className={cls(habilitaPrimera)}>
-                    <label>Fecha {badge({editable: habilitaPrimera, texto: habilitaPrimera && limitarFechas ? `${DIAS_MAX_FECHA_PLAN} DÍAS O +${MESES_FUTURO} MESES` : undefined})}</label>
+                    <label>Fecha {badge({editable: habilitaPrimera, texto: habilitaPrimera && limitarFechas ? `${DIAS_MAX_FECHA_PLAN} DÍAS O +${DIAS_FUTURO} DÍAS` : undefined})}</label>
                     <FechaPlanPicker
                       hoy={hoy}
                       value={form.fecha_planificada}

@@ -12,8 +12,8 @@
 --
 -- Estados (columna estado):
 --   ANOMALIA    → recién registrada (sin fecha planificada)
---   EN PROCESO  → tiene fecha planificada (≤ 3 meses)
---   FUTURO      → la fecha planificada supera 3 meses
+--   EN PROCESO  → tiene fecha planificada (≤ 30 días)
+--   FUTURO      → la fecha planificada supera 30 días
 --   ATRASADO    → hoy > fecha planificada vigente (automático)
 --   CANCELADO   → cancelada manualmente (comentario obligatorio)
 --   CERRADO     → cerrada con foto de cierre

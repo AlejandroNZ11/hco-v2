@@ -5,11 +5,12 @@
     background-color: #f4f6f9;
     min-height: calc(100vh - var(--header-total-height));
     font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
-    padding: 16px 0 40px;
+    padding: 12px 0 40px;
   }
 
+  /* Ancho completo, con un margen mínimo a los lados como el resto de módulos */
   .admin-main {
-    width: min(1710px, calc(100% - 90px));
+    width: calc(100% - 24px);
     margin: 0 auto;
     padding: 0;
   }
@@ -39,10 +40,11 @@
 
   .dashboard-grid {
     background-color: #3b4c6b;
-    padding: 26px 24px 24px;
+    padding: 22px 22px 14px;
     display: grid;
-    grid-template-columns: repeat(6, minmax(160px, 1fr));
-    gap: 18px;
+    /* Las 7 tarjetas en una sola fila, del mismo ancho */
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 16px;
     border-radius: 0 0 8px 8px;
     margin-bottom: 24px;
   }
@@ -69,6 +71,9 @@
     margin: 0 -14px 0;
     border-radius: 7px 7px 0 0;
     text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .dash-value {
@@ -137,11 +142,11 @@
     line-height: 1.4;
     display: flex;
     align-items: center;
-    justify-content: flex-start;
+    justify-content: flex-end;
     gap: 8px;
-    padding-left: 10px;
-    min-height: 70px;
-    grid-column: span 2;
+    padding: 0 4px;
+    min-height: 0;
+    grid-column: 1 / -1;
   }
 
   .lbl-ultima-actualizacion svg,
@@ -388,12 +393,17 @@
   /* Laptop mediana */
 
   @media (max-width: 1400px) {
-    .admin-main {
-        width: min(1368px, calc(100% - 70px));
+    .dashboard-grid {
+        gap: 12px;
+        padding: 18px 16px 12px;
       }
 
-    .dashboard-grid {
-        grid-template-columns: repeat(6, minmax(150px, 1fr));
+    .dash-card label {
+        font-size: 12px;
+      }
+
+    .dash-value {
+        font-size: 30px;
       }
 
     .admin-page .admin-actions-bar button {
@@ -407,10 +417,11 @@
 
   @media (max-width: 1100px) {
     .dashboard-grid {
-        grid-template-columns: repeat(3, minmax(160px, 1fr));
+        grid-template-columns: repeat(4, minmax(0, 1fr));
       }
 
-    .lbl-ultima-actualizacion {
+    /* 4 + 3: la última tarjeta (Dieta) completa la segunda fila */
+    .dashboard-grid > .dash-card:nth-of-type(7) {
         grid-column: span 2;
       }
   }
@@ -456,6 +467,10 @@
     .admin-select {
         height: 34px !important;
         font-size: 13px !important;
+      }
+
+    .dashboard-grid > .dash-card:nth-of-type(7) {
+        grid-column: 1 / -1;
       }
 
     .lbl-ultima-actualizacion {

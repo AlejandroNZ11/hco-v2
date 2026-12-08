@@ -25,12 +25,11 @@ import {
 } from "react-icons/fa";
 
 import "./Menu.css";
+import { desactivarPushAlmuerzo, obtenerEstadoUsuario } from "../../services/almuerzosService";
 import DecoracionFestiva, { GuirnaldaFestiva, EscenaFestiva, EmojiFestivo } from "./DecoracionFestiva";
 import { obtenerTemaMenu, fechaDesdeUrl } from "./fechasCelebres";
 
 const LOGIN_URL = "/";
-const API_ALMUERZO_URL =
-  "https://script.google.com/macros/s/AKfycbyzQ67a7Fk4_U5ODe41GnIrQCezaQdpFInH_VFzLjHgQ1Yq99xxYZdXVFVovcV8gloW/exec";
 
 const PEDIDOS_URL_MENU = "/almuerzos/pedidos";
 const POPUP_CACHE_KEY = "popup_almuerzo_cache_v2";
@@ -170,34 +169,8 @@ function buildFallbackSvg(title, accent) {
   );
 }
 
-function getDniMenu(user) {
-  return String(user?.dni || user?.DNI || user?.id || user?.ID || "").trim();
-}
-
-function getCuentaMenu(user) {
-  return String(
-    user?.email ||
-      user?.correo ||
-      user?.usuario ||
-      getDniMenu(user)
-  ).trim();
-}
-
 function getUsuarioKeyMenu(user) {
-  return getDniMenu(user) || getCuentaMenu(user) || "anon";
-}
-
-async function apiPostAlmuerzo(payload) {
-  const response = await fetch(API_ALMUERZO_URL, {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    throw new Error("Error HTTP: " + response.status);
-  }
-
-  return await response.json();
+  return String(user?.id || user?.dni || user?.usuario || "anon").trim();
 }
 
 function leerCachePopup() {
@@ -709,21 +682,13 @@ function MenuContenido() {
 
     async function validarRecordatorioAlmuerzoMenu() {
       try {
-        const [info, pedido] = await Promise.all([
-          apiPostAlmuerzo({ action: "getMenuInfo" }),
-          apiPostAlmuerzo({
-            action: "getPedidoUsuario",
-            dni: getDniMenu(authUser),
-            cuenta: getCuentaMenu(authUser),
-          }),
-        ]);
+        const info = await obtenerEstadoUsuario();
 
         if (cancelado) return;
-        if (info.status !== "success") return;
 
         const diaActivo = String(info.diaActivo || "").trim();
-        const estado = String(info.estado || "").trim();
-        const enviado = pedido.status === "success" && pedido.enviado === true;
+        const estado = info.debePedir ? String(info.estado || "").trim() : "Inactivo";
+        const enviado = Boolean(info.pedido);
 
         guardarCachePopup({
           usuarioKey: getUsuarioKeyMenu(authUser),
@@ -792,6 +757,7 @@ function MenuContenido() {
 
   function cerrarSesion() {
     if (window.confirm("¿Estás seguro que deseas cerrar sesión?")) {
+      desactivarPushAlmuerzo();
       localStorage.removeItem("authUser");
       sessionStorage.removeItem("authUser");
       navigate(LOGIN_URL, { replace: true });

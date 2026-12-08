@@ -1,0 +1,199 @@
+// Servicio del módulo de almuerzos (Supabase). Reemplaza al Apps Script de "EXCEL ALMUERZOS".
+// Toda escritura pasa por funciones RPC que validan en el servidor (ver supabase/sql/almuerzos.sql).
+import { supabase } from '../config/supabaseClient';
+
+// Códigos de plato que guarda la base → texto que ve el usuario
+export const PLATOS = [
+  { codigo: 'FONDO_1', etiqueta: 'PLATO DE FONDO 01' },
+  { codigo: 'FONDO_2', etiqueta: 'PLATO DE FONDO 02' },
+  { codigo: 'DIETA', etiqueta: 'DIETA' },
+];
+
+export function etiquetaPlato(codigo) {
+  if (codigo === 'ADICIONAL') return 'ADICIONAL';
+  return PLATOS.find((p) => p.codigo === codigo)?.etiqueta || String(codigo || '');
+}
+
+async function rpc(nombre, params) {
+  const { data, error } = await supabase.rpc(nombre, params);
+  if (error) {
+    // Los mensajes de las funciones ya vienen en español y listos para mostrar
+    throw new Error(error.message || 'Error de conexión con el servidor.');
+  }
+  return data;
+}
+
+// ------------------------------- Usuario -------------------------------
+export const obtenerEstadoUsuario = () => rpc('almuerzo_estado_usuario');
+export const guardarPedido = (plato) => rpc('almuerzo_guardar_pedido', { p_plato: plato });
+
+// ------------------------------- Panel ---------------------------------
+export const obtenerDashboard = () => rpc('almuerzo_dashboard');
+export const obtenerPendientes = async () => (await rpc('almuerzo_pendientes')) || [];
+export const actualizarConfig = (estado, dia) => rpc('almuerzo_actualizar_config', { p_estado: estado, p_dia: dia });
+export const obtenerPersonas = async () => (await rpc('almuerzo_personas')) || [];
+export const registrarAdicional = (empleadoIds) => rpc('almuerzo_registrar_adicional', { p_empleados: empleadoIds });
+
+export async function enviarRecordatoriosAhora() {
+  const { data, error } = await supabase.functions.invoke('recordatorio-almuerzo', { body: { origen: 'manual' } });
+  if (error) {
+    let detalle = error.message;
+    try {
+      detalle = (await error.context?.json())?.message || detalle;
+    } catch { /* sin cuerpo */ }
+    throw new Error(detalle || 'No se pudo enviar el recordatorio.');
+  }
+  if (data && data.ok === false) throw new Error(data.message || 'No se pudo enviar el recordatorio.');
+  return data;
+}
+
+// ------------------------------- Menú ----------------------------------
+export const obtenerMenu = (semana) => rpc('almuerzo_obtener_menu', { p_semana: semana });
+export const guardarMenu = (semana, menu) => rpc('almuerzo_guardar_menu', { p_semana: semana, p_menu: menu });
+
+// Lunes (YYYY-MM-DD) de la semana de una fecha, en hora local del dispositivo
+export function lunesDe(fecha = new Date()) {
+  const d = new Date(fecha.getFullYear(), fecha.getMonth(), fecha.getDate());
+  const dow = (d.getDay() + 6) % 7; // 0 = lunes
+  d.setDate(d.getDate() - dow);
+  return fechaIso(d);
+}
+
+export function fechaIso(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function sumarDias(iso, dias) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return fechaIso(new Date(y, m - 1, d + dias));
+}
+
+export function fechaCorta(iso) {
+  if (!iso) return '';
+  const [, m, d] = String(iso).split('-');
+  return `${d}/${m}`;
+}
+
+// =====================================================================================
+// NOTIFICACIONES PUSH (Firebase Cloud Messaging)
+// =====================================================================================
+// La configuración web de Firebase y la clave VAPID son públicas (no son secretos).
+const FIREBASE_CONFIG = {
+  apiKey: 'AIzaSyDvZrAGZkabgRnf43s8Lml1uZaZzoR5-fg',
+  authDomain: 'hco-push-7fa26.firebaseapp.com',
+  projectId: 'hco-push-7fa26',
+  storageBucket: 'hco-push-7fa26.firebasestorage.app',
+  messagingSenderId: '602523571344',
+  appId: '1:602523571344:web:286971314c6874294b7415',
+};
+const VAPID_KEY = 'BHVzavK0SIAQXjVg_gIuJF-u9_upII3PEW1Gmb_uAHy7IJ2ezt5p9y2o0hX2CHGEZ5N5J99AlnSdQgSCt-yigyQ';
+const TOKEN_KEY = 'almuerzo_push_token_v2';
+const REFRESCO_MS = 3 * 24 * 60 * 60 * 1000; // se reenvía cada 3 días para mantener "ultimo_refresh"
+
+const scriptsCargados = new Map();
+function cargarScript(src) {
+  if (!scriptsCargados.has(src)) {
+    scriptsCargados.set(src, new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = resolve;
+      s.onerror = () => {
+        scriptsCargados.delete(src);
+        reject(new Error('No se pudo cargar ' + src));
+      };
+      document.head.appendChild(s);
+    }));
+  }
+  return scriptsCargados.get(src);
+}
+
+async function obtenerMessaging() {
+  await cargarScript('/vendor/firebase/firebase-app-compat.js');
+  await cargarScript('/vendor/firebase/firebase-messaging-compat.js');
+  const fb = window.firebase;
+  if (!fb.apps.length) fb.initializeApp(FIREBASE_CONFIG);
+  return fb.messaging();
+}
+
+const conTiempo = (promesa, ms, mensaje) =>
+  Promise.race([promesa, new Promise((_, rej) => setTimeout(() => rej(new Error(mensaje)), ms))]);
+
+export function esIOS() {
+  return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+}
+
+export function estaInstaladaComoApp() {
+  return window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+/**
+ * Situación de las notificaciones en este dispositivo:
+ *   'activas'      → permiso concedido
+ *   'pendiente'    → aún no se pidió permiso (se puede pedir)
+ *   'bloqueadas'   → el usuario las bloqueó (hay que desbloquear en el navegador)
+ *   'ios-instalar' → iPhone/iPad sin instalar en pantalla de inicio (iOS no permite push)
+ *   'no-compatible'→ el navegador no soporta notificaciones push
+ */
+export function estadoNotificaciones() {
+  if (esIOS() && !estaInstaladaComoApp()) return 'ios-instalar';
+  if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) return 'no-compatible';
+  if (Notification.permission === 'granted') return 'activas';
+  if (Notification.permission === 'denied') return 'bloqueadas';
+  return 'pendiente';
+}
+
+/** Obtiene el token FCM de este dispositivo y lo guarda en Supabase (si cambió o es viejo). */
+export async function registrarPushAlmuerzo({ forzar = false } = {}) {
+  if (estadoNotificaciones() !== 'activas') return { ok: false, motivo: estadoNotificaciones() };
+
+  const { data: { session } } = await supabase.auth.getSession();
+  const uid = session?.user?.id;
+  if (!uid) return { ok: false, motivo: 'sin-sesion' };
+
+  const registro = await conTiempo(
+    navigator.serviceWorker.ready,
+    10000,
+    'El service worker de la app no está listo (¿modo desarrollo?).'
+  );
+  const messaging = await obtenerMessaging();
+  const token = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: registro });
+  if (!token) return { ok: false, motivo: 'sin-token' };
+
+  let guardado = null;
+  try {
+    guardado = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+  } catch { /* caché dañada */ }
+
+  const vigente = guardado && guardado.token === token && guardado.uid === uid && Date.now() - guardado.ts < REFRESCO_MS;
+  if (!vigente || forzar) {
+    await rpc('almuerzo_registrar_token', { p_token: token, p_user_agent: navigator.userAgent });
+    localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, uid, ts: Date.now() }));
+  }
+  return { ok: true, token };
+}
+
+/** Pide permiso (debe llamarse desde un clic) y registra el token. */
+export async function activarNotificaciones() {
+  const estado = estadoNotificaciones();
+  if (estado === 'ios-instalar' || estado === 'no-compatible' || estado === 'bloqueadas') return { ok: false, motivo: estado };
+
+  const permiso = await Notification.requestPermission();
+  if (permiso !== 'granted') return { ok: false, motivo: permiso === 'denied' ? 'bloqueadas' : 'pendiente' };
+
+  return registrarPushAlmuerzo({ forzar: true });
+}
+
+/** Al cerrar sesión: este dispositivo deja de recibir los recordatorios de esa persona. */
+export async function desactivarPushAlmuerzo() {
+  try {
+    const guardado = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
+    localStorage.removeItem(TOKEN_KEY);
+    if (guardado?.token) {
+      await conTiempo(rpc('almuerzo_desactivar_token', { p_token: guardado.token }), 4000, 'tiempo agotado');
+    }
+  } catch (err) {
+    console.warn('[almuerzo] No se pudo desactivar el token push', err);
+  }
+}

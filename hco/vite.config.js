@@ -20,6 +20,8 @@ export default defineConfig({
         // ort-wasm (14 MB) y los .onnx: solo los descarga quien abre Visión IA (ver runtimeCaching)
         globIgnores: ['**/version.json', '**/ort-wasm-*.wasm'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
+        // Recordatorios push de almuerzo (FCM): muestra la notificación con la app cerrada
+        importScripts: ['push-almuerzo-sw.js'],
         clientsClaim: true,
         skipWaiting: true,
         cleanupOutdatedCaches: true,

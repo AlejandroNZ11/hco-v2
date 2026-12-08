@@ -8,6 +8,7 @@ import {
 
 import "./MainLayout.css";
 import ModalCumple from "../components/cumpleanos/ModalCumple";
+import AvisoNotificacionesAlmuerzo from "../components/AvisoNotificacionesAlmuerzo";
 
 // Importamos nuestros custom hooks y utilidades
 import { useAuth } from "../hooks/useAuth";
@@ -456,6 +457,9 @@ Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y
       {/* Saludo de cumpleaños: el día anterior y el mismo día (carrusel si hay varios).
           Sale CADA VEZ que se entra al menú (la key fuerza a volver a montarlo). */}
       {authUser && isMenuPage && <ModalCumple key={location.key} />}
+
+      {/* Recordatorios de almuerzo: aviso obligatorio para activar notificaciones en este dispositivo */}
+      <AvisoNotificacionesAlmuerzo rol={rolUsuario} />
 
       {showLogoutModal && (
         <>

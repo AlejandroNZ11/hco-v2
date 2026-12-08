@@ -448,3 +448,10 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/rdr-imagen/deno.json"
 entrypoint = "./functions/rdr-imagen/index.ts"
+
+[functions.recordatorio-almuerzo]
+enabled = true
+# La llama pg_cron (cabecera x-cron-secret) o el panel de almuerzos (se valida el rol dentro)
+verify_jwt = false
+import_map = "./functions/recordatorio-almuerzo/deno.json"
+entrypoint = "./functions/recordatorio-almuerzo/index.ts"

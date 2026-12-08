@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../config/supabaseClient';
 import { guardarClaveEmpleado } from '../services/empleadosService';
+import { desactivarPushAlmuerzo } from '../services/almuerzosService';
 
 const LOGIN_URL = "/";
 
@@ -42,7 +43,10 @@ export function useAuth() {
     sessionStorage.removeItem("authUser");
     // Con huella activa la sesión de Supabase se conserva en el dispositivo: la huella la vuelve a
     // abrir sin guardar la contraseña. Sin huella, se cierra también en el servidor.
-    if (!localStorage.getItem("hco_bio")) supabase.auth.signOut();
+    // Este dispositivo deja de recibir los recordatorios de almuerzo de esta persona
+    desactivarPushAlmuerzo().finally(() => {
+      if (!localStorage.getItem("hco_bio")) supabase.auth.signOut();
+    });
     navigate(LOGIN_URL, { replace: true });
   };
 

@@ -81,6 +81,8 @@
 
   .status-text.text-info { background: #e0f2fe; color: #075985; }
 
+  .status-text.text-warning { background: #fef3c7; color: #92400e; }
+
   .btn-action {
       padding: 0 24px;
       border-radius: 8px;
@@ -220,6 +222,108 @@
       background-color: #fafafa;
   }
 
+  .th-cal {
+      width: 92px;
+  }
+
+  .custom-modern-table .input-calorias {
+      padding: 12px 4px;
+  }
+
+  /* =========================================
+     TARJETAS POR DÍA (solo celular)
+  ========================================= */
+
+  .editor-cards {
+      display: none;
+  }
+
+  .dia-card {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #ffffff;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  }
+
+  .dia-card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #072B5C;
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 12px 14px;
+  }
+
+  .dia-card-badge {
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 20px;
+      letter-spacing: 0;
+  }
+
+  .dia-card-badge.ok { background: #dcfce7; color: #166534; }
+
+  .dia-card-badge.falta { background: #fef3c7; color: #92400e; }
+
+  .dia-card-fila {
+      padding: 10px 12px;
+      border-bottom: 1px solid #f1f5f9;
+  }
+
+  .dia-card-fila:last-child {
+      border-bottom: none;
+  }
+
+  .dia-card-tipo {
+      display: inline-block;
+      background: #fff8cc;
+      color: #1e293b;
+      font-weight: 700;
+      font-size: 0.72rem;
+      padding: 3px 8px;
+      border-radius: 5px;
+      margin-bottom: 6px;
+  }
+
+  .dia-card-inputs {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+  }
+
+  .dia-card-inputs .input-platillo {
+      flex: 1;
+      min-width: 0;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 10px 12px;
+  }
+
+  .dia-card-cal {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+  }
+
+  .dia-card-cal .input-calorias {
+      width: 64px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 10px 4px;
+  }
+
+  .dia-card-cal small {
+      color: #94a3b8;
+      font-weight: 600;
+  }
+
   .menu-input:hover:not(:disabled) {
       background: #f1f5f9;
   }
@@ -274,6 +378,20 @@
 
     .editor-title h2 {
             font-size: 1.4rem;
+        }
+  }
+
+  @media (max-width: 768px) {
+    .editor-table-wrap {
+            display: none;
+        }
+
+    .editor-cards {
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 14px 12px 18px;
+            background: #f8fafc;
         }
   }
 }

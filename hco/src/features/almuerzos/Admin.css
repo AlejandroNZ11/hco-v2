@@ -738,3 +738,40 @@
     transform: rotate(360deg);
   }
 }
+
+/* ---------- WhatsApp en "No enviaron" ---------- */
+.btn-wa {
+  position: relative;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #25d366;
+  color: #fff;
+  font-size: 22px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(37, 211, 102, 0.35);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.btn-wa:hover { transform: scale(1.08); background: #1ebe5b; }
+.btn-wa.enviado { background: #128c7e; box-shadow: none; }
+.btn-wa.sin-numero { background: #e9ecef; color: #adb5bd; box-shadow: none; cursor: not-allowed; }
+.btn-wa.sin-numero:hover { transform: none; }
+.btn-wa .wa-check {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  font-size: 11px;
+  background: #fff;
+  color: #128c7e;
+  border-radius: 50%;
+  padding: 2px;
+  box-shadow: 0 0 0 1px #128c7e;
+}
+.btn-wa-siguiente { background: #25d366; color: #fff; border: none; }
+.btn-wa-siguiente:hover:not(:disabled) { background: #1ebe5b; color: #fff; }
+.btn-wa-siguiente:disabled { background: #128c7e; color: #fff; opacity: 0.75; }

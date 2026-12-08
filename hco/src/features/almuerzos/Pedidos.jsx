@@ -15,6 +15,7 @@ import {
   PLATOS,
   activarNotificaciones,
   estadoNotificaciones,
+  explicarErrorPush,
   etiquetaPlato,
   fechaCorta,
   guardarCacheAlmuerzo,
@@ -186,7 +187,7 @@ function PedidosContenido() {
     } catch (error) {
       console.warn(error);
       setNotif(estadoNotificaciones());
-      mostrarOverlay("warning", "No se pudo registrar este dispositivo. Intenta de nuevo.");
+      mostrarOverlay("warning", explicarErrorPush(error));
     }
   }
 

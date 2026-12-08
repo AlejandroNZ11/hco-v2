@@ -198,6 +198,24 @@ export async function registrarPushAlmuerzo({ forzar = false } = {}) {
   return { ok: true, token };
 }
 
+/** Traduce el error técnico del registro push a un mensaje que explique la causa. */
+export function explicarErrorPush(err) {
+  const msg = String(err?.message || err || '');
+  if (import.meta.env.DEV || /service worker de la app no está listo/i.test(msg)) {
+    return 'La app no tiene su service worker activo. En modo desarrollo (npm run dev) no existe: prueba con la app publicada o con "npm run build" + "npm run preview".';
+  }
+  if (/No se pudo cargar/i.test(msg)) return 'No se pudieron cargar los archivos de Firebase. Revisa tu conexión.';
+  if (/messaging\/permission-blocked|permission/i.test(msg) && /messaging/i.test(msg)) return 'El navegador bloqueó las notificaciones para esta página.';
+  if (/messaging\/token-subscribe-failed|API key|PERMISSION_DENIED|403/i.test(msg)) {
+    return 'Firebase rechazó el registro (clave web o API "Firebase Cloud Messaging" no habilitada). Detalle: ' + msg;
+  }
+  if (/push service error|AbortError|Registration failed/i.test(msg)) {
+    return 'El servicio push del navegador rechazó el registro. En Brave/Opera activa "Usar servicios de Google para mensajería push" o prueba en Chrome.';
+  }
+  if (/sesión|JWT|auth/i.test(msg)) return 'Tu sesión expiró. Cierra sesión y vuelve a entrar.';
+  return 'No se pudo registrar este dispositivo. Detalle: ' + (msg || 'error desconocido');
+}
+
 /** Pide permiso (debe llamarse desde un clic) y registra el token. */
 export async function activarNotificaciones() {
   const estado = estadoNotificaciones();

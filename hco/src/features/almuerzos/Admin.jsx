@@ -4,6 +4,7 @@ import * as XLSX from "xlsx-js-style";
 import {
   FaBell,
   FaBellSlash,
+  FaCheck,
   FaFileExcel,
   FaFilePdf,
   FaInfoCircle,
@@ -16,6 +17,7 @@ import {
   FaUserPlus,
   FaUserShield,
   FaUtensils,
+  FaWhatsapp,
 } from "react-icons/fa";
 import "./Admin.css";
 import { useSupabaseRealtime } from "../../hooks/useSupabaseRealtime";
@@ -31,6 +33,29 @@ import {
 } from "../../services/almuerzosService";
 
 const MAX_RESULTADOS_ADICIONAL = 30;
+const WA_ENVIADOS_KEY = "almuerzo_wa_enviados:";
+const LINK_PEDIDOS = "https://hco-v2.pages.dev/almuerzos/pedidos";
+
+/** Normaliza el celular de `empleados` a formato internacional (Perú +51). Devuelve null si no es válido. */
+function numeroWhatsApp(celular) {
+  let d = String(celular || "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 9 && d.startsWith("9")) return "51" + d;
+  if (d.length === 11 && d.startsWith("519")) return d;
+  if (d.length >= 10 && d.length <= 15 && !d.startsWith("0")) return d;
+  return null;
+}
+
+const tituloNombre = (s) =>
+  String(s || "").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).trim();
+
+function leerWaEnviados(fecha) {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(WA_ENVIADOS_KEY + fecha) || "[]"));
+  } catch {
+    return new Set();
+  }
+}
 const ADMIN_CACHE_KEY = "almuerzo_admin_cache_v2";
 
 function getAuthUser() {
@@ -139,6 +164,7 @@ function AdminContenido() {
   const [pendientes, setPendientes] = useState([]);
   const [loadingPendientes, setLoadingPendientes] = useState(false);
   const [enviandoRecordatorio, setEnviandoRecordatorio] = useState(false);
+  const [waEnviados, setWaEnviados] = useState(() => new Set());
 
   const [showAdicional, setShowAdicional] = useState(false);
   const [usuariosPlanilla, setUsuariosPlanilla] = useState([]);
@@ -227,9 +253,37 @@ function AdminContenido() {
   }
 
   async function abrirPendientes() {
+    setWaEnviados(leerWaEnviados(config.fechaActiva || "sin-fecha"));
     setShowPendientes(true);
     await cargarPendientes();
   }
+
+  // ---------- WhatsApp (click-to-chat: abre tu WhatsApp con el mensaje listo, sin costo) ----------
+  function mensajeWhatsApp(p) {
+    const nombre = tituloNombre(p.nombre);
+    return (
+      `Hola ${nombre} 👋, aún no registras tu almuerzo${config.diaActivo ? ` para el *${diaTexto}*` : ""}.\n` +
+      `Regístralo aquí: ${LINK_PEDIDOS}\n` +
+      `Gracias 🍽️`
+    );
+  }
+
+  function abrirWhatsApp(p) {
+    const numero = numeroWhatsApp(p.celular);
+    if (!numero) return;
+    window.open(`https://wa.me/${numero}?text=${encodeURIComponent(mensajeWhatsApp(p))}`, "_blank", "noopener");
+    setWaEnviados((prev) => {
+      const next = new Set(prev).add(p.empleado_id);
+      try {
+        localStorage.setItem(WA_ENVIADOS_KEY + (config.fechaActiva || "sin-fecha"), JSON.stringify([...next]));
+      } catch { /* almacenamiento lleno */ }
+      return next;
+    });
+  }
+
+  const conWhatsApp = pendientes.filter((p) => numeroWhatsApp(p.celular));
+  const siguienteWhatsApp = conWhatsApp.find((p) => !waEnviados.has(p.empleado_id));
+  const waHechos = conWhatsApp.filter((p) => waEnviados.has(p.empleado_id)).length;
 
   async function enviarRecordatorio() {
     setEnviandoRecordatorio(true);
@@ -246,13 +300,13 @@ function AdminContenido() {
   function exportarPendientesExcel() {
     if (!pendientes.length) return;
     const datos = [
-      [`No enviaron almuerzo - ${diaTexto}`, "", "", "", "", ""],
-      ["N°", "Nombre", "DNI", "Área", "Cargo", "Notificaciones"],
-      ...pendientes.map((p, i) => [i + 1, p.nombre || "", p.dni || "", p.area || "", p.cargo || "", p.notificaciones ? "Sí" : "No"]),
+      [`No enviaron almuerzo - ${diaTexto}`, "", "", "", "", "", ""],
+      ["N°", "Nombre", "DNI", "Área", "Cargo", "Celular", "Notificaciones"],
+      ...pendientes.map((p, i) => [i + 1, p.nombre || "", p.dni || "", p.area || "", p.cargo || "", p.celular || "", p.notificaciones ? "Sí" : "No"]),
     ];
     const ws = XLSX.utils.aoa_to_sheet(datos);
-    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 5 } }];
-    ws["!cols"] = [{ wch: 6 }, { wch: 42 }, { wch: 12 }, { wch: 22 }, { wch: 26 }, { wch: 14 }];
+    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }];
+    ws["!cols"] = [{ wch: 6 }, { wch: 42 }, { wch: 12 }, { wch: 22 }, { wch: 26 }, { wch: 14 }, { wch: 14 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "No enviaron");
     XLSX.writeFile(wb, `No_enviaron_${String(config.fechaActiva || "").replace(/-/g, "")}.xlsx`, { compression: true });
@@ -655,6 +709,21 @@ function AdminContenido() {
                     >
                       {p.notificaciones ? <FaBell /> : <FaBellSlash />}
                     </span>
+                    {numeroWhatsApp(p.celular) ? (
+                      <button
+                        type="button"
+                        className={`btn-wa ${waEnviados.has(p.empleado_id) ? "enviado" : ""}`}
+                        title={`${waEnviados.has(p.empleado_id) ? "Ya se le escribió hoy · " : ""}WhatsApp ${p.celular}`}
+                        onClick={() => abrirWhatsApp(p)}
+                      >
+                        <FaWhatsapp />
+                        {waEnviados.has(p.empleado_id) && <FaCheck className="wa-check" />}
+                      </button>
+                    ) : (
+                      <span className="btn-wa sin-numero" title="Sin celular válido en empleados">
+                        <FaWhatsapp />
+                      </span>
+                    )}
                   </div>
                 ))
               )}
@@ -664,6 +733,15 @@ function AdminContenido() {
               <small className="text-muted me-auto align-self-center">
                 <FaBell style={{ color: "#198754" }} /> con notificaciones · <FaBellSlash /> sin notificaciones
               </small>
+              <button
+                className="btn fw-bold btn-wa-siguiente"
+                disabled={!siguienteWhatsApp}
+                title={siguienteWhatsApp ? `Escribir a ${siguienteWhatsApp.nombre}` : "Ya se escribió a todos los que tienen celular"}
+                onClick={() => siguienteWhatsApp && abrirWhatsApp(siguienteWhatsApp)}
+              >
+                <FaWhatsapp className="me-1" />
+                {siguienteWhatsApp ? "WhatsApp siguiente" : "WhatsApp listo"} ({waHechos}/{conWhatsApp.length})
+              </button>
               <button className="btn btn-success fw-bold" disabled={!pendientes.length} onClick={exportarPendientesExcel}>
                 <FaFileExcel className="me-1" /> Excel
               </button>

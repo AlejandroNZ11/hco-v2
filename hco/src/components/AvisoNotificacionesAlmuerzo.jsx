@@ -3,6 +3,7 @@ import { FaBell, FaExclamationTriangle } from "react-icons/fa";
 import {
   activarNotificaciones,
   estadoNotificaciones,
+  explicarErrorPush,
   registrarPushAlmuerzo,
 } from "../services/almuerzosService";
 
@@ -68,7 +69,7 @@ export default function AvisoNotificacionesAlmuerzo({ rol, mostrarAviso = true }
       await activarNotificaciones();
     } catch (e) {
       console.warn(e);
-      setError("No se pudo registrar este dispositivo. Revisa tu conexión e intenta de nuevo.");
+      setError(explicarErrorPush(e));
     } finally {
       setIntentos((n) => n + 1);
       setEstado(estadoNotificaciones());

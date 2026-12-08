@@ -112,6 +112,9 @@ function resumenError(code: number, body: string) {
   }
 }
 
+// Hora de Lima (UTC-5 todo el año, sin horario de verano) para columnas "timestamp" sin zona
+const horaLima = () => new Date(Date.now() - 5 * 3600 * 1000).toISOString().replace("Z", "");
+
 // ---------------------------------------------------------------------------------------------
 
 Deno.serve(async (req) => {
@@ -210,7 +213,7 @@ Deno.serve(async (req) => {
   ]);
   if (okTokens.length) {
     await admin.from("almuerzo_push_tokens")
-      .update({ ultimo_envio: new Date().toISOString(), ultimo_error: null })
+      .update({ ultimo_envio: horaLima(), ultimo_error: null })
       .in("token", okTokens);
   }
 

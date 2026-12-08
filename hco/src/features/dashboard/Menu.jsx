@@ -26,7 +26,6 @@ import {
 
 import "./Menu.css";
 import {
-  desactivarPushAlmuerzo,
   faltaPedir,
   guardarCacheAlmuerzo,
   leerCacheAlmuerzo,
@@ -708,7 +707,6 @@ function MenuContenido() {
 
   function cerrarSesion() {
     if (window.confirm("¿Estás seguro que deseas cerrar sesión?")) {
-      desactivarPushAlmuerzo();
       localStorage.removeItem("authUser");
       sessionStorage.removeItem("authUser");
       navigate(LOGIN_URL, { replace: true });

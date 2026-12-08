@@ -94,15 +94,32 @@ create table if not exists public.almuerzo_push_tokens (
   empleado_id     uuid        not null references public.empleados(id) on delete cascade,
   user_agent      text,
   activo          boolean     not null default true,
-  creado_en       timestamptz not null default now(),
-  ultimo_refresh  timestamptz not null default now(),
-  ultimo_envio    timestamptz,
+  creado_en       timestamp   not null default (now() at time zone 'America/Lima'),
+  ultimo_refresh  timestamp   not null default (now() at time zone 'America/Lima'),
+  ultimo_envio    timestamp,
   ultimo_error    text,
   constraint almuerzo_push_token_largo check (length(token) between 20 and 4096)
 );
 
 create index if not exists almuerzo_push_tokens_empleado_idx
   on public.almuerzo_push_tokens (empleado_id) where activo;
+
+-- Horas de almuerzo_push_tokens en hora de Lima (timestamp sin zona).
+-- Si la tabla venía con timestamptz, se convierte una sola vez; si ya es timestamp, no se toca.
+do $$
+declare c text;
+begin
+  foreach c in array array['creado_en', 'ultimo_refresh', 'ultimo_envio'] loop
+    if exists (select 1 from information_schema.columns
+                where table_schema = 'public' and table_name = 'almuerzo_push_tokens'
+                  and column_name = c and data_type = 'timestamp with time zone') then
+      execute format('alter table public.almuerzo_push_tokens alter column %I type timestamp using (%I at time zone %L)',
+                     c, c, 'America/Lima');
+    end if;
+  end loop;
+end $$;
+alter table public.almuerzo_push_tokens alter column creado_en      set default (now() at time zone 'America/Lima');
+alter table public.almuerzo_push_tokens alter column ultimo_refresh set default (now() at time zone 'America/Lima');
 
 -- Nombre de la persona dueña del token (copia de empleados.nombre para verlo directo en la tabla).
 -- Se llena solo por trigger: al registrar el token, al cambiar de dueño y si cambia el nombre en empleados.
@@ -798,28 +815,18 @@ begin
   end if;
 
   insert into public.almuerzo_push_tokens (token, empleado_id, user_agent, activo, ultimo_refresh, ultimo_error)
-  values (p_token, auth.uid(), left(p_user_agent, 500), true, now(), null)
+  values (p_token, auth.uid(), left(p_user_agent, 500), true, public.almuerzo_ahora(), null)
   on conflict (token) do update
     set empleado_id = excluded.empleado_id, user_agent = excluded.user_agent,
-        activo = true, ultimo_refresh = now(), ultimo_error = null;
+        activo = true, ultimo_refresh = public.almuerzo_ahora(), ultimo_error = null;
 
   return jsonb_build_object('ok', true);
 end;
 $$;
 
--- Al cerrar sesión: este dispositivo deja de recibir recordatorios de esta persona
-create or replace function public.almuerzo_desactivar_token(p_token text)
-returns jsonb
-language plpgsql security definer
-set search_path = public
-as $$
-begin
-  update public.almuerzo_push_tokens
-     set activo = false, ultimo_error = 'cierre de sesión'
-   where token = p_token and empleado_id = auth.uid();
-  return jsonb_build_object('ok', true);
-end;
-$$;
+-- Cerrar sesión ya NO desactiva el token: el dispositivo sigue recibiendo los recordatorios de la
+-- última persona que inició sesión en él (si otra persona entra, el token pasa a ella).
+drop function if exists public.almuerzo_desactivar_token(text);
 
 -- Para la Edge Function: tokens activos de quienes aún no enviaron (solo service_role)
 create or replace function public.almuerzo_tokens_pendientes()
@@ -899,7 +906,6 @@ begin
     'almuerzo_registrar_adicional(uuid[])',
     'almuerzo_personas()',
     'almuerzo_registrar_token(text, text)',
-    'almuerzo_desactivar_token(text)',
     'almuerzo_config_json()',
     'almuerzo_es_gestor()',
     'almuerzo_es_superadmin()',
@@ -1017,7 +1023,7 @@ revoke all on public.almuerzo_tokens_import from anon, authenticated;
 
 -- merge (correr después de importar el CSV):
 --   insert into public.almuerzo_push_tokens (token, empleado_id, user_agent, activo, ultimo_refresh)
---   select distinct on (trim(i."TOKEN")) trim(i."TOKEN"), e.id, left(i."USER_AGENT", 500), true, now()
+--   select distinct on (trim(i."TOKEN")) trim(i."TOKEN"), e.id, left(i."USER_AGENT", 500), true, (now() at time zone 'America/Lima')
 --   from public.almuerzo_tokens_import i
 --   join public.empleados e on trim(e.dni) = trim(i."DNI")
 --   where upper(trim(i."ACTIVO")) = 'SI' and length(trim(i."TOKEN")) >= 20

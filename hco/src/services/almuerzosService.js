@@ -230,16 +230,3 @@ export async function activarNotificaciones() {
 
   return registrarPushAlmuerzo({ forzar: true });
 }
-
-/** Al cerrar sesión: este dispositivo deja de recibir los recordatorios de esa persona. */
-export async function desactivarPushAlmuerzo() {
-  try {
-    const guardado = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
-    localStorage.removeItem(TOKEN_KEY);
-    if (guardado?.token) {
-      await conTiempo(rpc('almuerzo_desactivar_token', { p_token: guardado.token }), 4000, 'tiempo agotado');
-    }
-  } catch (err) {
-    console.warn('[almuerzo] No se pudo desactivar el token push', err);
-  }
-}

@@ -455,3 +455,10 @@ enabled = true
 verify_jwt = false
 import_map = "./functions/recordatorio-almuerzo/deno.json"
 entrypoint = "./functions/recordatorio-almuerzo/index.ts"
+
+[functions.recordatorio-anomalias]
+enabled = true
+# Solo la llama pg_cron (cabecera x-cron-secret validada contra el vault)
+verify_jwt = false
+import_map = "./functions/recordatorio-anomalias/deno.json"
+entrypoint = "./functions/recordatorio-anomalias/index.ts"

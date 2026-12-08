@@ -460,7 +460,14 @@ Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y
 
       {/* Recordatorios de almuerzo: el aviso para activar notificaciones sale solo dentro de Almuerzos
           (en el resto de páginas solo renueva el token en silencio si ya están activas) */}
-      <AvisoNotificacionesAlmuerzo rol={rolUsuario} mostrarAviso={location.pathname.startsWith("/almuerzos")} />
+      <AvisoNotificacionesAlmuerzo
+        rol={rolUsuario}
+        modulo={
+          location.pathname.startsWith("/almuerzos") ? "almuerzos"
+            : location.pathname.startsWith("/anomalias") ? "anomalias"
+            : null
+        }
+      />
 
       {showLogoutModal && (
         <>

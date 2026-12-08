@@ -1,7 +1,7 @@
 /* eslint-disable no-restricted-globals */
 // Se carga dentro del service worker de la PWA (vite.config.js → workbox.importScripts).
-// Muestra los recordatorios push de almuerzo aunque la app esté cerrada y, al tocarlos,
-// abre (o enfoca) la pantalla de pedidos.
+// Muestra los recordatorios push (almuerzo y tarjetas de anomalías) aunque la app esté cerrada y,
+// al tocarlos, abre (o enfoca) la pantalla que indica el mensaje (data.url).
 
 self.addEventListener("push", (event) => {
   let payload = {};
@@ -21,7 +21,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(titulo, {
       body: cuerpo,
-      icon: "/img/notif-almuerzo.png", // imagen grande (copia liviana de record-almuerzo.png)
+      icon: data.icon || "/img/notif-almuerzo.png", // imagen grande (almuerzo por defecto; anomalías manda su propio icono)
       badge: "/img/badge-hco.png", // Android: silueta blanca sobre transparente (el sistema la pinta)
       tag: data.tag || "recordatorio-almuerzo",
       renotify: true,

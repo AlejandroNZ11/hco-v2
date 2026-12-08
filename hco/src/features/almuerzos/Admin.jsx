@@ -46,6 +46,20 @@ function numeroWhatsApp(celular) {
   return null;
 }
 
+// Descarga las fotos en segundo plano para que el modal "No enviaron" las muestre al instante
+const fotosPrecargadas = new Set();
+function precargarFotos(lista) {
+  for (const p of lista || []) {
+    const url = convertirUrlDrive(p.foto_url);
+    if (/^https?:/i.test(url) && !fotosPrecargadas.has(url)) {
+      fotosPrecargadas.add(url);
+      const img = new Image();
+      img.referrerPolicy = "no-referrer";
+      img.src = url;
+    }
+  }
+}
+
 const tituloNombre = (s) =>
   String(s || "").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).trim();
 
@@ -161,7 +175,10 @@ function AdminContenido() {
   const [toast, setToast] = useState(null);
 
   const [showPendientes, setShowPendientes] = useState(false);
-  const [pendientes, setPendientes] = useState([]);
+  // La lista "No enviaron" llega junto con el panel (y queda en caché): el modal abre al instante
+  const [pendientes, setPendientes] = useState(() =>
+    Array.isArray(cacheInicial?.pendientesLista) ? cacheInicial.pendientesLista : []);
+  const [pendientesListos, setPendientesListos] = useState(() => Array.isArray(cacheInicial?.pendientesLista));
   const [loadingPendientes, setLoadingPendientes] = useState(false);
   const [enviandoRecordatorio, setEnviandoRecordatorio] = useState(false);
   const [waEnviados, setWaEnviados] = useState(() => new Set());
@@ -191,6 +208,11 @@ function AdminContenido() {
       setPedidos(result.pedidos || []);
       setConfig(result.config || {});
       setResumen({ ...RESUMEN_VACIO, ...(result.resumen || {}) });
+      if (Array.isArray(result.pendientesLista)) {
+        setPendientes(result.pendientesLista);
+        setPendientesListos(true);
+        precargarFotos(result.pendientesLista);
+      }
       try {
         localStorage.setItem(ADMIN_CACHE_KEY, JSON.stringify(result));
       } catch { /* almacenamiento lleno */ }
@@ -206,6 +228,7 @@ function AdminContenido() {
     setLoadingPendientes(true);
     try {
       setPendientes(await obtenerPendientes());
+      setPendientesListos(true);
     } catch (error) {
       mostrarToast(error.message || "No se pudo cargar la lista.", "danger");
     } finally {
@@ -216,10 +239,7 @@ function AdminContenido() {
   // Cada pedido nuevo, cambio de estado o de menú se refleja al instante
   useSupabaseRealtime(
     ["almuerzo_pedidos", "almuerzo_config"],
-    () => {
-      cargarDashboard();
-      if (showPendientes) cargarPendientes();
-    },
+    () => cargarDashboard(),
     { enabled: puedeAdministrar, onReconectar: () => cargarDashboard() }
   );
 
@@ -255,7 +275,8 @@ function AdminContenido() {
   async function abrirPendientes() {
     setWaEnviados(leerWaEnviados(config.fechaActiva || "sin-fecha"));
     setShowPendientes(true);
-    await cargarPendientes();
+    // Ya viene con el panel; solo se consulta aparte si el servidor aún no envía la lista
+    if (!pendientesListos) await cargarPendientes();
   }
 
   // ---------- WhatsApp (click-to-chat: abre tu WhatsApp con el mensaje listo, sin costo) ----------
@@ -689,7 +710,7 @@ function AdminContenido() {
             </div>
 
             <div className="admin-modal-body" style={{ overflowY: "auto", padding: 12 }}>
-              {loadingPendientes && !pendientes.length ? (
+              {!pendientesListos && (loadingPendientes || !pendientes.length) ? (
                 <div className="text-center p-4"><FaSpinner className="admin-spin" /> Cargando...</div>
               ) : pendientes.length === 0 ? (
                 <div className="text-center p-4 fw-bold text-success">¡Todos enviaron su almuerzo! 🎉</div>

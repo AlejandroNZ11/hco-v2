@@ -563,7 +563,9 @@ begin
     'config', v_config,
     'totalUsuarios', v_total,
     'resumen', v_res,
-    'pedidos', v_lista
+    'pedidos', v_lista,
+    -- Lista "No enviaron" ya incluida: el modal se abre al instante, sin otra consulta
+    'pendientesLista', coalesce((select jsonb_agg(to_jsonb(x) order by x.nombre) from public.almuerzo_pendientes() x), '[]'::jsonb)
   );
 end;
 $$;

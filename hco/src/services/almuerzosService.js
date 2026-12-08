@@ -190,10 +190,14 @@ export async function registrarPushAlmuerzo({ forzar = false } = {}) {
     guardado = JSON.parse(localStorage.getItem(TOKEN_KEY) || 'null');
   } catch { /* caché dañada */ }
 
-  const vigente = guardado && guardado.token === token && guardado.uid === uid && Date.now() - guardado.ts < REFRESCO_MS;
+  // Se reconfirma una vez por sesión de la app: si el servidor desactivó el token, aquí se reactiva.
+  const marcaSesion = `${TOKEN_KEY}:sesion`;
+  const vigente = guardado && guardado.token === token && guardado.uid === uid &&
+    Date.now() - guardado.ts < REFRESCO_MS && sessionStorage.getItem(marcaSesion) === token;
   if (!vigente || forzar) {
     await rpc('almuerzo_registrar_token', { p_token: token, p_user_agent: navigator.userAgent });
     localStorage.setItem(TOKEN_KEY, JSON.stringify({ token, uid, ts: Date.now() }));
+    sessionStorage.setItem(marcaSesion, token);
   }
   return { ok: true, token };
 }

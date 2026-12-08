@@ -96,8 +96,21 @@ async function enviarFcm(projectId: string, accessToken: string, token: string, 
   return { code: resp.status, body: texto };
 }
 
-const esTokenMuerto = (code: number, body: string) =>
-  code === 404 || /UNREGISTERED|registration-token-not-registered|INVALID_ARGUMENT.*token/i.test(body);
+// Solo se desactiva el token si FCM dice explícitamente que ese token ya no existe.
+// Un 404 "a secas" suele ser FCM_PROJECT_ID mal configurado y NO debe matar tokens válidos.
+const esTokenMuerto = (_code: number, body: string) =>
+  /"UNREGISTERED"|registration-token-not-registered|not a valid FCM registration token/i.test(body);
+
+// Resumen corto del error de FCM para guardarlo en ultimo_error
+function resumenError(code: number, body: string) {
+  try {
+    const e = JSON.parse(body)?.error;
+    const det = (e?.details || []).map((d: { errorCode?: string }) => d?.errorCode).filter(Boolean).join(",");
+    return `FCM ${code} ${e?.status || ""}${det ? " (" + det + ")" : ""}: ${e?.message || ""}`.slice(0, 300);
+  } catch {
+    return `FCM ${code}: ${body}`.slice(0, 300);
+  }
+}
 
 // ---------------------------------------------------------------------------------------------
 
@@ -154,7 +167,8 @@ Deno.serve(async (req) => {
   const titulo = "Recordatorio de almuerzo";
 
   let enviados = 0;
-  const muertos: string[] = [];
+  const muertos: { token: string; error: string }[] = [];
+  const fallidos: { token: string; error: string }[] = [];
   const okTokens: string[] = [];
   const errores: { nombre: string; code: number; body: string }[] = [];
   let i = 0;
@@ -170,9 +184,11 @@ Deno.serve(async (req) => {
           enviados++;
           okTokens.push(item.token);
         } else if (esTokenMuerto(r.code, r.body)) {
-          muertos.push(item.token);
+          muertos.push({ token: item.token, error: resumenError(r.code, r.body) });
         } else {
-          errores.push({ nombre: item.nombre, code: r.code, body: r.body.slice(0, 300) });
+          const error = resumenError(r.code, r.body);
+          fallidos.push({ token: item.token, error });
+          errores.push({ nombre: item.nombre, code: r.code, body: error });
         }
       } catch (e) {
         errores.push({ nombre: item.nombre, code: 0, body: String(e).slice(0, 300) });
@@ -183,11 +199,15 @@ Deno.serve(async (req) => {
   await Promise.all(Array.from({ length: Math.min(CONCURRENCIA, lista.length) }, trabajador));
 
   // 4. Mantenimiento de tokens
-  if (muertos.length) {
-    await admin.from("almuerzo_push_tokens")
-      .update({ activo: false, ultimo_error: "FCM: token no registrado" })
-      .in("token", muertos);
-  }
+  // Se guarda el error real de FCM de cada token (para diagnosticar desde la tabla)
+  await Promise.all([
+    ...muertos.map((m) =>
+      admin.from("almuerzo_push_tokens").update({ activo: false, ultimo_error: m.error }).eq("token", m.token)
+    ),
+    ...fallidos.map((f) =>
+      admin.from("almuerzo_push_tokens").update({ ultimo_error: f.error }).eq("token", f.token)
+    ),
+  ]);
   if (okTokens.length) {
     await admin.from("almuerzo_push_tokens")
       .update({ ultimo_envio: new Date().toISOString(), ultimo_error: null })
@@ -205,6 +225,9 @@ Deno.serve(async (req) => {
     enviados,
     desactivados: muertos.length,
     errores,
-    message: `Recordatorio enviado a ${enviados} dispositivo(s) de ${personas} persona(s).`,
+    proyectoFcm: projectId,
+    message: `Recordatorio enviado a ${enviados} dispositivo(s) de ${personas} persona(s).` +
+      (muertos.length ? ` ${muertos.length} dispositivo(s) ya no existen y se desactivaron.` : "") +
+      (errores.length ? ` ${errores.length} con error: ${errores[0].body}` : ""),
   });
 });

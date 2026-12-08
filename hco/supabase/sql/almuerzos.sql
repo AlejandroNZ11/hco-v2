@@ -830,6 +830,23 @@ $$;
 -- última persona que inició sesión en él (si otra persona entra, el token pasa a ella).
 drop function if exists public.almuerzo_desactivar_token(text);
 
+-- Para la Edge Function: ¿el secreto que mandó pg_cron es el del vault? (solo service_role).
+-- Así la función no depende de copiar el secreto a mano en ALMUERZO_CRON_SECRET.
+create or replace function public.almuerzo_cron_secreto_ok(p_secreto text)
+returns boolean
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  return coalesce(length(p_secreto) >= 32 and exists (
+    select 1 from vault.decrypted_secrets
+     where name = 'almuerzo_cron_secret' and decrypted_secret = p_secreto
+  ), false);
+end;
+$$;
+revoke all on function public.almuerzo_cron_secreto_ok(text) from public, anon, authenticated;
+grant execute on function public.almuerzo_cron_secreto_ok(text) to service_role;
+
 -- Para la Edge Function: tokens activos de quienes aún no enviaron (solo service_role)
 create or replace function public.almuerzo_tokens_pendientes()
 returns table (token text, empleado_id uuid, nombre text, fecha date, dia text)

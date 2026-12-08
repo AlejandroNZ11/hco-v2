@@ -60,6 +60,15 @@ function precargarFotos(lista) {
   }
 }
 
+// El cron envía a las :00 y :30 (hora Lima) mientras el sistema está Activo
+function proximoEnvioAuto() {
+  const lima = new Date(Date.now() - 5 * 3600 * 1000); // Lima = UTC-5
+  const min = lima.getUTCMinutes() < 30 ? 30 : 60;
+  const prox = new Date(Date.UTC(lima.getUTCFullYear(), lima.getUTCMonth(), lima.getUTCDate(), lima.getUTCHours(), min));
+  const h = prox.getUTCHours();
+  return `${h % 12 || 12}:${String(prox.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "a.m." : "p.m."}`;
+}
+
 const tituloNombre = (s) =>
   String(s || "").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).trim();
 
@@ -753,6 +762,10 @@ function AdminContenido() {
             <div className="admin-modal-footer" style={{ flexWrap: "wrap" }}>
               <small className="text-muted me-auto align-self-center">
                 <FaBell style={{ color: "#198754" }} /> con notificaciones · <FaBellSlash /> sin notificaciones
+                <br />
+                {config.estado === "Activo"
+                  ? <>Próximo recordatorio automático: <b>{proximoEnvioAuto()}</b> (cada 30 min)</>
+                  : "Recordatorios automáticos en pausa (sistema Inactivo)"}
               </small>
               <button
                 className="btn fw-bold btn-wa-siguiente"

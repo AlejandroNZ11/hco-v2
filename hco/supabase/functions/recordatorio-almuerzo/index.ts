@@ -128,7 +128,14 @@ Deno.serve(async (req) => {
   const cabeceraCron = req.headers.get("x-cron-secret") || "";
   let origen = "cron";
 
-  if (!secretoCron || cabeceraCron !== secretoCron) {
+  // Válido si coincide con ALMUERZO_CRON_SECRET o, si no, con el secreto guardado en el vault
+  let esCron = !!cabeceraCron && !!secretoCron && cabeceraCron === secretoCron;
+  if (!esCron && cabeceraCron) {
+    const { data: ok } = await admin.rpc("almuerzo_cron_secreto_ok", { p_secreto: cabeceraCron });
+    esCron = ok === true;
+  }
+
+  if (!esCron) {
     const authHeader = req.headers.get("Authorization") || "";
     if (!authHeader.startsWith("Bearer ")) return json({ ok: false, message: "No autorizado" }, 401);
 

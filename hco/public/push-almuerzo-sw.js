@@ -21,7 +21,7 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(titulo, {
       body: cuerpo,
-      icon: "/img/recordatorio-almuerzo.png",
+      icon: "/img/notif-almuerzo.png", // imagen grande (copia liviana de record-almuerzo.png)
       badge: "/img/badge-hco.png", // Android: silueta blanca sobre transparente (el sistema la pinta)
       tag: data.tag || "recordatorio-almuerzo",
       renotify: true,

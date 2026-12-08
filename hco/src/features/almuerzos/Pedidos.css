@@ -113,22 +113,43 @@
     box-sizing: border-box;
     width: 155px;
     height: 106px;
-    border-radius: 7px;
+    padding: 10px 12px;
+    border-radius: 10px;
     background: #0d6efd;
     color: #ffffff;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 7px;
+    gap: 8px;
     cursor: pointer;
-    font-size: 20px;
-    line-height: 1.35;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.25;
     text-align: center;
+    box-shadow: 0 4px 10px rgba(13, 110, 253, 0.25);
+    transition: transform 0.15s, filter 0.15s;
+  }
+
+  .btn-notificaciones:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
   }
 
   .btn-notificaciones svg {
-    font-size: 17px;
+    font-size: 32px;
+    flex-shrink: 0;
+  }
+
+  /* Color según el estado: verde activas, rojo bloqueadas/no compatibles, azul pendiente */
+  .btn-notificaciones.notif-activas {
+    background: #198754;
+    box-shadow: 0 4px 10px rgba(25, 135, 84, 0.25);
+  }
+
+  .btn-notificaciones.notif-alerta {
+    background: #dc3545;
+    box-shadow: 0 4px 10px rgba(220, 53, 69, 0.25);
   }
 
   /* En PC se oculta el botón inferior y se muestra el de la izquierda */
@@ -335,7 +356,7 @@
       }
 
     .mobile-only-notif svg {
-        font-size: 14px;
+        font-size: 18px;
       }
 
     .pedidos-label {

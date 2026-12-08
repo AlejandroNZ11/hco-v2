@@ -25,14 +25,23 @@ import {
 } from "react-icons/fa";
 
 import "./Menu.css";
-import { desactivarPushAlmuerzo, obtenerEstadoUsuario } from "../../services/almuerzosService";
+import {
+  desactivarPushAlmuerzo,
+  faltaPedir,
+  guardarCacheAlmuerzo,
+  leerCacheAlmuerzo,
+  obtenerEstadoUsuario,
+} from "../../services/almuerzosService";
+
+// La imagen del recordatorio se descarga apenas carga la app: el popup aparece sin esperar.
+if (typeof Image !== "undefined") new Image().src = "/img/recordatorio-almuerzo.png";
+const CACHE_POPUP_MAX_MS = 6 * 60 * 60 * 1000;
 import DecoracionFestiva, { GuirnaldaFestiva, EscenaFestiva, EmojiFestivo } from "./DecoracionFestiva";
 import { obtenerTemaMenu, fechaDesdeUrl } from "./fechasCelebres";
 
 const LOGIN_URL = "/";
 
 const PEDIDOS_URL_MENU = "/almuerzos/pedidos";
-const POPUP_CACHE_KEY = "popup_almuerzo_cache_v2";
 
 function getStoredAuthUser() {
   const raw = localStorage.getItem("authUser") || sessionStorage.getItem("authUser");
@@ -169,26 +178,11 @@ function buildFallbackSvg(title, accent) {
   );
 }
 
-function getUsuarioKeyMenu(user) {
-  return String(user?.id || user?.dni || user?.usuario || "anon").trim();
-}
-
-function leerCachePopup() {
-  try {
-    return JSON.parse(localStorage.getItem(POPUP_CACHE_KEY) || "null");
-  } catch {
-    return null;
-  }
-}
-
-function guardarCachePopup(data) {
-  localStorage.setItem(
-    POPUP_CACHE_KEY,
-    JSON.stringify({
-      ...data,
-      ts: Date.now(),
-    })
-  );
+// Popup instantáneo: se decide con la caché local (la misma de Pedidos) en el primer render
+function popupDesdeCache(user) {
+  const cache = leerCacheAlmuerzo(user);
+  if (!cache || Date.now() - Number(cache._ts || 0) > CACHE_POPUP_MAX_MS) return null;
+  return faltaPedir(cache) ? cache.diaActivo : null;
 }
 
 function MenuContenido() {
@@ -197,8 +191,9 @@ function MenuContenido() {
   const [authUser] = useState(() => getStoredAuthUser());
   const [now, setNow] = useState(() => new Date());
 
-  const [showRecordatorio, setShowRecordatorio] = useState(false);
-  const [recordatorioDia, setRecordatorioDia] = useState("...");
+  // Sale en CADA visita al menú (Menu se vuelve a montar al entrar), al instante desde la caché
+  const [recordatorioDia, setRecordatorioDia] = useState(() => popupDesdeCache(getStoredAuthUser()) || "...");
+  const [showRecordatorio, setShowRecordatorio] = useState(() => Boolean(popupDesdeCache(getStoredAuthUser())));
   const [activeTab, setActiveTab] = useState("excelencia");
 
   useEffect(() => {
@@ -652,64 +647,20 @@ function MenuContenido() {
 
   useEffect(() => {
     if (!authUser) return;
-
-    const cache = leerCachePopup();
-
-    if (cache) {
-      const mismoUsuario = cache.usuarioKey === getUsuarioKeyMenu(authUser);
-      const cacheVigente = Date.now() - Number(cache.ts || 0) < 2 * 60 * 60 * 1000;
-
-      if (
-        mismoUsuario &&
-        cacheVigente &&
-        cache.estado === "Activo" &&
-        !cache.enviado &&
-        cache.diaActivo
-      ) {
-        const claveSesion = `popup_almuerzo_${cache.diaActivo}_${getUsuarioKeyMenu(
-          authUser
-        )}`;
-
-        if (sessionStorage.getItem(claveSesion) !== "1") {
-          setRecordatorioDia(cache.diaActivo);
-          setShowRecordatorio(true);
-          sessionStorage.setItem(claveSesion, "1");
-        }
-      }
-    }
-
     let cancelado = false;
 
+    // Confirma con el servidor en segundo plano: muestra u oculta el popup según la realidad
+    // y deja la caché lista para que Pedidos abra al instante.
     async function validarRecordatorioAlmuerzoMenu() {
       try {
         const info = await obtenerEstadoUsuario();
-
         if (cancelado) return;
-
-        const diaActivo = String(info.diaActivo || "").trim();
-        const estado = info.debePedir ? String(info.estado || "").trim() : "Inactivo";
-        const enviado = Boolean(info.pedido);
-
-        guardarCachePopup({
-          usuarioKey: getUsuarioKeyMenu(authUser),
-          diaActivo,
-          estado,
-          enviado,
-        });
-
-        if (estado !== "Activo" || !diaActivo || enviado) {
-          setShowRecordatorio(false);
-          return;
-        }
-
-        const claveSesion = `popup_almuerzo_${diaActivo}_${getUsuarioKeyMenu(
-          authUser
-        )}`;
-
-        if (sessionStorage.getItem(claveSesion) !== "1") {
-          setRecordatorioDia(diaActivo);
+        guardarCacheAlmuerzo(authUser, info);
+        if (faltaPedir(info)) {
+          setRecordatorioDia(info.diaActivo);
           setShowRecordatorio(true);
-          sessionStorage.setItem(claveSesion, "1");
+        } else {
+          setShowRecordatorio(false);
         }
       } catch (error) {
         console.error("Error validando popup de almuerzo:", error);

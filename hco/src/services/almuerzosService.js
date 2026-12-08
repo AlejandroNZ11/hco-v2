@@ -23,6 +23,30 @@ async function rpc(nombre, params) {
   return data;
 }
 
+// ------------------------------- Caché local ----------------------------
+// Misma caché para el Menú (popup) y la pantalla de Pedidos: lo que uno descarga, el otro lo
+// muestra al instante (0 ms) mientras se confirma con el servidor.
+const CACHE_PREFIX = 'almuerzo_cache_v2:';
+const claveCache = (user) => CACHE_PREFIX + String(user?.id || user?.dni || 'anon');
+
+export function leerCacheAlmuerzo(user) {
+  try {
+    return JSON.parse(localStorage.getItem(claveCache(user)) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+export function guardarCacheAlmuerzo(user, data) {
+  try {
+    localStorage.setItem(claveCache(user), JSON.stringify({ ...data, _ts: Date.now() }));
+  } catch { /* almacenamiento lleno */ }
+}
+
+/** ¿Hay que recordarle que pida? (sistema Activo, le toca pedir y aún no envió) */
+export const faltaPedir = (info) =>
+  Boolean(info && info.estado === 'Activo' && info.diaActivo && info.debePedir !== false && !info.pedido);
+
 // ------------------------------- Usuario -------------------------------
 export const obtenerEstadoUsuario = () => rpc('almuerzo_estado_usuario');
 export const guardarPedido = (plato) => rpc('almuerzo_guardar_pedido', { p_plato: plato });

@@ -35,11 +35,11 @@ const INSTRUCCIONES = {
 
 /**
  * Aviso obligatorio: quien debe pedir almuerzo y no tiene notificaciones activas ve este aviso
- * cada vez que abre la app. Si ya las tiene, solo registra/renueva el token en silencio.
+ * al entrar a Almuerzos. Si ya las tiene, solo registra/renueva el token en silencio.
  * Nunca bloquea la app: si el navegador no deja activarlas, puede seguir y se le vuelve a
  * mostrar en la próxima sesión.
  */
-export default function AvisoNotificacionesAlmuerzo({ rol }) {
+export default function AvisoNotificacionesAlmuerzo({ rol, mostrarAviso = true }) {
   const debePedir = ROLES_COMENSALES.includes(String(rol || "").trim().toUpperCase());
   const [estado, setEstado] = useState(() => estadoNotificaciones());
   const [omitido, setOmitido] = useState(() => sessionStorage.getItem(SESION_KEY) === "1");
@@ -59,7 +59,7 @@ export default function AvisoNotificacionesAlmuerzo({ rol }) {
     return () => document.removeEventListener("visibilitychange", alVolver);
   }, []);
 
-  if (!debePedir || estado === "activas" || omitido) return null;
+  if (!mostrarAviso || !debePedir || estado === "activas" || omitido) return null;
 
   const activar = async () => {
     setTrabajando(true);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FaBell,
+  FaBellSlash,
   FaCheck,
   FaCheckCircle,
   FaExclamationTriangle,
@@ -16,12 +17,12 @@ import {
   estadoNotificaciones,
   etiquetaPlato,
   fechaCorta,
+  guardarCacheAlmuerzo,
   guardarPedido,
+  leerCacheAlmuerzo,
   obtenerEstadoUsuario,
   registrarPushAlmuerzo,
 } from "../../services/almuerzosService";
-
-const CACHE_PREFIX = "almuerzo_cache_v2:";
 
 const DIAS = [
   { label: "Lun", value: "Lunes" },
@@ -30,6 +31,13 @@ const DIAS = [
   { label: "Jue", value: "Jueves" },
   { label: "Vie", value: "Viernes" },
 ];
+
+const CLASE_NOTIF = {
+  activas: "notif-activas",
+  bloqueadas: "notif-alerta",
+  "ios-instalar": "notif-alerta",
+  "no-compatible": "notif-alerta",
+};
 
 const TEXTO_NOTIF = {
   activas: "Recordatorios activados",
@@ -49,21 +57,9 @@ function getAuthUser() {
   }
 }
 
-function claveCache(user) {
-  return CACHE_PREFIX + String(user?.id || user?.dni || "anon");
-}
-
-function leerCache(user) {
-  try {
-    return JSON.parse(localStorage.getItem(claveCache(user)) || "null");
-  } catch {
-    return null;
-  }
-}
-
 function PedidosContenido() {
   const [usuario] = useState(() => getAuthUser());
-  const cacheInicial = useMemo(() => leerCache(getAuthUser()), []);
+  const cacheInicial = useMemo(() => leerCacheAlmuerzo(getAuthUser()), []);
 
   const [info, setInfo] = useState(cacheInicial);
   const [diaVisible, setDiaVisible] = useState(cacheInicial?.diaActivo || "Lunes");
@@ -115,9 +111,7 @@ function PedidosContenido() {
         setDiaVisible(data.diaActivo);
         diaInicialFijado.current = true;
       }
-      try {
-        localStorage.setItem(claveCache(usuario), JSON.stringify(data));
-      } catch { /* almacenamiento lleno */ }
+      guardarCacheAlmuerzo(usuario, data);
     } catch (error) {
       console.error("Error al refrescar almuerzo:", error);
     } finally {
@@ -203,9 +197,7 @@ function PedidosContenido() {
       const result = await guardarPedido(platoSeleccionado);
       setInfo((prev) => {
         const next = { ...prev, pedido: result.pedido };
-        try {
-          localStorage.setItem(claveCache(usuario), JSON.stringify(next));
-        } catch { /* almacenamiento lleno */ }
+        guardarCacheAlmuerzo(usuario, next);
         return next;
       });
       mostrarOverlay("success", result.mode === "updated" ? "Almuerzo actualizado correctamente." : "Almuerzo registrado correctamente.");
@@ -235,8 +227,8 @@ function PedidosContenido() {
   function renderMensajesEstado() {
     const mensajes = [];
     const btnNotifMobile = (
-      <button key="btn-notif-mob" type="button" className="btn-notificaciones mobile-only-notif" onClick={solicitarNotificaciones}>
-        <FaBell /> <span>{TEXTO_NOTIF[notif]}</span>
+      <button key="btn-notif-mob" type="button" className={`btn-notificaciones mobile-only-notif ${CLASE_NOTIF[notif] || ""}`} onClick={solicitarNotificaciones}>
+        {CLASE_NOTIF[notif] === "notif-alerta" ? <FaBellSlash /> : <FaBell />} <span>{TEXTO_NOTIF[notif]}</span>
       </button>
     );
     const registrado = hayPedidoEsteDia && (
@@ -335,8 +327,8 @@ function PedidosContenido() {
         </div>
 
         <div id="seccionPedido" className="pedidos-actions">
-          <button type="button" className="btn-notificaciones desktop-only-notif" onClick={solicitarNotificaciones}>
-            <FaBell /> {TEXTO_NOTIF[notif]}
+          <button type="button" className={`btn-notificaciones desktop-only-notif ${CLASE_NOTIF[notif] || ""}`} onClick={solicitarNotificaciones}>
+            {CLASE_NOTIF[notif] === "notif-alerta" ? <FaBellSlash /> : <FaBell />} <span>{TEXTO_NOTIF[notif]}</span>
           </button>
 
           <label className="pedidos-label">

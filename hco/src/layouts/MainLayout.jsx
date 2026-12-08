@@ -458,8 +458,9 @@ Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y
           Sale CADA VEZ que se entra al menú (la key fuerza a volver a montarlo). */}
       {authUser && isMenuPage && <ModalCumple key={location.key} />}
 
-      {/* Recordatorios de almuerzo: aviso obligatorio para activar notificaciones en este dispositivo */}
-      <AvisoNotificacionesAlmuerzo rol={rolUsuario} />
+      {/* Recordatorios de almuerzo: el aviso para activar notificaciones sale solo dentro de Almuerzos
+          (en el resto de páginas solo renueva el token en silencio si ya están activas) */}
+      <AvisoNotificacionesAlmuerzo rol={rolUsuario} mostrarAviso={location.pathname.startsWith("/almuerzos")} />
 
       {showLogoutModal && (
         <>

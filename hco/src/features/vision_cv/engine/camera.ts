@@ -71,6 +71,11 @@ export class CameraManager {
   private readonly video: HTMLVideoElement;
   private opts: CameraOptions;
 
+  /** Pista de video actual (para zoom / linterna); null si la cámara no está abierta. */
+  getTrack(): MediaStreamTrack | null {
+    return this.stream?.getVideoTracks()[0] ?? null;
+  }
+
   constructor(video: HTMLVideoElement, opts: CameraOptions = {}) {
     this.video = video;
     this.opts = opts;

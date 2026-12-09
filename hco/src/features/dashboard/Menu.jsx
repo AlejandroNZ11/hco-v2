@@ -590,7 +590,7 @@ function MenuContenido() {
           },
           {
             title: "Montacargas – peatón",
-            description: "Alerta si una persona invade los 3 m del montacargas.",
+            description: "Alerta si una persona invade los 3m. del montacargas.",
             Icon: FaTruckLoading,
             accent: "accent-violet",
             buttonText: "Entrar",

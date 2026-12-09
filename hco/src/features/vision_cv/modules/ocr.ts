@@ -8,6 +8,10 @@
  *   → interpretación GS1 (01 GTIN, 10 lote, 17 vencimiento, 21 serie) y texto (LOTE/VENC/FAB).
  * Modo auto: confirma cuando la MISMA lectura se repite `confirmar_lecturas` veces; no repite
  * la misma lectura antes de `cooldown_lectura_s`. Modo manual: botón "Leer ahora".
+ *
+ * Visor de apuntado (si la cámara no tiene una «zona de lectura» propia): solo se lee lo que está
+ * dentro del recuadro central. Modo «codigo»: solo ZXing, rápido (~3 lecturas/s). Modo «texto»:
+ * ZXing + Tesseract en bloque único sobre el recuadro; acepta texto libre además de lote/venc.
  */
 import type { BrowserMultiFormatReader } from '@zxing/browser';
 import type { Worker as TesseractWorker } from 'tesseract.js';
@@ -17,6 +21,7 @@ import { cloneCanvas } from '../engine/sampler';
 import { shortHash } from '../geometry/geometry';
 import { enhanceForOcr, loadOpenCV, type CV } from '../inference/opencv';
 import { interpret, type ParsedLabel } from './ocrParse';
+import { visorBox, type OcrApuntado } from './ocrVisor';
 import { round } from './shared';
 
 type Cfg = ModuleConfigs['ocr'];
@@ -32,7 +37,19 @@ interface ReadResult {
   enhanced: boolean;
   source: HTMLCanvasElement;
   manual: boolean;
+  modo: OcrApuntado;
+  box: NormBox;
 }
+
+/** Texto OCR en una línea, sin ruido de espacios. */
+const textoLimpio = (t: string) =>
+  t
+    .split('\n')
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter((l) => l.replace(/[^\p{L}\p{N}]/gu, '').length >= 2)
+    .join(' / ');
+/** Clave para comparar lecturas de texto (las repetidas confirman). */
+const textoClave = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /** Luminancia 24×24 para medir si la imagen está quieta (sin OpenCV, muy barato). */
 function thumbLuma(src: HTMLCanvasElement, c: HTMLCanvasElement): Float32Array {
@@ -80,6 +97,9 @@ export const ocrModule: VisionModuleDef<Cfg> = {
         warnings.push(`OpenCV no disponible (${(err as Error).message}): OCR sin mejora de imagen.`);
       }
     }
+    const customRoi = camera.geometria.roi ?? null;
+    let apuntado: OcrApuntado = 'codigo';
+    const boxFor = (c: HTMLCanvasElement): NormBox => customRoi ?? visorBox(c.width / Math.max(1, c.height), apuntado);
     let tess: TesseractWorker | null = null;
     let tessLoading: Promise<TesseractWorker | null> | null = null;
     const getTess = () =>
@@ -88,7 +108,8 @@ export const ocrModule: VisionModuleDef<Cfg> = {
           const T = await import('tesseract.js');
           const w = await T.createWorker(config.idioma.split('+'), 1);
           await w.setParameters({
-            tessedit_pageseg_mode: T.PSM.SPARSE_TEXT,
+            // con el visor el recorte es un bloque de texto; con zona propia puede haber texto suelto
+            tessedit_pageseg_mode: customRoi ? T.PSM.SPARSE_TEXT : T.PSM.SINGLE_BLOCK,
             preserve_interword_spaces: '1',
           });
           tess = w;
@@ -99,9 +120,8 @@ export const ocrModule: VisionModuleDef<Cfg> = {
           return null;
         }
       })());
-    void getTess();
+    // Tesseract (idioma ~10 MB la primera vez) se carga solo al pasar a modo «texto»
 
-    const roi = camera.geometria.roi ?? null;
     const thumbCanvas = document.createElement('canvas');
     let prevLuma: Float32Array | null = null;
     let motion = 1;
@@ -125,9 +145,11 @@ export const ocrModule: VisionModuleDef<Cfg> = {
     const runJob = async (frame: HTMLCanvasElement, manual: boolean) => {
       running = true;
       const t0 = performance.now();
+      const modo = apuntado;
       try {
         const source = cloneCanvas(frame);
-        const crop = cropTo(source, roi);
+        const box = boxFor(source);
+        const crop = cropTo(source, box);
         const codes: { text: string; format: string }[] = [];
         const tz = performance.now();
         const raw = decode(crop);
@@ -148,7 +170,8 @@ export const ocrModule: VisionModuleDef<Cfg> = {
         let text = '';
         let conf = 0;
         let msOcr = 0;
-        const worker = tess ?? (await getTess());
+        // En modo código no se corre Tesseract: la lectura es casi instantánea
+        const worker = modo === 'texto' ? (tess ?? (await getTess())) : null;
         if (worker && !disposed) {
           const to = performance.now();
           const r = await worker.recognize(enhanced ?? crop);
@@ -168,6 +191,8 @@ export const ocrModule: VisionModuleDef<Cfg> = {
           enhanced: !!enhanced,
           source,
           manual,
+          modo,
+          box,
         };
       } catch (err) {
         console.warn('[ocr] lectura falló', err);
@@ -180,8 +205,8 @@ export const ocrModule: VisionModuleDef<Cfg> = {
       warnings,
       request: () => ({}),
       process({ canvas, now }) {
+        // El visor (recuadro, láser, cruz) lo dibuja la UI encima del video
         const annotations: Annotation[] = [];
-        if (roi) annotations.push({ kind: 'box', box: roi, tone: 'info', label: 'zona de lectura' });
         const luma = thumbLuma(canvas, thumbCanvas);
         if (prevLuma) {
           let s = 0;
@@ -189,8 +214,10 @@ export const ocrModule: VisionModuleDef<Cfg> = {
           motion = s / luma.length;
         }
         prevLuma = luma;
-        const stable = motion <= config.estabilidad_max;
-        const autoDue = config.modo === 'auto' && stable && now - lastJob >= config.intervalo_ms;
+        const codigo = apuntado === 'codigo';
+        const stable = motion <= config.estabilidad_max * (codigo ? 2 : 1);
+        const intervalo = codigo ? Math.min(config.intervalo_ms, 300) : config.intervalo_ms;
+        const autoDue = config.modo === 'auto' && stable && now - lastJob >= intervalo;
         if (!running && (manualRequested || autoDue)) {
           lastJob = now;
           const manual = manualRequested;
@@ -204,14 +231,18 @@ export const ocrModule: VisionModuleDef<Cfg> = {
           ready = null;
           last = r;
           const p = r.parsed;
-          const useful = r.codes.length || p.lote || p.vencimiento;
+          const limpio = r.modo === 'texto' ? textoLimpio(r.text) : '';
+          const soloTexto = !!limpio && textoClave(limpio).length >= 3 && r.ocrConfidence >= 0.45;
+          const useful = r.codes.length || p.lote || p.vencimiento || soloTexto;
           if (useful) {
             reads += 1;
-            const key = shortHash(JSON.stringify([r.codes.map((c) => c.text), p.lote, p.vencimiento]));
+            const structured = !!(r.codes.length || p.lote || p.vencimiento);
+            const key = shortHash(JSON.stringify(structured ? [r.codes.map((c) => c.text), p.lote, p.vencimiento] : [textoClave(limpio)]));
             const resumen = [
               r.codes.length ? `${r.codes[0].format}: ${r.codes[0].text.slice(0, 40)}` : null,
               p.lote ? `Lote ${p.lote}` : null,
               p.vencimiento ? `Venc. ${p.vencimiento}` : null,
+              !structured ? `Texto: ${limpio.slice(0, 60)}` : null,
             ]
               .filter(Boolean)
               .join(' · ');
@@ -237,11 +268,12 @@ export const ocrModule: VisionModuleDef<Cfg> = {
                 ms_total: Math.round(r.msTotal),
                 imagen_mejorada: r.enhanced,
                 manual: r.manual,
+                apuntado: customRoi ? 'zona' : r.modo,
                 idioma: config.idioma,
               },
               evidence: 'frame',
               evidenceSource: r.source,
-              highlight: roi ? [{ kind: 'box', box: roi, tone: 'ok', thick: true, label: resumen.slice(0, 60) }] : [],
+              highlight: [{ kind: 'box', box: r.box, tone: 'ok', thick: true, label: resumen.slice(0, 60) }],
               confirm: r.manual
                 ? undefined
                 : { minMs: 0, minFrames: config.confirmar_lecturas, graceMs: config.intervalo_ms * 3 + 4000 },
@@ -249,26 +281,12 @@ export const ocrModule: VisionModuleDef<Cfg> = {
             });
           }
         }
-        const lp = last?.parsed;
-        annotations.push({
-          kind: 'text',
-          at: [0.02, 0.06],
-          text: running
-            ? 'Leyendo…'
-            : !stable
-              ? 'Mantén la etiqueta quieta'
-              : lp && (lp.lote || last?.codes.length)
-                ? `${last!.codes[0]?.text.slice(0, 24) ?? ''} ${lp.lote ? `L:${lp.lote}` : ''} ${lp.vencimiento ? `V:${lp.vencimiento}` : ''}`
-                : config.modo === 'manual'
-                  ? 'Pulsa "Leer ahora"'
-                  : 'Buscando código / lote…',
-          tone: running ? 'info' : stable ? 'ok' : 'warn',
-        });
         return {
           annotations,
           candidates,
           summary: {
             estado: running ? 'leyendo' : stable ? 'estable' : 'en movimiento',
+            apuntado: customRoi ? 'zona' : apuntado,
             movimiento: round(motion, 3),
             lecturas: reads,
             ultima: last
@@ -277,7 +295,7 @@ export const ocrModule: VisionModuleDef<Cfg> = {
                   lote: last.parsed.lote,
                   vencimiento: last.parsed.vencimiento,
                   gtin: last.parsed.gtin,
-                  texto: last.text.slice(0, 200),
+                  texto: (last.modo === 'texto' ? textoLimpio(last.text) : last.text).slice(0, 200),
                   ms_zxing: Math.round(last.msZxing),
                   ms_ocr: Math.round(last.msOcr),
                   confianza_ocr: round(last.ocrConfidence, 2),
@@ -286,8 +304,13 @@ export const ocrModule: VisionModuleDef<Cfg> = {
           },
         };
       },
-      command(name) {
+      command(name, payload) {
         if (name === 'leer_ahora') manualRequested = true;
+        if (name === 'modo' && (payload === 'codigo' || payload === 'texto') && payload !== apuntado) {
+          apuntado = payload;
+          last = null; // la última lectura era del otro modo
+          if (payload === 'texto') void getTess();
+        }
       },
       dispose() {
         disposed = true;

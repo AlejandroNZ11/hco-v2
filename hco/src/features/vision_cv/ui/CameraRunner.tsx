@@ -13,6 +13,8 @@ import { EVENT_LABELS, MODULE_COMMANDS, MODULES } from '../modules';
 import { DEFAULT_LINE, lineAnnotation } from '../modules/shared';
 import AnnotationLayer from './AnnotationLayer';
 import GeometryEditor from './GeometryEditor';
+import OcrVisor from './OcrVisor';
+import type { OcrApuntado } from '../modules/ocrVisor';
 import { SummaryView } from './SummaryView';
 
 const TOOL_LABEL: Record<GeometryTool, string> = {
@@ -60,6 +62,8 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
   const [panelHost, setPanelHost] = useState<HTMLDivElement | null>(null);
   const [focus, setFocus] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const [ocrModo, setOcrModo] = useState<OcrApuntado>(() => (localStorage.getItem('vision-cv-ocr-modo') === 'texto' ? 'texto' : 'codigo'));
+  const ocrModoRef = useRef(ocrModo);
   const [deviceId, setDeviceId] = useState<string>(() => localStorage.getItem('vision-cv-device') || '');
 
   useEffect(() => {
@@ -128,6 +132,7 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
     });
     pipeRef.current = p;
     await p.start();
+    if (moduleId === 'ocr') void p.command('modo', ocrModoRef.current);
   }, [def, deviceId, drawFrame, moduleId, pushToast, stop]);
 
   // Cambios de configuración en caliente (sin recargar modelos ni cámara)
@@ -150,7 +155,15 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
   const invertir = !!camera.geometria.invertir;
   const idleAnnotations = useMemo(() => (usesLine ? lineAnnotation(linea ?? DEFAULT_LINE, invertir) : []), [usesLine, linea, invertir]);
 
-  const commands = MODULE_COMMANDS[moduleId] ?? [];
+  // En OCR «Leer ahora» es el botón rojo del visor
+  const commands = (MODULE_COMMANDS[moduleId] ?? []).filter((c) => !(moduleId === 'ocr' && c.name === 'leer_ahora'));
+  const changeOcrModo = useCallback((m: OcrApuntado) => {
+    setOcrModo(m);
+    ocrModoRef.current = m;
+    localStorage.setItem('vision-cv-ocr-modo', m);
+    void pipeRef.current?.command('modo', m);
+  }, []);
+  const getTrack = useCallback(() => camRef.current?.getTrack() ?? null, []);
   const cs = camStatus?.state ?? 'idle';
   const phase = state?.phase ?? 'idle';
 
@@ -260,6 +273,19 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
       <div className="vcv-stage" style={{ aspectRatio: aspect, ['--vcv-ar' as string]: arNum }}>
         <video ref={videoRef} className="vcv-video" playsInline muted />
         <canvas ref={overlayRef} className="vcv-overlay" style={tool ? { visibility: 'hidden' } : undefined} />
+        {running && !tool && moduleId === 'ocr' && cs === 'live' && (
+          <OcrVisor
+            aspect={arNum}
+            customRoi={camera.geometria.roi ?? null}
+            modo={ocrModo}
+            onModo={changeOcrModo}
+            onShoot={() => void pipeRef.current?.command('leer_ahora')}
+            summary={state?.summary}
+            live={cs === 'live'}
+            getTrack={getTrack}
+            manual={(site.modulos as Record<string, { modo?: string } | undefined>).ocr?.modo === 'manual'}
+          />
+        )}
         {!running && !tool && idleAnnotations.length > 0 && <AnnotationLayer annotations={idleAnnotations} />}
         {tool && <GeometryEditor tool={tool} geometry={camera.geometria} onSave={saveGeometry} onCancel={() => setTool(null)} panelHost={panelHost} />}
         {!running && !tool && !simple && <div className="vcv-stage-msg">Pulsa «Iniciar» para encender la cámara</div>}

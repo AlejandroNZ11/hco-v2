@@ -155,8 +155,9 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
     };
   }, []);
 
-  // Función auxiliar que destruye cachés de PWA y reinicia IndexedDB (Dexie)
-  async function destruirCacheYBaseLocal() {
+  // Función auxiliar que destruye cachés de PWA y reinicia IndexedDB (Dexie).
+  // borrarVision: también borra la base de Visión IA (HCO_VisionCV: eventos y fotos de cámaras).
+  async function destruirCacheYBaseLocal({ borrarVision = false } = {}) {
     // 1. Activar bandera global para detener useSync y useLiveQuery de inmediato
     window.__IS_CLEARING_CACHE__ = true;
 
@@ -182,6 +183,16 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
 
     localStorage.removeItem('popup_almuerzo_cache_v2');
 
+    // 3b. Base local de Visión IA (otra base de IndexedDB; la de abajo no la incluye)
+    if (borrarVision) {
+      try {
+        const { borrarDatosVisionLocal } = await import('../features/vision_cv/core/limpieza.ts');
+        await Promise.race([borrarDatosVisionLocal(), new Promise((resolve) => setTimeout(resolve, 1500))]);
+      } catch (e) {
+        console.warn("Aviso borrando datos de Visión IA:", e);
+      }
+    }
+
     // 4. Eliminar Dexie justo al final antes de recargar (sin llamar a localDb.close() antes)
     try {
       await Promise.race([
@@ -205,7 +216,24 @@ const isMenuPage = currentPage === "/menu" || currentPage.includes("/menu-opcion
 Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y sincroniza primero.`);
         return;
       }
-      await destruirCacheYBaseLocal();
+      // Visión IA: sus eventos sin subir (fotos de pruebas o detecciones reales) se avisan, pero
+      // el usuario puede decidir borrarlos (p. ej. para limpiar pruebas).
+      let visionSinSubir = 0;
+      try {
+        const { contarVisionSinSubir } = await import('../features/vision_cv/core/limpieza.ts');
+        visionSinSubir = await contarVisionSinSubir();
+      } catch {
+        visionSinSubir = 0;
+      }
+      if (
+        visionSinSubir > 0 &&
+        !window.confirm(`Hay ${visionSinSubir} evento(s) de Visión IA en este equipo que aún no se subieron (con su foto).
+
+Si continúas se BORRARÁN y no se podrán recuperar. ¿Limpiar de todas formas?`)
+      ) {
+        return;
+      }
+      await destruirCacheYBaseLocal({ borrarVision: true });
       window.location.replace(window.location.pathname + '?v=' + Date.now());
     } catch (error) {
       console.error("Error al limpiar la caché:", error);
@@ -257,7 +285,15 @@ Si limpias la caché ahora se PERDERÁN. Conéctate a internet, inicia sesión y
           alert(`Tienes ${pendientes} registro(s) sin enviar. Se actualizará sin borrar tus datos locales; conéctate a internet y sincroniza.`);
         } else {
           setPasoActualizacion('Limpiando caché y datos offline…');
-          await conLimite(destruirCacheYBaseLocal(), 5000);
+          // Visión IA solo se borra si no le quedan eventos sin subir (aquí no se pregunta)
+          let visionSinSubir = 1;
+          try {
+            const { contarVisionSinSubir } = await import('../features/vision_cv/core/limpieza.ts');
+            visionSinSubir = await contarVisionSinSubir();
+          } catch {
+            visionSinSubir = 1;
+          }
+          await conLimite(destruirCacheYBaseLocal({ borrarVision: visionSinSubir === 0 }), 5000);
         }
       }
       if (info.cerrarSesion) ejecutarCierreSesion();

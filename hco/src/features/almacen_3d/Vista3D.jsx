@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
-  alturaMaxima, codProf, codRack, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
+  alturaMaxima, codProf, codRack, colorCalor, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
   columnasDeRack, filaDe, geometriaRackbay, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, listaRacks, rangoProfundidades, zonaDe,
 } from './almacenModelo';
 
@@ -371,7 +371,7 @@ const caja = (sx, sy, sz, color, x, y, z, opciones = {}) => {
   return m;
 };
 
-export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar, onHover, personas = null, enfoque = null }) {
+export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar, onHover, personas = null, enfoque = null, calor = null }) {
   const contRef = useRef(null);
   const motor = useRef(null);
   const [caminando, setCaminando] = useState(false);
@@ -1023,6 +1023,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     const col = new THREE.Color();
     const hayOcupacion = Object.keys(ocupacion).length > 0;
     const cajas = {};
+    const rangos = {}; // código → { c0, c1, p0, p1 } índices de sus cargas y pallets
     const geoBays = new Map(); // geometría de cada rackbay (una vez)
     const matRb = new THREE.MeshStandardMaterial({ color: '#7c3aed', roughness: 0.6, metalness: 0.2 });
     // Altura de la bandeja de rodillos de un nivel del rackbay. Va por encima de la viga naranja
@@ -1107,6 +1108,8 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
 
       const dato = ocupacion[u.codigo];
       const np = u.rackbay ? CAJAS_CARRIL : u.pallets || 1;
+      // qué instancias de carga y pallet son de esta ubicación (para ocultarlas en el mapa de calor)
+      rangos[u.codigo] = { c0: ic, c1: ic + np, p0: ipal, p1: ipal + (u.rackbay ? 0 : np) };
       if (hayOcupacion && !dato) {
         for (let k = 0; k < np; k++) {
           cargas.setMatrixAt(ic, cero);
@@ -1148,6 +1151,12 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     pallets.count = ipal;
     if (cargas.instanceColor) cargas.instanceColor.needsUpdate = true;
     grupo.add(cargas, pallets, clic);
+    // copia de las matrices originales: el mapa de calor oculta y vuelve a mostrar cargas y pallets
+    m.cargasUbic = {
+      cargas, pallets, rangos,
+      matC: cargas.instanceMatrix.array.slice(),
+      matP: pallets.instanceMatrix.array.slice(),
+    };
 
     // ---------- Etiquetas de ubicación en la viga del frente (lado del pasillo) ----------
     // Cada ubicación lleva su etiqueta en la viga donde apoya. El nivel del piso no tiene viga:
@@ -1481,6 +1490,65 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     m.anillos = anillos;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personas, cfg, ocupacion, clientes, modoColor]);
+
+  // ---- Mapa de calor de anomalías: bloque translúcido del color de calor sobre cada ubicación con tarjetas ----
+  useEffect(() => {
+    const m = motor.current;
+    if (!m || !m.dims) return;
+    if (m.grupoCalor) {
+      m.scene.remove(m.grupoCalor);
+      liberar(m.grupoCalor);
+      m.grupoCalor = null;
+    }
+    // con el mapa de calor activo solo quedan la carga y el pallet de las ubicaciones con anomalías
+    const cu = m.cargasUbic;
+    if (cu) {
+      cu.cargas.instanceMatrix.array.set(cu.matC);
+      cu.pallets.instanceMatrix.array.set(cu.matP);
+      if (calor) {
+        const ac = cu.cargas.instanceMatrix.array;
+        const ap = cu.pallets.instanceMatrix.array;
+        const cero = new THREE.Matrix4().makeScale(0, 0, 0).elements;
+        Object.entries(cu.rangos).forEach(([cod, r]) => {
+          if (calor.ubic[cod]) return;
+          for (let k = r.c0; k < r.c1; k++) ac.set(cero, k * 16);
+          for (let k = r.p0; k < r.p1; k++) ap.set(cero, k * 16);
+        });
+      }
+      cu.cargas.instanceMatrix.needsUpdate = true;
+      cu.pallets.instanceMatrix.needsUpdate = true;
+    }
+    const lista = calor ? Object.entries(calor.ubic).filter(([cod]) => m.dims.cajas[cod]) : [];
+    if (!lista.length) return;
+    const grupo = new THREE.Group();
+    const bloques = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
+      lista.length,
+    );
+    const tmp = new THREE.Object3D();
+    const col = new THREE.Color();
+    lista.forEach(([cod, n], i) => {
+      const c = m.dims.cajas[cod];
+      tmp.position.set(c.x, c.y0 + c.h / 2, c.z);
+      tmp.scale.set(c.f + 0.1, Math.max(c.h - 0.04, 0.1), (c.l ?? m.dims.A) + 0.04);
+      tmp.updateMatrix();
+      bloques.setMatrixAt(i, tmp.matrix);
+      bloques.setColorAt(i, col.set(colorCalor(n, calor.max)));
+    });
+    bloques.frustumCulled = false;
+    bloques.renderOrder = 5;
+    grupo.add(bloques);
+    // las que más tienen llevan su número flotando encima
+    lista.sort((a, b) => b[1] - a[1]).slice(0, 25).forEach(([cod, n]) => {
+      const c = m.dims.cajas[cod];
+      const et = etiqueta(`${n}`, { escala: 0.55, fondo: 'rgba(153,27,27,0.92)' });
+      et.position.set(c.x, c.y0 + c.h - 0.15, c.z);
+      grupo.add(et);
+    });
+    m.scene.add(grupo);
+    m.grupoCalor = grupo;
+  }, [calor, cfg, ocupacion, clientes, modoColor]);
 
   // ---- Ir con la cámara hasta un contador (clic en la lista) ----
   useEffect(() => {

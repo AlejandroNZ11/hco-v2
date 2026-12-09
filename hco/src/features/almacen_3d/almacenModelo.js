@@ -1133,6 +1133,19 @@ export const colorOcupacion = (pct) => {
   return '#ef4444';
 };
 
+/** Mapa de calor: de amarillo (pocas) a naranja y rojo oscuro (la que más tiene). n >= 1. */
+export const colorCalor = (n, max) => {
+  const t = max > 1 ? Math.min(Math.max((n - 1) / (max - 1), 0), 1) : 1;
+  const paradas = [[0, [253, 224, 71]], [0.5, [249, 115, 22]], [1, [153, 27, 27]]];
+  let k = 0;
+  while (k < paradas.length - 2 && t > paradas[k + 1][0]) k++;
+  const [t0, c0] = paradas[k];
+  const [t1, c1] = paradas[k + 1];
+  const f = (t - t0) / (t1 - t0 || 1);
+  const c = c0.map((v, i) => Math.round(v + (c1[i] - v) * f));
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+};
+
 const PALETA = ['#2563eb', '#16a34a', '#d97706', '#9333ea', '#db2777', '#0891b2', '#65a30d', '#dc2626', '#4f46e5', '#0d9488', '#ca8a04', '#7c3aed'];
 export const colorCliente = (clientes, cliente) => {
   const i = clientes.indexOf(cliente);

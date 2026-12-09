@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaWarehouse, FaSave, FaSearch, FaFileExcel, FaFileUpload, FaLock, FaTimes, FaUndoAlt,
-  FaClipboardCheck, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight,
+  FaClipboardCheck, FaExclamationTriangle, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight,
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { cargarConfigAlmacen, guardarConfigAlmacen } from '../../services/almacenService';
@@ -12,6 +12,7 @@ import {
 import { AlzadoRack, Planta } from './Vista2D';
 import EditorConfig from './EditorConfig';
 import ContadoresCiclico from './ContadoresCiclico';
+import PanelAnomalias from './PanelAnomalias';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import './almacen.css';
 
@@ -24,9 +25,11 @@ const VISTAS = [
   ['config', 'Configurar'],
 ];
 
-// Carrusel de actividades sobre el almacén. Solo "Cíclico" está lista; el resto llegará después.
+// Carrusel de actividades sobre el almacén. "Cíclico" y "Anomalías" están listas; el resto llegará después.
+// libre = la ven todos (no solo administradores y supervisores).
 const ACTIVIDADES = [
   { k: 'ciclico', t: 'Cíclico', icono: FaClipboardCheck, lista: true },
+  { k: 'anomalias', t: 'Anomalías', icono: FaExclamationTriangle, lista: true, libre: true },
   { k: 'recepcion', t: 'Recepción', icono: FaTruckLoading },
   { k: 'picking', t: 'Picking', icono: FaDolly },
   { k: 'despacho', t: 'Despacho', icono: FaShippingFast },
@@ -101,9 +104,11 @@ export default function Almacen3D() {
   const archivoRef = useRef(null);
   const carruselRef = useRef(null);
   const [verActividades] = useState(() => obtenerUsuarioCiclico().esAdmin);
-  const [actividad, setActividad] = useState(null); // 'ciclico' | null
+  const [actividad, setActividad] = useState(null); // 'ciclico' | 'anomalias' | null
   const [personas, setPersonas] = useState(null);
   const [enfoque, setEnfoque] = useState(null);
+  const [calorAnom, setCalorAnom] = useState(null); // mapa de calor de anomalías { ubic, prof, max, maxProf }
+  const calor = actividad === 'anomalias' ? calorAnom : null;
 
   useEffect(() => {
     cargarConfigAlmacen().then((r) => {
@@ -142,16 +147,24 @@ export default function Almacen3D() {
 
   const elegirActividad = (a) => {
     if (!a.lista) return setAviso(`${a.t}: próximamente.`);
-    if (!verActividades) return setAviso(MSG_SIN_ACCESO_ACT);
+    if (!verActividades && !a.libre) return setAviso(MSG_SIN_ACCESO_ACT);
     if (actividad === a.k) return setActividad(null);
     setActividad(a.k);
-    if (vista !== '3d' && vista !== 'planta') setVista('3d'); // en planta 2D también se ven los contadores
+    // en planta 2D también se ven los contadores; el mapa de calor de anomalías se ve también en 2D Rack
+    if (vista === 'config' || (vista === 'rack' && a.k !== 'anomalias')) setVista('3d');
   };
   const moverCarrusel = (d) => carruselRef.current?.scrollBy({ left: d * 220, behavior: 'smooth' });
   const enfocar = useCallback((ubic) => {
     setVista((v) => (v === 'planta' ? v : '3d')); // en planta 2D se desplaza hasta el punto
     setEnfoque({ ubic, n: Date.now() }); // n = repetir el mismo enfoque
   }, []);
+  // desde el panel de anomalías: en 2D Rack muestra su rack; si no, la lleva a la vista y la marca
+  const enfocarAnomalia = useCallback((ubic) => {
+    const { rack: r } = separarCodigo(ubic, cfg);
+    setSeleccion(ubic);
+    setRack(r);
+    if (vista !== 'rack') enfocar(ubic);
+  }, [cfg, vista, enfocar]);
 
   const seleccionarUbicacion = useCallback((cod) => {
     const { rack: r, prof: p } = separarCodigo(cod, cfg);
@@ -171,9 +184,11 @@ export default function Almacen3D() {
     (cod, x, y) => {
       if (!cod) return setTip(null);
       const d = ocupacion[cod];
-      setTip({ texto: d ? `${cod} · ${d.cliente || 'Sin cliente'} · ${d.skus.length} SKU · ${d.unidades} und` : cod, x, y });
+      const na = calor?.ubic[cod];
+      const extra = calor ? ` · ${na || 0} anomalía${na === 1 ? '' : 's'}` : '';
+      setTip({ texto: (d ? `${cod} · ${d.cliente || 'Sin cliente'} · ${d.skus.length} SKU · ${d.unidades} und` : cod) + extra, x, y });
     },
-    [ocupacion],
+    [ocupacion, calor],
   );
 
   const buscar = (e) => {
@@ -316,7 +331,7 @@ export default function Almacen3D() {
         <div className="alm-act-pista" ref={carruselRef}>
           {ACTIVIDADES.map((a) => {
             const Icono = a.icono;
-            const bloqueada = a.lista && !verActividades;
+            const bloqueada = a.lista && !a.libre && !verActividades;
             return (
               <button key={a.k} type="button" onClick={() => elegirActividad(a)}
                 className={`alm-act ${actividad === a.k ? 'activo' : ''} ${a.lista ? '' : 'pronto'}`}
@@ -337,18 +352,18 @@ export default function Almacen3D() {
           {vista === 'planta' && (
             <Planta cfg={cfg} ocupacion={ocupacion} seleccionProf={selProf ? claveProf(selProf.rack, selProf.prof) : null}
               onSeleccionarProf={seleccionarProf} onHover={hover}
-              personas={actividad === 'ciclico' ? personas : null} enfoque={enfoque} />
+              personas={actividad === 'ciclico' ? personas : null} enfoque={enfoque} calor={calor} />
           )}
           {vista === 'rack' && (
             <AlzadoRack cfg={cfg} rack={rack} ocupacion={ocupacion} clientes={clientes} seleccion={seleccion}
               seleccionProf={selProf ? claveProf(selProf.rack, selProf.prof) : null}
-              onSeleccionar={seleccionarUbicacion} onSeleccionarProf={seleccionarProf} onHover={hover} />
+              onSeleccionar={seleccionarUbicacion} onSeleccionarProf={seleccionarProf} onHover={hover} calor={calor} />
           )}
           {vista === '3d' && (
             <Suspense fallback={<p className="alm-cargando">Cargando 3D…</p>}>
               <Vista3D cfg={cfg} ocupacion={ocupacion} clientes={clientes} modoColor={modoColor}
                 seleccion={seleccion} onSeleccionar={seleccionarUbicacion} onHover={hover3d}
-                personas={actividad === 'ciclico' ? personas : null} enfoque={enfoque} />
+                personas={actividad === 'ciclico' ? personas : null} enfoque={enfoque} calor={calor} />
             </Suspense>
           )}
           {vista === 'config' && puedeConfigurar && <EditorConfig cfg={cfg} setCfg={setCfg} />}
@@ -356,6 +371,10 @@ export default function Almacen3D() {
 
         {actividad === 'ciclico' && verActividades && vista !== 'config' && (
           <ContadoresCiclico validas={validas} onPersonas={setPersonas} onEnfocar={enfocar} onCerrar={() => setActividad(null)} />
+        )}
+
+        {actividad === 'anomalias' && vista !== 'config' && (
+          <PanelAnomalias cfg={cfg} validas={validas} onCalor={setCalorAnom} onEnfocar={enfocarAnomalia} onCerrar={() => setActividad(null)} />
         )}
 
         {selProf && vista !== 'config' && infoSel && (

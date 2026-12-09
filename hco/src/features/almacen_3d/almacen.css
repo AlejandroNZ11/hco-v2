@@ -227,6 +227,48 @@
 .alm-contador-lado b { font-size: 13px; color: #0f172a; }
 .alm-contador-lado small { font-size: 10.5px; color: #64748b; white-space: nowrap; }
 
+/* ---------- Panel de anomalías (mapa de calor) ---------- */
+.alm-anomalias { width: 320px; }
+.alm-anomalias h3 { display: flex; align-items: center; gap: 6px; }
+.alm-anomalias h3 svg { color: #ea580c; }
+.alm-anomalias .alm-panel-cab span { display: flex; gap: 4px; }
+.alm-anom-filtros { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin: 10px 0; }
+.alm-anom-filtros label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #64748b; min-width: 0; }
+.alm-anom-filtros select { padding: 5px 6px; border: 1px solid var(--alm-line); border-radius: 6px; font-size: 12px; background: #fff; min-width: 0; }
+.alm-anom-filtros .alm-check-linea { flex-direction: row; grid-column: 1 / -1; margin: 2px 0 0; color: #0f172a; font-size: 12px; }
+.alm-anom-filtros .alm-btn { grid-column: 1 / -1; }
+.alm-anom-meses { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; height: 70px; align-items: end; margin: 6px 0 10px; }
+.alm-anom-meses button { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; border: 0; background: #f1f5f9; border-radius: 4px; padding: 0 0 14px; cursor: pointer; }
+.alm-anom-meses button i { display: block; width: 70%; min-height: 2px; background: #fb923c; border-radius: 3px 3px 0 0; }
+.alm-anom-meses button.activo { background: #ffedd5; outline: 2px solid #ea580c; }
+.alm-anom-meses button.activo i { background: #c2410c; }
+.alm-anom-meses small { position: absolute; bottom: 1px; font-size: 9px; color: #64748b; }
+.alm-anom-meses b { position: absolute; top: 1px; font-size: 9px; color: #0f172a; }
+.alm-anom-kpis { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.alm-anom-kpis span { font-size: 11px; color: #64748b; background: #f8fafc; border: 1px solid var(--alm-line); border-radius: 999px; padding: 3px 8px; }
+.alm-anom-kpis b { color: #0f172a; }
+.alm-anom-leyenda { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #64748b; margin-bottom: 8px; }
+.alm-anom-leyenda i { flex: 1; height: 8px; border-radius: 999px; }
+.alm-anom-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.alm-anom-chips button { font-size: 11px; border: 1px solid var(--alm-line); background: #fff; border-radius: 999px; padding: 3px 8px; cursor: pointer; }
+.alm-anom-chips button.activo { background: #ea580c; border-color: #ea580c; color: #fff; }
+.alm-anom-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.alm-anom-fila { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--alm-line); border-radius: 8px; background: #fff; cursor: pointer; font-size: 12.5px; text-align: left; }
+.alm-anom-fila:hover { border-color: #ea580c; background: #fff7ed; }
+.alm-anom-fila i { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 auto; }
+.alm-anom-fila span { flex: 1; display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: #0f172a; }
+.alm-anom-fila b { color: #9a3412; }
+.alm-anom-detalle { list-style: none; margin: 4px 0 4px 10px; padding: 0 0 0 8px; border-left: 2px solid #fed7aa; display: flex; flex-direction: column; gap: 5px; }
+.alm-anom-detalle li { font-size: 11px; color: #334155; display: flex; flex-direction: column; }
+.alm-anom-detalle small { color: #64748b; }
+.alm-anom-detalle .alm-anom-desc { color: #334155; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.alm-anom-detalle em { font-style: normal; font-weight: 700; color: #9a3412; }
+.alm-anom-barras { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.alm-anom-barras li { display: grid; grid-template-columns: 1fr 90px 28px; align-items: center; gap: 6px; font-size: 11px; cursor: pointer; }
+.alm-anom-barras span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #334155; }
+.alm-anom-barras i { height: 8px; background: #fb923c; border-radius: 999px; }
+.alm-anom-barras b { text-align: right; color: #0f172a; }
+
 /* ---------- "Solo almacén": 3D a pantalla completa ---------- */
 body.alm-sin-scroll { overflow: hidden; }
 .alm-3d-cont.completo {

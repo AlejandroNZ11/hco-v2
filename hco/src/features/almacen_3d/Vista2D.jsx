@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  alturaMaxima, codProf, codRack, codigoRackbay, codigoUbicacion, colorCliente, colorOcupacion, distribucion,
+  alturaMaxima, codProf, codRack, codigoRackbay, codigoUbicacion, colorCalor, colorCliente, colorOcupacion, distribucion,
   columnasDeRack, esProfundidadDePuente, esRackPeligrosos, filaDe, infoProfundidad, inicioColumna, ladoDe, leerRack, maxProfundidades, puentesSoloVigas,
   ocupacionProfundidad, rangoProfundidades, zonaDe,
 } from './almacenModelo';
@@ -165,7 +165,7 @@ const colorNiveles = (n, min, max) => {
   return `hsl(215 70% ${l}%)`;
 };
 
-export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHover, personas, enfoque }) {
+export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHover, personas, enfoque, calor = null }) {
   const dist = useMemo(() => distribucion(cfg), [cfg]);
   const arrastre = useArrastre();
   const { zoom, zoomEn, ajustar } = useZoom(arrastre.ref, 'almacen3d.zoomPlanta');
@@ -249,8 +249,13 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
       const clave = `${codRack(r)}-${codProf(p)}`;
       let fill;
       let titulo = `${clave} · ${info.niveles} nivel${info.niveles === 1 ? '' : 'es'}`;
+      const nAnom = calor ? calor.prof[clave] || 0 : 0;
       if (info.inactiva) fill = '#f1f5f9';
-      else if (hayOcupacion) {
+      else if (calor) {
+        // mapa de calor de anomalías: suma de todas las ubicaciones (niveles) de la profundidad
+        fill = nAnom ? colorCalor(nAnom, calor.maxProf) : '#eef2f7';
+        titulo += ` · ${nAnom} anomalía${nAnom === 1 ? '' : 's'}`;
+      } else if (hayOcupacion) {
         const o = ocupacionProfundidad(cfg, ocupacion, r, p);
         fill = colorOcupacion(o.total ? o.ocupadas / o.total : null);
         titulo += ` · ocupadas ${o.ocupadas}/${o.total}`;
@@ -273,7 +278,11 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
             return <line key={k} x1={rc.x + 1} x2={rc.x + 4} y1={yy} y2={yy} stroke="#0f172a" strokeWidth="1" pointerEvents="none" />;
           })}
           {info.cambiada && !info.inactiva && <circle cx={rc.x + rc.width - 4} cy={rc.y + 5} r={2.2} fill="#db2777" pointerEvents="none" />}
-          {!hayOcupacion && !info.inactiva && (
+          {calor && nAnom > 0 && !info.inactiva && (
+            <text x={rc.x + rc.width / 2} y={rc.y + rc.height / 2 + 3.5} textAnchor="middle" className="alm-txt-n"
+              style={{ fill: nAnom / Math.max(calor.maxProf, 1) > 0.45 ? '#fff' : '#422006' }}>{nAnom}</text>
+          )}
+          {!calor && !hayOcupacion && !info.inactiva && (
             <text x={rc.x + rc.width / 2} y={rc.y + rc.height / 2 + 3.5} textAnchor="middle" className="alm-txt-n">{info.sinArriba ? '—' : pel ? codProf(p) : info.niveles}</text>
           )}
         </g>,
@@ -545,7 +554,7 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
 const CW = 34;
 const UH = 26; // px por nivel base
 
-export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccionProf, onSeleccionar, onSeleccionarProf, onHover }) {
+export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccionProf, onSeleccionar, onSeleccionarProf, onHover, calor = null }) {
   const arrastre = useArrastre();
   const [pD, pH] = rangoProfundidades(cfg, rack);
   const profs = Math.max(0, pH - pD + 1);
@@ -613,9 +622,12 @@ export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccio
       const cod = codigoUbicacion(rack, p, n);
       const dato = ocupacion[cod];
       let fill = '#dbeafe';
-      if (hayOcupacion) fill = dato ? colorCliente(clientes, dato.cliente) : '#ffffff';
+      const nAnom = calor ? calor.ubic[cod] || 0 : 0;
+      if (calor) fill = nAnom ? colorCalor(nAnom, calor.max) : '#f8fafc';
+      else if (hayOcupacion) fill = dato ? colorCliente(clientes, dato.cliente) : '#ffffff';
       const sel = seleccion === cod;
-      const titulo = (info.pallets > 1 ? `[${info.pallets} pallets] ` : '') + (dato ? `${cod} · ${dato.cliente || 'Sin cliente'} · ${dato.skus.length} SKU · ${dato.unidades} und` : `${cod}${hayOcupacion ? ' · vacía' : ''}`);
+      const titulo = (info.pallets > 1 ? `[${info.pallets} pallets] ` : '') + (dato ? `${cod} · ${dato.cliente || 'Sin cliente'} · ${dato.skus.length} SKU · ${dato.unidades} und` : `${cod}${hayOcupacion ? ' · vacía' : ''}`)
+        + (calor ? ` · ${nAnom} anomalía${nAnom === 1 ? '' : 's'}` : '');
       cols.push(
         <g key={cod} className="alm-celda" onClick={() => onSeleccionar(cod)}
           onMouseMove={(e) => onHover?.(titulo, e.clientX, e.clientY)} onMouseLeave={() => onHover?.(null)}>
@@ -625,7 +637,8 @@ export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccio
             <line key={k} x1={xU + ((k + 1) * wU) / info.pallets} x2={xU + ((k + 1) * wU) / info.pallets} y1={y + 3} y2={y + h - 3}
               stroke="#64748b" strokeWidth="0.8" strokeDasharray="2 2" pointerEvents="none" />
           ))}
-          {h >= 16 && <text x={xU + wU / 2} y={y + h / 2 + 3.5} textAnchor="middle" className="alm-txt-n">{n}</text>}
+          {h >= 16 && <text x={xU + wU / 2} y={y + h / 2 + 3.5} textAnchor="middle" className="alm-txt-n"
+            style={calor && nAnom / Math.max(calor.max, 1) > 0.45 ? { fill: '#fff' } : undefined}>{calor && nAnom ? `${n} · ${nAnom}⚠` : n}</text>}
         </g>,
       );
     }

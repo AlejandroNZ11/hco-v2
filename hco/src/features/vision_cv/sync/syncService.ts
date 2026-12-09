@@ -60,6 +60,13 @@ function classify(err: unknown, where: 'drive' | 'supabase'): ClassifiedError {
       message: 'La función subir-drive aún no conoce el destino "vision_ia": despliega la Edge Function actualizada.',
     };
   }
+  if (where === 'drive' && low.includes('file not found')) {
+    return {
+      kind: 'setup',
+      message:
+        'Drive no encuentra la carpeta de evidencias: compártela (Editor) con la cuenta de Google que usa subir-drive, o define el secreto DRIVE_FOLDER_VISION_IA con otra carpeta.',
+    };
+  }
   if (where === 'drive' && (low.includes('imagen inválida') || low.includes('demasiado grande'))) {
     return { kind: 'permanent', message: msg };
   }

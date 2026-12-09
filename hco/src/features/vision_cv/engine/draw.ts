@@ -34,6 +34,63 @@ function arrowHead(ctx: CanvasRenderingContext2D, a: [number, number], b: [numbe
   ctx.fill();
 }
 
+const CROSS_LINE = '#facc15';
+const CROSS_IN = '#16a34a';
+const CROSS_OUT = '#ea580c';
+
+/**
+ * Línea de cruce con el mismo diseño del motor anterior: punteada amarilla, flecha verde hacia el
+ * lado de "entrada" (normal (dy, −dx) de A→B, invertida si `invertir`) y etiquetas ENTRA / SALE.
+ * `k` escala grosores y textos según la resolución del canvas.
+ */
+function drawCrossing(ctx: CanvasRenderingContext2D, pa: [number, number], pb: [number, number], invertir: boolean, labels: [string, string], k: number) {
+  ctx.strokeStyle = CROSS_LINE;
+  ctx.lineWidth = 3 * k;
+  ctx.setLineDash([10 * k, 6 * k]);
+  ctx.beginPath();
+  ctx.moveTo(pa[0], pa[1]);
+  ctx.lineTo(pb[0], pb[1]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  const dx = pb[0] - pa[0];
+  const dy = pb[1] - pa[1];
+  const len = Math.hypot(dx, dy) || 1;
+  const s = invertir ? -1 : 1;
+  const nx = (s * dy) / len;
+  const ny = (s * -dx) / len;
+  const mx = (pa[0] + pb[0]) / 2;
+  const my = (pa[1] + pb[1]) / 2;
+
+  // flecha de entrada
+  const x1 = mx - nx * 22 * k;
+  const y1 = my - ny * 22 * k;
+  const x2 = mx + nx * 30 * k;
+  const y2 = my + ny * 30 * k;
+  ctx.strokeStyle = CROSS_IN;
+  ctx.fillStyle = CROSS_IN;
+  ctx.lineWidth = 3 * k;
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+  arrowHead(ctx, [x1, y1], [x2, y2], 12 * k);
+
+  const tag = (text: string, x: number, y: number, color: string) => {
+    const f = 12 * k;
+    ctx.font = `700 ${f}px system-ui, sans-serif`;
+    const w = ctx.measureText(text).width + 8 * k;
+    const h = f + 4 * k;
+    const yy = Math.max(h, y);
+    ctx.fillStyle = color;
+    ctx.fillRect(x, yy - h, w, h);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(text, x + 4 * k, yy - 4 * k);
+  };
+  tag(labels[0], mx + nx * 36 * k - 30 * k, my + ny * 36 * k + 8 * k, CROSS_IN);
+  tag(labels[1], mx - nx * 40 * k - 30 * k, my - ny * 40 * k + 8 * k, CROSS_OUT);
+}
+
 export function drawAnnotations(ctx: CanvasRenderingContext2D, W: number, H: number, list: Annotation[]) {
   const font = Math.max(12, Math.round(Math.max(W, H) / 70));
   const lw = Math.max(2, Math.round(Math.max(W, H) / 450));
@@ -67,6 +124,9 @@ export function drawAnnotations(ctx: CanvasRenderingContext2D, W: number, H: num
         if (a.label) label(ctx, a.label, (pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2, color, font);
         break;
       }
+      case 'crossing':
+        drawCrossing(ctx, P(a.a), P(a.b), !!a.invertir, a.labels ?? ['ENTRA', 'SALE'], Math.max(1, Math.max(W, H) / 640));
+        break;
       case 'polygon': {
         if (a.points.length < 2) break;
         ctx.beginPath();

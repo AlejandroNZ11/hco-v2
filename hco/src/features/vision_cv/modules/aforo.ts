@@ -10,7 +10,7 @@ import type { ModuleConfigs } from '../config/schema';
 import { createLineCrossing } from '../core/legacy';
 import type { Annotation, EventCandidate, NormPoint, VisionModuleDef } from '../core/types';
 import { boxFeet } from '../geometry/geometry';
-import { lineAnnotation, round, SubjectTracker } from './shared';
+import { DEFAULT_LINE, lineAnnotation, round, SubjectTracker } from './shared';
 
 type Cfg = ModuleConfigs['aforo'];
 
@@ -23,8 +23,8 @@ export const aforoModule: VisionModuleDef<Cfg> = {
   geometry: ['linea'],
   create({ config, camera }) {
     const warnings: string[] = [];
-    if (!camera.geometria.linea) warnings.push('La cámara no tiene línea de acceso dibujada: se usa una horizontal al 60 % de la altura.');
-    const line = (camera.geometria.linea ?? [[0.05, 0.6], [0.95, 0.6]]) as [NormPoint, NormPoint];
+    if (!camera.geometria.linea) warnings.push('Se usa la línea por defecto (vertical al centro, ENTRA hacia la izquierda). Ajústala con «Línea».');
+    const line = (camera.geometria.linea ?? DEFAULT_LINE) as [NormPoint, NormPoint];
     const crossing = createLineCrossing(line, { invertir: !!camera.geometria.invertir, rebote: config.rebote_ms });
     const tracker = new SubjectTracker({ minHits: 2, maxLostMs: 3000 });
     let ingresos = 0;

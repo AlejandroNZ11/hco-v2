@@ -11,7 +11,7 @@ import type { ModuleId, VisionEventRecord } from '../core/types';
 import { EVENT_LABELS } from '../modules';
 import { deleteLocalEvent } from '../sync/eventStore';
 import { syncService } from '../sync/syncService';
-import { startOfToday, useLocalEvents, useObjectUrl, useRemoteEvents, type RemoteEvent } from './hooks';
+import { driveImageUrl, startOfToday, useLocalEvents, useObjectUrl, useRemoteEvents, type RemoteEvent } from './hooks';
 
 const SYNC_LABEL: Record<string, string> = { pending: 'Pendiente', syncing: 'Subiendo', synced: 'Sincronizado', error: 'Error' };
 const SEV_LABEL: Record<string, string> = { info: 'Info', low: 'Baja', medium: 'Media', high: 'Alta', critical: 'Crítica' };
@@ -33,10 +33,20 @@ function Meta({ m }: { m: Record<string, unknown> }) {
 }
 
 function LocalItem({ e }: { e: VisionEventRecord }) {
-  const url = useObjectUrl(e.image);
+  const local = useObjectUrl(e.image);
+  // Foto en este equipo (Blob) o, si ya se liberó, la miniatura de Drive (como Anomalías)
+  const drive = driveImageUrl(e.drive_file_id ?? e.drive_url, 400);
+  const src = local ?? drive;
+  const full = local ?? driveImageUrl(e.drive_file_id ?? e.drive_url, 1600);
   return (
     <li className={`vcv-event sev-${e.severity}`}>
-      {url ? <img src={url} alt="" className="vcv-thumb" loading="lazy" /> : <div className="vcv-thumb empty">{e.image_purged ? 'en Drive' : 'sin foto'}</div>}
+      {src && full ? (
+        <a href={full} target="_blank" rel="noreferrer">
+          <img src={src} alt="" className="vcv-thumb" loading="lazy" referrerPolicy="no-referrer" />
+        </a>
+      ) : (
+        <div className="vcv-thumb empty">sin foto</div>
+      )}
       <div className="vcv-event-body">
         <div className="vcv-event-head">
           <strong>{EVENT_LABELS[e.event_type] ?? e.event_type}</strong>
@@ -86,9 +96,9 @@ function LocalItem({ e }: { e: VisionEventRecord }) {
 function RemoteItem({ e, onUpdate }: { e: RemoteEvent; onUpdate: (id: string, estado: string) => void }) {
   return (
     <li className={`vcv-event sev-${e.severity}`}>
-      {e.image_url ? (
-        <a href={e.drive_url ?? e.image_url} target="_blank" rel="noreferrer">
-          <img src={e.image_url} alt="" className="vcv-thumb" loading="lazy" referrerPolicy="no-referrer" />
+      {e.image_url || e.drive_url ? (
+        <a href={driveImageUrl(e.image_url ?? e.drive_url, 1600) ?? undefined} target="_blank" rel="noreferrer">
+          <img src={driveImageUrl(e.image_url ?? e.drive_url, 400) ?? undefined} alt="" className="vcv-thumb" loading="lazy" referrerPolicy="no-referrer" />
         </a>
       ) : (
         <div className="vcv-thumb empty">{e.metadata?.image_pending ? 'foto en camino' : 'sin foto'}</div>

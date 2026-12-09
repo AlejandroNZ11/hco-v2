@@ -120,6 +120,8 @@ export type Tone = 'ok' | 'warn' | 'alert' | 'info' | 'neutral' | 'count';
 export type Annotation =
   | { kind: 'box'; box: NormBox; tone: Tone; label?: string; thick?: boolean }
   | { kind: 'line'; a: NormPoint; b: NormPoint; tone: Tone; label?: string; dashed?: boolean; arrow?: boolean }
+  /** Línea de cruce (conteo/aforo): punteada amarilla + flecha y etiquetas de entrada/salida. */
+  | { kind: 'crossing'; a: NormPoint; b: NormPoint; tone: Tone; invertir?: boolean; labels?: [string, string] }
   | { kind: 'polygon'; points: Polygon; tone: Tone; label?: string; fill?: boolean }
   | { kind: 'points'; points: NormPoint[]; tone: Tone; radius?: number }
   | { kind: 'skeleton'; points: (NormPoint | null)[]; edges: [number, number][]; tone: Tone }

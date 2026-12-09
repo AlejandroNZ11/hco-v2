@@ -182,11 +182,27 @@ export function useCameraStatuses() {
 
 /** URL temporal para mostrar un Blob (se libera al desmontar). */
 export function useObjectUrl(blob: Blob | null | undefined) {
-  const url = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
+  // Se crea y libera dentro del mismo efecto: con useMemo + cleanup, el doble montaje de
+  // StrictMode liberaba la URL y la miniatura quedaba rota.
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!blob) {
+      setUrl(null);
+      return;
+    }
+    const u = URL.createObjectURL(blob);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [blob]);
   return url;
+}
+
+/** Miniatura de una foto de Drive (misma lógica que Anomalías: lh3 con ancho). */
+export function driveImageUrl(idOrUrl: string | null | undefined, ancho = 400): string | null {
+  const s = String(idOrUrl || '');
+  if (!s) return null;
+  const m = s.match(/\/d\/([a-zA-Z0-9_-]+)/) || s.match(/[?&]id=([a-zA-Z0-9_-]+)/) || (/^[a-zA-Z0-9_-]{20,}$/.test(s) ? [s, s] : null);
+  return m ? `https://lh3.googleusercontent.com/d/${m[1]}=w${ancho}` : s;
 }
 
 export function useOnline() {

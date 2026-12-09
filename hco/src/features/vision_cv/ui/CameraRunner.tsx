@@ -2,14 +2,16 @@
  * Vista de cámara de un módulo: video + overlay de anotaciones + estado del motor + edición de
  * geometría sobre la imagen. Maneja el ciclo de vida de CameraManager y VisionPipeline.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { FaPlay, FaStop } from 'react-icons/fa';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FaCog, FaCompress, FaExpand, FaPlay, FaStop, FaVideo } from 'react-icons/fa';
 import type { SiteConfig } from '../config/schema';
 import type { CameraConfig, CameraGeometry, GeometryTool, ModuleId, VisionEventRecord } from '../core/types';
 import { CameraManager, type CameraStatus } from '../engine/camera';
 import { drawAnnotations } from '../engine/draw';
 import { VisionPipeline, type FrameOutput, type PipelineState } from '../engine/pipeline';
 import { EVENT_LABELS, MODULE_COMMANDS, MODULES } from '../modules';
+import { DEFAULT_LINE, lineAnnotation } from '../modules/shared';
+import AnnotationLayer from './AnnotationLayer';
 import GeometryEditor from './GeometryEditor';
 import { SummaryView } from './SummaryView';
 
@@ -26,6 +28,10 @@ interface Props {
   camera: CameraConfig;
   onGeometry: (g: CameraGeometry) => Promise<void> | void;
   onEvent?: (rec: VisionEventRecord) => void;
+  /** Diseño compacto de pruebas: botones debajo del video y herramientas dentro de «Ajustes». */
+  simple?: boolean;
+  /** Notifica si la cámara está encendida y la fase del motor (para el indicador de la página). */
+  onPhase?: (running: boolean, phase: string) => void;
 }
 
 interface Toast {
@@ -34,7 +40,7 @@ interface Toast {
   severity: string;
 }
 
-export default function CameraRunner({ moduleId, site, camera, onGeometry, onEvent }: Props) {
+export default function CameraRunner({ moduleId, site, camera, onGeometry, onEvent, simple = false, onPhase }: Props) {
   const def = MODULES[moduleId];
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -50,6 +56,10 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [aspect, setAspect] = useState('16 / 9');
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [showSettings, setShowSettings] = useState(false);
+  const [panelHost, setPanelHost] = useState<HTMLDivElement | null>(null);
+  const [focus, setFocus] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const [deviceId, setDeviceId] = useState<string>(() => localStorage.getItem('vision-cv-device') || '');
 
   useEffect(() => {
@@ -133,13 +143,105 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
     await onGeometry(g);
   };
 
+  // Con la cámara apagada se muestra la línea de cruce (la guardada o la de por defecto)
+  const conteoModo = (site.modulos as Record<string, { modo?: string } | undefined>).conteo_objetos?.modo;
+  const usesLine = def.geometry.includes('linea') && !(moduleId === 'conteo_objetos' && conteoModo === 'zona');
+  const linea = camera.geometria.linea;
+  const invertir = !!camera.geometria.invertir;
+  const idleAnnotations = useMemo(() => (usesLine ? lineAnnotation(linea ?? DEFAULT_LINE, invertir) : []), [usesLine, linea, invertir]);
+
   const commands = MODULE_COMMANDS[moduleId] ?? [];
   const cs = camStatus?.state ?? 'idle';
   const phase = state?.phase ?? 'idle';
 
+  useEffect(() => {
+    onPhase?.(running, running ? phase : 'idle');
+  }, [onPhase, running, phase]);
+
+  const deviceSelect =
+    devices.length > 1 || (simple && devices.length > 0) ? (
+      <select
+        className="form-select form-select-sm vcv-device"
+        value={deviceId}
+        onChange={(e) => {
+          setDeviceId(e.target.value);
+          localStorage.setItem('vision-cv-device', e.target.value);
+        }}
+      >
+        <option value="">Cámara por defecto</option>
+        {devices.map((d, i) => (
+          <option key={d.deviceId} value={d.deviceId}>
+            {d.label || `Cámara ${i + 1}`}
+          </option>
+        ))}
+      </select>
+    ) : null;
+
+  const tools = def.geometry.map((t) => (
+    <button key={t} type="button" className={`btn btn-sm ${tool === t ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setTool(tool === t ? null : t)}>
+      {TOOL_LABEL[t]}
+    </button>
+  ));
+
+  const commandButtons = running
+    ? commands.map((c) => (
+        <button key={c.name} type="button" className="btn btn-sm btn-outline-dark" onClick={() => pipeRef.current?.command(c.name)}>
+          {c.label}
+        </button>
+      ))
+    : null;
+
+  // «Solo cámara»: video a pantalla completa con los controles mínimos. Usa la API de pantalla
+  // completa si existe (en iPhone no hay para divs) y en todo caso un layout fijo que cubre todo.
+  const toggleFocus = useCallback(async () => {
+    const next = !focus;
+    setFocus(next);
+    try {
+      if (next && !document.fullscreenElement) await rootRef.current?.requestFullscreen?.({ navigationUI: 'hide' });
+      if (!next && document.fullscreenElement) await document.exitFullscreen();
+    } catch {
+      /* sin pantalla completa: queda el layout fijo */
+    }
+  }, [focus]);
+
+  useEffect(() => {
+    if (!focus) return;
+    const onFs = () => {
+      if (!document.fullscreenElement) setFocus(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFocus(false);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.removeEventListener('fullscreenchange', onFs);
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [focus]);
+
+  const arNum = (() => {
+    const [w, h] = aspect.split('/').map((v) => Number(v.trim()));
+    return w > 0 && h > 0 ? w / h : 16 / 9;
+  })();
+
+  const focusButton = (
+    <button type="button" className={`btn ${simple ? '' : 'btn-sm '}${focus ? 'btn-light' : 'btn-outline-dark'} vcv-focus-btn`} onClick={toggleFocus} title={focus ? 'Salir de solo cámara' : 'Ver solo la cámara'}>
+      {focus ? <FaCompress /> : <FaExpand />} {focus ? 'Salir' : 'Solo cámara'}
+    </button>
+  );
+
+  // En modo simple la lista de cámaras se pide al abrir «Ajustes» (antes de encender)
+  useEffect(() => {
+    if (simple && showSettings && !devices.length) CameraManager.listDevices().then(setDevices).catch(() => undefined);
+  }, [simple, showSettings, devices.length]);
+
   return (
-    <div className="vcv-runner">
-      <div className="vcv-toolbar">
+    <div ref={rootRef} className={`vcv-runner${focus ? ' vcv-focus' : ''}`}>
+      {!simple && (<div className="vcv-toolbar">
         {!running ? (
           <button type="button" className="btn btn-success btn-sm" onClick={start}>
             <FaPlay /> Iniciar
@@ -149,41 +251,24 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
             <FaStop /> Detener
           </button>
         )}
-        {devices.length > 1 && (
-          <select
-            className="form-select form-select-sm vcv-device"
-            value={deviceId}
-            onChange={(e) => {
-              setDeviceId(e.target.value);
-              localStorage.setItem('vision-cv-device', e.target.value);
-            }}
-          >
-            <option value="">Cámara por defecto</option>
-            {devices.map((d, i) => (
-              <option key={d.deviceId} value={d.deviceId}>
-                {d.label || `Cámara ${i + 1}`}
-              </option>
-            ))}
-          </select>
-        )}
-        {def.geometry.map((t) => (
-          <button key={t} type="button" className={`btn btn-sm ${tool === t ? 'btn-primary' : 'btn-outline-primary'}`} onClick={() => setTool(tool === t ? null : t)}>
-            {TOOL_LABEL[t]}
-          </button>
-        ))}
-        {running &&
-          commands.map((c) => (
-            <button key={c.name} type="button" className="btn btn-sm btn-outline-dark" onClick={() => pipeRef.current?.command(c.name)}>
-              {c.label}
-            </button>
-          ))}
-      </div>
+        {focusButton}
+        {deviceSelect}
+        {tools}
+        {commandButtons}
+      </div>)}
 
-      <div className="vcv-stage" style={{ aspectRatio: aspect }}>
+      <div className="vcv-stage" style={{ aspectRatio: aspect, ['--vcv-ar' as string]: arNum }}>
         <video ref={videoRef} className="vcv-video" playsInline muted />
-        <canvas ref={overlayRef} className="vcv-overlay" />
-        {tool && <GeometryEditor tool={tool} geometry={camera.geometria} onSave={saveGeometry} onCancel={() => setTool(null)} />}
-        {!running && !tool && <div className="vcv-stage-msg">Pulsa «Iniciar» para encender la cámara</div>}
+        <canvas ref={overlayRef} className="vcv-overlay" style={tool ? { visibility: 'hidden' } : undefined} />
+        {!running && !tool && idleAnnotations.length > 0 && <AnnotationLayer annotations={idleAnnotations} />}
+        {tool && <GeometryEditor tool={tool} geometry={camera.geometria} onSave={saveGeometry} onCancel={() => setTool(null)} panelHost={panelHost} />}
+        {!running && !tool && !simple && <div className="vcv-stage-msg">Pulsa «Iniciar» para encender la cámara</div>}
+        {!running && !tool && simple && (
+          <div className="vcv-stage-idle">
+            <FaVideo />
+            <span>Cámara detenida</span>
+          </div>
+        )}
         {running && (cs === 'starting' || phase === 'loading') && <div className="vcv-stage-msg">{state?.message || 'Abriendo cámara…'}</div>}
         {cs === 'reconnecting' && <div className="vcv-stage-msg warn">Reconectando cámara… ({camStatus?.error})</div>}
         {cs === 'error' && <div className="vcv-stage-msg error">{camStatus?.error}</div>}
@@ -195,6 +280,36 @@ export default function CameraRunner({ moduleId, site, camera, onGeometry, onEve
           ))}
         </div>
       </div>
+      <div ref={setPanelHost} className="vcv-geo-host" />
+
+      {simple && (
+        <>
+          <div className="vcv-simple-bar">
+            {!running ? (
+              <button type="button" className="btn btn-primary" onClick={start}>
+                <FaVideo /> Iniciar cámara
+              </button>
+            ) : (
+              <button type="button" className="btn btn-danger" onClick={stop}>
+                <FaStop /> Detener cámara
+              </button>
+            )}
+            {focusButton}
+            {!focus && (
+              <button type="button" className={`btn ${showSettings ? 'btn-secondary' : 'btn-light border'}`} onClick={() => setShowSettings((v) => !v)}>
+                <FaCog /> Ajustes
+              </button>
+            )}
+            {commandButtons}
+          </div>
+          {showSettings && !focus && (
+            <div className="vcv-simple-settings">
+              {deviceSelect}
+              {tools.length ? tools : <span className="text-muted small">Este módulo no requiere marcar línea ni zonas.</span>}
+            </div>
+          )}
+        </>
+      )}
 
       {running && state && (
         <div className="vcv-status">

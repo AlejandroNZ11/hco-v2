@@ -58,21 +58,19 @@ export function zoneAnnotations(zones: ImageZone[], tone: Annotation['tone'] = '
   return zones.map((z) => ({ kind: 'polygon', points: z.puntos, tone, fill: true, label: `${z.nombre} (${z.tipo})` }));
 }
 
+/**
+ * Línea por defecto cuando la cámara aún no tiene una dibujada: vertical al centro, con la
+ * entrada hacia la izquierda (normal (dy, −dx) de abajo→arriba).
+ */
+export const DEFAULT_LINE: [NormPoint, NormPoint] = [
+  [0.5, 0.92],
+  [0.5, 0.08],
+];
+
+/** Anotación de la línea de cruce (ENTRA/SALE). Misma convención de sentido que CruceLinea. */
 export function lineAnnotation(linea: [NormPoint, NormPoint] | null | undefined, invertir = false): Annotation[] {
   if (!linea) return [];
-  const [a, b] = linea;
-  const mx = (a[0] + b[0]) / 2;
-  const my = (a[1] + b[1]) / 2;
-  const dx = b[0] - a[0];
-  const dy = b[1] - a[1];
-  const len = Math.hypot(dx, dy) || 1;
-  // Normal (dy, -dx) = sentido "ingreso" (misma convención que CruceLinea)
-  const s = invertir ? -1 : 1;
-  const n: NormPoint = [mx + (s * dy * 0.08) / len, my + (s * -dx * 0.08) / len];
-  return [
-    { kind: 'line', a, b, tone: 'count', dashed: true },
-    { kind: 'line', a: [mx, my], b: n, tone: 'count', arrow: true, label: 'ingreso' },
-  ];
+  return [{ kind: 'crossing', a: linea[0], b: linea[1], tone: 'warn', invertir }];
 }
 
 export const es = toEs;

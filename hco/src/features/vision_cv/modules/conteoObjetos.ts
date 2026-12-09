@@ -11,7 +11,7 @@ import type { ModuleConfigs } from '../config/schema';
 import { createLineCrossing } from '../core/legacy';
 import type { Annotation, CameraConfig, EventCandidate, NormPoint, VisionModuleDef } from '../core/types';
 import { boxCenter, dist, pointInPolygon } from '../geometry/geometry';
-import { es, hasDetector, lineAnnotation, matchLabels, SubjectTracker, zoneAnnotations, zonesOf } from './shared';
+import { DEFAULT_LINE, es, hasDetector, lineAnnotation, matchLabels, SubjectTracker, zoneAnnotations, zonesOf } from './shared';
 
 type Cfg = ModuleConfigs['conteo_objetos'];
 
@@ -36,7 +36,7 @@ export const conteoObjetosModule: VisionModuleDef<Cfg> = {
     const countZones = zonesOf(camera, ['conteo']).length ? zonesOf(camera, ['conteo']) : zonesOf(camera);
     const mode = config.modo === 'zona' && countZones.length ? 'zona' : 'linea';
     if (config.modo === 'zona' && !countZones.length) warnings.push('Modo zona sin zona dibujada: se usa la línea.');
-    const line = (camera.geometria.linea ?? [[0.5, 0.1], [0.5, 0.9]]) as [NormPoint, NormPoint];
+    const line = (camera.geometria.linea ?? DEFAULT_LINE) as [NormPoint, NormPoint];
     const crossing = createLineCrossing(line, { invertir: !!camera.geometria.invertir, rebote: 800 });
     const tracker = new SubjectTracker({ minHits: 2, maxLostMs: 2500 });
     const counted = new Set<number>();

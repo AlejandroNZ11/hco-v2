@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
       try {
         const q = `name='${nombre}' and '${folderId}' in parents and trashed=false`;
         const r = await fetch(
-          `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)`,
+          `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`,
           { headers: auth },
         );
         const { files = [] } = await r.json();
@@ -113,12 +113,12 @@ Deno.serve(async (req) => {
 
         for (const f of files) {
           if (anterior === "borrar") {
-            await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, {
+            await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?supportsAllDrives=true`, {
               method: "DELETE",
               headers: auth,
             });
           } else {
-            await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, {
+            await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?supportsAllDrives=true`, {
               method: "PATCH",
               headers: { ...auth, "Content-Type": "application/json" },
               body: JSON.stringify({ name: nombreViejo }),
@@ -145,7 +145,7 @@ Deno.serve(async (req) => {
     form.append("file", new Blob([bytes], { type: mime }));
 
     const up = await fetch(
-      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",
+      "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id&supportsAllDrives=true",
       { method: "POST", headers: auth, body: form },
     );
     const file = await up.json();
@@ -154,7 +154,7 @@ Deno.serve(async (req) => {
     // 5. Permiso público de lectura (LUP y préstamos lo usan para mostrar la imagen)
     if (publico) {
       try {
-        await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}/permissions`, {
+        await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}/permissions?supportsAllDrives=true`, {
           method: "POST",
           headers: { ...auth, "Content-Type": "application/json" },
           body: JSON.stringify({ role: "reader", type: "anyone" }),

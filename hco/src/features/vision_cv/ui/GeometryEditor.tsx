@@ -5,7 +5,10 @@
  *  - calibración de piso: 4 puntos de un rectángulo conocido + medidas en metros;
  *  - zona de lectura (ROI) rectangular para OCR.
  */
-import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from 'react';
+import { useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { DEFAULT_LINE, lineAnnotation } from '../modules/shared';
+import AnnotationLayer from './AnnotationLayer';
 import type { CameraGeometry, GeometryTool, ImageZone, NormBox, NormPoint, ZoneKind } from '../core/types';
 
 const ZONE_KINDS: { v: ZoneKind; l: string }[] = [
@@ -25,13 +28,16 @@ interface Props {
   geometry: CameraGeometry;
   onSave: (g: CameraGeometry) => void;
   onCancel: () => void;
+  /** Dónde mostrar las instrucciones y botones (fuera del video para no taparlo). */
+  panelHost?: HTMLElement | null;
 }
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
-export default function GeometryEditor({ tool, geometry, onSave, onCancel }: Props) {
+export default function GeometryEditor({ tool, geometry, onSave, onCancel, panelHost }: Props) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [linea, setLinea] = useState<NormPoint[]>(geometry.linea ? [...geometry.linea] : []);
+  // Arranca con la línea guardada o la de por defecto; el primer toque empieza una nueva
+  const [linea, setLinea] = useState<NormPoint[]>(() => [...(geometry.linea ?? DEFAULT_LINE)]);
   const [invertir, setInvertir] = useState(!!geometry.invertir);
   const [zonas, setZonas] = useState<ImageZone[]>(geometry.zonas ?? []);
   const [draft, setDraft] = useState<NormPoint[]>([]);
@@ -93,17 +99,22 @@ export default function GeometryEditor({ tool, geometry, onSave, onCancel }: Pro
     onSave(g);
   };
 
+  const lineaPreview = useMemo(
+    () => (tool === 'linea' && linea.length === 2 ? lineAnnotation([linea[0], linea[1]], invertir) : []),
+    [tool, linea, invertir],
+  );
+
   const pts = (a: NormPoint[]) => a.map((p) => `${p[0]},${p[1]}`).join(' ');
   const sw = 0.004;
 
   return (
     <>
+      {lineaPreview.length > 0 && <AnnotationLayer annotations={lineaPreview} className="vcv-overlay vcv-geo-preview" />}
       <svg ref={svgRef} className="vcv-geo-svg" viewBox="0 0 1 1" preserveAspectRatio="none" onPointerDown={onDown}>
         {tool === 'linea' && linea.length >= 1 && (
           <>
-            {linea.length === 2 && <line x1={linea[0][0]} y1={linea[0][1]} x2={linea[1][0]} y2={linea[1][1]} stroke="#7c3aed" strokeWidth={sw * 1.5} />}
             {linea.map((p, i) => (
-              <circle key={i} cx={p[0]} cy={p[1]} r={0.012} fill="#7c3aed" />
+              <circle key={i} cx={p[0]} cy={p[1]} r={0.01} fill="#facc15" stroke="#0f172a" strokeWidth={0.003} />
             ))}
           </>
         )}
@@ -139,10 +150,11 @@ export default function GeometryEditor({ tool, geometry, onSave, onCancel }: Pro
         )}
       </svg>
 
+      {portal(panelHost,
       <div className="vcv-geo-panel">
         {tool === 'linea' && (
           <>
-            <p>Toca 2 puntos para la línea. La flecha indica el sentido de <b>ingreso</b>.</p>
+            <p>Toca 2 puntos para trazar la línea. La flecha verde apunta hacia <b>ENTRA</b>; usa «Invertir sentido» si es al revés.</p>
             <label className="vcv-check">
               <input type="checkbox" checked={invertir} onChange={(e) => setInvertir(e.target.checked)} /> Invertir sentido
             </label>
@@ -226,7 +238,12 @@ export default function GeometryEditor({ tool, geometry, onSave, onCancel }: Pro
             </button>
           )}
         </div>
-      </div>
+      </div>)}
     </>
   );
+}
+
+/** Si hay contenedor externo, el panel va ahí (debajo del video); si no, encima como antes. */
+function portal(host: HTMLElement | null | undefined, node: ReactNode) {
+  return host ? createPortal(node, host) : node;
 }

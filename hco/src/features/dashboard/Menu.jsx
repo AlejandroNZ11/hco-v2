@@ -23,6 +23,7 @@ import {
   FaPrint,
   FaFileAlt,
   FaHardHat,
+  FaEye,
   FaWalking,
   FaTruckLoading,
   FaBarcode,
@@ -537,6 +538,16 @@ function MenuContenido() {
         label: "Inteligencia Artificial",
         shortLabel: "IA",
         items: [
+          {
+            title: "Visión Artificial",
+            description: "Pruebas rápidas: elige el módulo e inicia la cámara, sin registrar el equipo.",
+            Icon: FaEye,
+            accent: "accent-cyan",
+            buttonText: "Entrar",
+            image: "/img/detectar_epp.png",
+            url: "/vision/artificial",
+            estado: "Activo",
+          },
           {
             title: "Detección de EPPs",
             description: "Falta de casco, chaleco u otro EPP obligatorio, con foto anotada.",

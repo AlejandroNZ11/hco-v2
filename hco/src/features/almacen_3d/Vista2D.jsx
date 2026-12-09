@@ -455,6 +455,30 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
           {dist.pasillos.map((p, i) => (
             <rect key={i} {...R(p.x0, p.x1, -0.3, p.z1 ?? dist.largo + 0.3)} fill="#e2e8f0" />
           ))}
+
+          {/* Líneas peatonales: cebra blanca sobre fondo azul en el borde de los pasillos del contorno */}
+          {(dist.peatonales || []).map((f, i) => {
+            const rc = R(f.x0, f.x1, f.z0, f.z1);
+            const PASO = 0.5;
+            const largo = f.eje === 'x' ? f.x1 - f.x0 : f.z1 - f.z0;
+            const n = Math.floor(largo / PASO);
+            const ini = (largo - n * PASO) / 2 + PASO / 2;
+            const rayas = Array.from({ length: n }, (_, k) => {
+              const t = ini + k * PASO;
+              if (f.eje === 'x') {
+                const x = X(f.x0 + t);
+                return <line key={k} x1={x} x2={x} y1={rc.y + 1} y2={rc.y + rc.height - 1} />;
+              }
+              const y = Y(f.z0 + t);
+              return <line key={k} x1={rc.x + 1} x2={rc.x + rc.width - 1} y1={y} y2={y} />;
+            });
+            return (
+              <g key={`pt${i}`}>
+                <rect {...rc} fill="#1e5f7e" />
+                <g stroke="#ffffff" strokeWidth={Math.max(0.6, 0.25 * (f.eje === 'x' ? PX : escZ))}>{rayas}</g>
+              </g>
+            );
+          })}
           {/* Profundidades del almacén principal */}
           {Array.from({ length: maxP }, (_, i) => i + 1).map((p) => (
             <text key={p} x={MARGEN.izq - 6} y={Y((p - 0.5) * A) + 4} textAnchor="end"

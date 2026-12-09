@@ -81,6 +81,15 @@ export const sinClave = (emp) => {
   return copia;
 };
 
+/** Sexo ('Masculino' / 'Femenino') de varios empleados por DNI → { dni: sexo }. Solo lee dni y sexo. */
+export const obtenerSexoPorDni = async (dnis) => {
+  const lista = [...new Set((dnis || []).map((d) => String(d || '').trim()).filter(Boolean))];
+  if (!lista.length) return {};
+  const { data, error } = await supabase.from('empleados').select('dni, sexo').in('dni', lista);
+  if (error) throw new Error(`Error al obtener el sexo de empleados: ${error.message}`);
+  return Object.fromEntries((data || []).map((e) => [String(e.dni).trim(), e.sexo]));
+};
+
 export const obtenerTodosLosEmpleados = async () => {
   const { data, error } = await supabase
     .from('empleados')

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   alturaMaxima, codProf, codRack, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
   columnasDeRack, filaDe, geometriaRackbay, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, listaRacks, rangoProfundidades, zonaDe,
@@ -14,6 +15,28 @@ import {
 // Ejes: X = racks uno al lado del otro, Z = profundidad (001 al frente, stage en Z negativo), Y = altura.
 
 const COLOR_CARTON = new THREE.Color('#c8a165');
+const COLOR_PALLET = '#e3c48d';
+const ALTO_PALLET = 0.14; // m
+
+// Pallet de madera en espacio unitario (X/Z de -0.5 a 0.5, Y de 0 a 1):
+// tablas arriba a lo largo de X, 3x3 tacos y 3 tablas abajo. Las bocas de las uñas miran al pasillo (X).
+function geometriaPallet() {
+  const partes = [];
+  const pieza = (sx, sy, sz, x, y, z) => {
+    const g = new THREE.BoxGeometry(sx, sy, sz);
+    g.translate(x, y, z);
+    partes.push(g);
+  };
+  [-0.43, -0.215, 0, 0.215, 0.43].forEach((z) => pieza(1, 0.17, 0.14, 0, 0.915, z));
+  [-0.42, 0, 0.42].forEach((x) => {
+    [-0.42, 0, 0.42].forEach((z) => pieza(0.16, 0.66, 0.16, x, 0.5, z));
+    pieza(0.16, 0.17, 1, x, 0.085, 0);
+  });
+  const g = mergeGeometries(partes);
+  partes.forEach((p) => p.dispose());
+  g.rotateY(Math.PI / 2); // girado 90°: las tablas de arriba quedan de frente al pasillo
+  return g;
+}
 const COLOR_CARTON_PEL = new THREE.Color('#e7b04a');
 const COLOR_VACIA = new THREE.Color('#e2e8f0');
 const COLOR_ESTRUCTURA = '#1d4ed8';
@@ -52,6 +75,73 @@ const etiqueta = (texto, { escala = 1, fondo = 'rgba(15,23,42,0.85)' } = {}) => 
   s.scale.set(0.8 * escala * (w / 64), 0.8 * escala, 1);
   s.renderOrder = 10;
   return s;
+};
+
+// Etiquetas de ubicación pegadas a la viga (blancas, código negro, flecha opcional ▲/▼).
+// Se dibujan todas en un atlas (1024 por textura) y van en un InstancedMesh por atlas,
+// para no tener miles de texturas ni de llamadas de dibujo.
+const ETQ_ANCHO = 0.4; // m
+const ETQ_ALTO = 0.1; // m
+const crearEtiquetasViga = (lista) => {
+  const COLS = 8;
+  const CW = 256;
+  const CH = 64;
+  const POR_ATLAS = 1024;
+  const geo = new THREE.PlaneGeometry(ETQ_ANCHO, ETQ_ALTO);
+  const mallas = [];
+  const tmp = new THREE.Object3D();
+  for (let ini = 0; ini < lista.length; ini += POR_ATLAS) {
+    const parte = lista.slice(ini, ini + POR_ATLAS);
+    const filas = Math.ceil(parte.length / COLS);
+    const c = document.createElement('canvas');
+    c.width = COLS * CW;
+    c.height = filas * CH;
+    const g = c.getContext('2d');
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const offs = new Float32Array(parte.length * 2);
+    parte.forEach((e, k) => {
+      const x = (k % COLS) * CW;
+      const y = Math.floor(k / COLS) * CH;
+      g.fillStyle = '#ffffff';
+      g.fillRect(x + 2, y + 2, CW - 4, CH - 4);
+      g.strokeStyle = '#0f172a';
+      g.lineWidth = 3;
+      g.strokeRect(x + 3, y + 3, CW - 6, CH - 6);
+      g.fillStyle = '#0f172a';
+      g.font = 'bold 34px Segoe UI, Arial';
+      const texto = e.flecha ? `${e.flecha} ${e.texto}` : e.texto;
+      g.fillText(texto, x + CW / 2, y + CH / 2 + 2, CW - 16);
+      offs[k * 2] = (k % COLS) / COLS;
+      offs[k * 2 + 1] = 1 - (Math.floor(k / COLS) + 1) / filas;
+    });
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    const celda = new THREE.Vector2(1 / COLS, 1 / filas);
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uCelda = { value: celda };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aOffUv;\nuniform vec2 uCelda;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = uv * uCelda + aOffUv;\n#endif');
+    };
+    const gi = geo.clone();
+    gi.setAttribute('aOffUv', new THREE.InstancedBufferAttribute(offs, 2));
+    const malla = new THREE.InstancedMesh(gi, mat, parte.length);
+    parte.forEach((e, k) => {
+      tmp.position.set(e.x, e.y, e.z);
+      tmp.rotation.set(0, e.rotY, 0);
+      const s = e.ancho ? e.ancho / ETQ_ANCHO : 1; // carriles angostos: etiqueta más chica
+      tmp.scale.set(s, s, 1);
+      tmp.updateMatrix();
+      malla.setMatrixAt(k, tmp.matrix);
+    });
+    malla.frustumCulled = false;
+    mallas.push(malla);
+  }
+  geo.dispose();
+  return mallas;
 };
 
 // Rótulo de rack como en la foto: cartel blanco, número negro y flecha roja hacia el pasillo.
@@ -123,45 +213,96 @@ const crearApilador = () => {
 
 // Operario como el uniforme de planta: casco blanco, polo rojo con cinta reflectiva, pantalón negro
 // con cintas en las piernas, zapatos de seguridad y bolso cruzado. Mide ~1.75 m y mira hacia +Z.
-const crearTrabajador = () => {
+// Operario con el uniforme del almacén (como en la foto): casco blanco, polo rojo de manga corta
+// con cinta reflectiva en el pecho, pantalón negro con dos cintas reflectivas en cada pierna,
+// zapatos de seguridad negros. Mira hacia +Z.
+// mujer = cabello largo recogido (cola), hombros más angostos y cadera un poco más ancha.
+const crearTrabajador = (mujer = false) => {
   const g = new THREE.Group();
-  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...extra });
-  const rojo = mat('#dc2626');
-  const negro = mat('#1f2937');
-  const piel = mat('#c68b59');
-  const blanco = mat('#f8fafc', { roughness: 0.4 });
-  const cinta = mat('#d9f99d', { emissive: '#a3e635', emissiveIntensity: 0.35, roughness: 0.3 });
-  const plata = mat('#cbd5e1', { metalness: 0.6, roughness: 0.3 });
-  const pieza = (geo, m, x, y, z, rx = 0, rz = 0) => {
+  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
+  const rojo = mat('#c8161d');
+  const rojoOsc = mat('#a01218');
+  const pantalon = mat('#16181d', { roughness: 0.85 });
+  const zapato = mat('#0b0c0f', { roughness: 0.45 });
+  const piel = mat('#b97a4e');
+  const pelo = mat('#15110e', { roughness: 0.9 });
+  const casco = mat('#f4f5f7', { roughness: 0.35 });
+  const amarillo = mat('#d4f53c', { emissive: '#a3e635', emissiveIntensity: 0.3, roughness: 0.35 });
+  const plata = mat('#c9ccd1', { metalness: 0.55, roughness: 0.3 });
+  const ojo = mat('#1b1410');
+  const pieza = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
     const o = new THREE.Mesh(geo, m);
     o.position.set(x, y, z);
-    o.rotation.set(rx, 0, rz);
+    o.rotation.set(rx, ry, rz);
     g.add(o);
     return o;
   };
-  // piernas, cintas reflectivas y zapatos
-  [-0.11, 0.11].forEach((x) => {
-    pieza(new THREE.BoxGeometry(0.17, 0.82, 0.2), negro, x, 0.47, 0);
-    [0.3, 0.4].forEach((y) => pieza(new THREE.BoxGeometry(0.18, 0.04, 0.21), y === 0.3 ? plata : cinta, x, y, 0));
-    pieza(new THREE.BoxGeometry(0.18, 0.09, 0.3), negro, x, 0.045, 0.04);
+  // cinta reflectiva: amarillo arriba y abajo, plata al medio (un aro alrededor de un cilindro)
+  const cinta = (r, y, alto, x = 0, z = 0, sx = 1, sz = 1) => {
+    const t = alto / 3;
+    [[amarillo, y + t], [plata, y], [amarillo, y - t]].forEach(([m, yy]) => {
+      const o = pieza(new THREE.CylinderGeometry(r, r, t, 20, 1, true), m, x, yy, z);
+      o.scale.set(sx, 1, sz);
+      o.material.side = THREE.DoubleSide;
+    });
+  };
+
+  const hombro = mujer ? 0.19 : 0.215; // medio ancho de hombros
+  const cadera = mujer ? 0.17 : 0.155;
+  const xPierna = mujer ? 0.09 : 0.095;
+
+  // zapatos de seguridad
+  [-xPierna, xPierna].forEach((x) => {
+    pieza(new THREE.BoxGeometry(0.13, 0.08, 0.27), zapato, x, 0.04, 0.035);
+    pieza(new THREE.SphereGeometry(0.067, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), zapato, x, 0.055, 0.12).scale.set(1, 0.7, 1);
   });
-  // torso (polo rojo) con cinta reflectiva a la altura del pecho
-  pieza(new THREE.BoxGeometry(0.46, 0.6, 0.26), rojo, 0, 1.18, 0);
-  pieza(new THREE.BoxGeometry(0.47, 0.05, 0.27), cinta, 0, 1.1, 0);
-  pieza(new THREE.BoxGeometry(0.47, 0.025, 0.27), plata, 0, 1.1, 0.002);
-  // bolso cruzado (correa azul en diagonal y bolso a la cadera)
-  pieza(new THREE.BoxGeometry(0.06, 0.72, 0.02), mat('#1e3a8a'), 0.02, 1.2, 0.14, 0, 0.75);
-  pieza(new THREE.BoxGeometry(0.2, 0.16, 0.1), mat('#1e3a8a'), 0.24, 0.95, 0.1);
-  // brazos: manga roja y antebrazo
+  // piernas (pantalón negro recto) con dos cintas reflectivas abajo
+  [-xPierna, xPierna].forEach((x) => {
+    pieza(new THREE.CylinderGeometry(0.075, 0.068, 0.86, 16), pantalon, x, 0.51, 0);
+    cinta(0.074, 0.2, 0.05, x);
+    cinta(0.076, 0.3, 0.05, x);
+  });
+  // cadera
+  pieza(new THREE.CylinderGeometry(cadera, cadera, 0.14, 20), pantalon, 0, 0.94, 0).scale.set(1, 1, 0.68);
+  // torso: polo rojo, un poco más ancho arriba (cae suelto por encima del pantalón)
+  pieza(new THREE.CylinderGeometry(hombro - 0.01, cadera + 0.02, 0.6, 22), rojo, 0, 1.2, 0).scale.set(1, 1, 0.62);
+  pieza(new THREE.SphereGeometry(hombro - 0.01, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2), rojo, 0, 1.49, 0).scale.set(1, 0.32, 0.62);
+  if (mujer) [-0.07, 0.07].forEach((x) => pieza(new THREE.SphereGeometry(0.06, 14, 10), rojo, x, 1.32, 0.07).scale.set(1, 0.8, 0.45));
+  // cinta reflectiva a la altura del pecho (alrededor del polo)
+  cinta(hombro - 0.005, 1.17, 0.06, 0, 0, 1.01, 0.64);
+  // cuello del polo y botones
+  pieza(new THREE.TorusGeometry(0.068, 0.022, 8, 18), rojoOsc, 0, 1.52, 0.01, Math.PI / 2);
+  pieza(new THREE.BoxGeometry(0.045, 0.13, 0.01), rojoOsc, 0, 1.44, 0.122);
+  // brazos: manga corta roja, antebrazo y mano
   [-1, 1].forEach((s) => {
-    pieza(new THREE.BoxGeometry(0.13, 0.24, 0.16), rojo, s * 0.3, 1.36, 0, 0, s * 0.12);
-    pieza(new THREE.BoxGeometry(0.1, 0.36, 0.11), piel, s * 0.33, 1.05, 0.02, 0, s * 0.08);
+    const xh = s * (hombro + 0.015);
+    pieza(new THREE.CylinderGeometry(0.068, 0.062, 0.22, 14), rojo, xh + s * 0.01, 1.39, 0, 0, 0, s * 0.1);
+    pieza(new THREE.CylinderGeometry(0.045, 0.038, 0.46, 12), piel, xh + s * 0.025, 1.07, 0.01, 0, 0, s * 0.04);
+    pieza(new THREE.SphereGeometry(0.045, 12, 10), piel, xh + s * 0.035, 0.82, 0.015).scale.set(0.85, 1.25, 0.7);
   });
-  // cuello, cabeza y casco
-  pieza(new THREE.CylinderGeometry(0.06, 0.07, 0.08, 12), piel, 0, 1.52, 0);
-  pieza(new THREE.SphereGeometry(0.12, 18, 14), piel, 0, 1.63, 0);
-  pieza(new THREE.SphereGeometry(0.14, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), blanco, 0, 1.68, 0);
-  pieza(new THREE.CylinderGeometry(0.17, 0.17, 0.015, 20), blanco, 0, 1.68, 0.02);
+  // cuello y cabeza
+  pieza(new THREE.CylinderGeometry(0.052, 0.06, 0.09, 14), piel, 0, 1.57, 0);
+  const cabeza = pieza(new THREE.SphereGeometry(0.105, 22, 18), piel, 0, 1.7, 0.005);
+  cabeza.scale.set(0.92, 1.12, 1);
+  // orejas, ojos y cejas
+  [-1, 1].forEach((s) => {
+    pieza(new THREE.SphereGeometry(0.022, 10, 8), piel, s * 0.097, 1.69, 0).scale.set(0.5, 1, 0.8);
+    pieza(new THREE.SphereGeometry(0.012, 10, 8), ojo, s * 0.036, 1.715, 0.095);
+    pieza(new THREE.BoxGeometry(0.035, 0.008, 0.01), pelo, s * 0.036, 1.737, 0.096);
+  });
+  pieza(new THREE.BoxGeometry(0.04, 0.008, 0.01), mat('#7a3b2e'), 0, 1.645, 0.098); // boca
+  // cabello bajo el casco
+  pieza(new THREE.SphereGeometry(0.11, 22, 14, 0, Math.PI * 2, 0, Math.PI / 2), pelo, 0, 1.73, -0.008).scale.set(0.96, 0.75, 1.02);
+  if (mujer) {
+    // cola de caballo que sale por debajo del casco
+    pieza(new THREE.SphereGeometry(0.035, 12, 10), pelo, 0, 1.71, -0.1);
+    pieza(new THREE.CylinderGeometry(0.033, 0.016, 0.2, 12), pelo, 0, 1.61, -0.115, -0.12);
+  }
+  // casco blanco: copa con nervio central y ala
+  pieza(new THREE.SphereGeometry(0.128, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), casco, 0, 1.765, 0).scale.set(1, 0.95, 1.08);
+  pieza(new THREE.CylinderGeometry(0.142, 0.145, 0.025, 26), casco, 0, 1.77, 0.012).scale.set(1, 1, 1.12);
+  pieza(new THREE.BoxGeometry(0.12, 0.025, 0.07), casco, 0, 1.775, 0.16); // visera corta al frente
+  if (mujer) g.scale.setScalar(0.95);
   return g;
 };
 
@@ -522,6 +663,39 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       });
     }
 
+    // ---------- Líneas peatonales (cebra blanca en el borde de los pasillos del contorno) ----------
+    if (dist.peatonales?.length) {
+      const PASO = 0.5; // una raya cada 0.5 m
+      const GRUESO = 0.25;
+      const rayas = [];
+      dist.peatonales.forEach((f) => {
+        const largo = f.eje === 'x' ? f.x1 - f.x0 : f.z1 - f.z0;
+        const ancho = (f.eje === 'x' ? f.z1 - f.z0 : f.x1 - f.x0) - 0.2;
+        if (ancho <= 0) return;
+        const n = Math.floor(largo / PASO);
+        const ini = (largo - n * PASO) / 2 + PASO / 2;
+        for (let k = 0; k < n; k++) {
+          const t = ini + k * PASO;
+          rayas.push(f.eje === 'x'
+            ? { x: f.x0 + t, z: (f.z0 + f.z1) / 2, sx: GRUESO, sz: ancho }
+            : { x: (f.x0 + f.x1) / 2, z: f.z0 + t, sx: ancho, sz: GRUESO });
+        }
+      });
+      if (rayas.length) {
+        const geoRaya = new THREE.PlaneGeometry(1, 1);
+        geoRaya.rotateX(-Math.PI / 2);
+        const mRayas = new THREE.InstancedMesh(geoRaya, new THREE.MeshBasicMaterial({ color: '#ffffff' }), rayas.length);
+        const tmp0 = new THREE.Object3D();
+        rayas.forEach((r, k) => {
+          tmp0.position.set(r.x, 0.016, r.z);
+          tmp0.scale.set(r.sx, 1, r.sz);
+          tmp0.updateMatrix();
+          mRayas.setMatrixAt(k, tmp0.matrix);
+        });
+        grupo.add(mRayas);
+      }
+    }
+
     // ---------- Stage y rampas (al frente) ----------
     if (dist.stage) {
       const s = dist.stage;
@@ -800,9 +974,9 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         for (let n = i.desde; n <= i.niveles; n++) ys.push(i.bases[n - 1] * H);
         ys.push(i.altura * H);
         ys.forEach((y0) => {
-          const y = y0 < 0.01 ? 0.08 : y0;
+          if (y0 < 0.01) return; // sin viga en el piso
           [x0 + 0.04, x0 + F - 0.04].forEach((x) => {
-            tmp.position.set(x, y, (i.span.inicio + i.span.ancho / 2) * A);
+            tmp.position.set(x, y0, (i.span.inicio + i.span.ancho / 2) * A);
             tmp.scale.set(0.07, 0.12, i.span.ancho * A - 0.04);
             tmp.updateMatrix();
             vigas.setMatrixAt(iv++, tmp.matrix);
@@ -836,6 +1010,11 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     const totalPallets = Math.max(catalogo.reduce((s, u) => s + (u.rackbay ? CAJAS_CARRIL : u.pallets || 1), 0), 1);
     const cargas = new THREE.InstancedMesh(geoCaja, new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), totalPallets);
     const clic = new THREE.InstancedMesh(geoCaja, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }), total);
+    // pallets de madera debajo de cada carga (los rackbays van sin pallet, sobre rodillos)
+    const nPallets = Math.max(catalogo.reduce((s, u) => s + (u.rackbay ? 0 : u.pallets || 1), 0), 1);
+    const pallets = new THREE.InstancedMesh(geometriaPallet(), new THREE.MeshStandardMaterial({ color: COLOR_PALLET, roughness: 0.9 }), nPallets);
+    pallets.frustumCulled = false;
+    let ipal = 0;
     let ic = 0;
     clic.count = catalogo.length;
     cargas.frustumCulled = false;
@@ -846,6 +1025,11 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     const cajas = {};
     const geoBays = new Map(); // geometría de cada rackbay (una vez)
     const matRb = new THREE.MeshStandardMaterial({ color: '#7c3aed', roughness: 0.6, metalness: 0.2 });
+    // Altura de la bandeja de rodillos de un nivel del rackbay. Va por encima de la viga naranja
+    // del rack (cara superior a +0.06): su viga gris del frente (0.1 de alto, 0.12 bajo la bandeja)
+    // queda arriba de la naranja, así se ven las dos con sus etiquetas.
+    const ELEV_BANDEJA = 0.25;
+    const yBandejaRb = (g, bay, nivel) => Math.max((g.y0 + ((nivel - 1) * g.alto) / bay.niveles) * H, 0.02) + ELEV_BANDEJA;
     const geoDeBay = (bay) => {
       const k = `${bay.rack}|${bay.indice}`;
       if (!geoBays.has(k)) {
@@ -860,7 +1044,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
           const inclin = Math.atan2(0.12, w) * g.dir; // baja ~12 cm hacia el pasillo
           const lane = l / bay.profundidades;
           for (let n = 0; n < bay.niveles; n++) {
-            const y = Math.max((g.y0 + (n * g.alto) / bay.niveles) * H, 0.02) + 0.08;
+            const y = yBandejaRb(g, bay, n + 1);
             const bandeja = new THREE.Group();
             bandeja.position.set(g.x0 + w / 2, y, zc);
             bandeja.rotation.z = inclin;
@@ -930,8 +1114,10 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         }
         return;
       }
-      const hc = u.rackbay ? Math.min(hN * 0.6, 0.35) : Math.max(hN - 0.3, hN * 0.6);
-      const y0c = u.rackbay ? 0.12 : 0.14;
+      // el pallet apoya sobre la viga (cara superior a +0.06) o directo en el piso
+      const yPallet = cy < 0.01 ? 0 : 0.06;
+      const hc = u.rackbay ? Math.max(Math.min(hN * 0.6, 0.35, hN - ELEV_BANDEJA - 0.15), 0.1) : Math.max(hN - 0.3 - yPallet, hN * 0.6);
+      const y0c = u.rackbay ? ELEV_BANDEJA + 0.04 : yPallet + ALTO_PALLET;
       const anchoP = lU / np;
       if (hayOcupacion && modoColor === 'cliente') col.set(colorCliente(clientes, dato.cliente));
       else col.copy(zonaDe(cfg, u.rack) === 'peligrosos' ? COLOR_CARTON_PEL : COLOR_CARTON);
@@ -944,6 +1130,14 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         } else {
           tmp.position.set(cx, cy + y0c + hc / 2, cz - lU / 2 + anchoP * (k + 0.5));
           tmp.scale.set(fU * 0.85, hc, anchoP * 0.85);
+          tmp.updateMatrix();
+          cargas.setMatrixAt(ic, tmp.matrix);
+          tmp.position.set(cx, cy + yPallet, cz - lU / 2 + anchoP * (k + 0.5));
+          tmp.scale.set(fU * 0.9, ALTO_PALLET, anchoP * 0.9);
+          tmp.updateMatrix();
+          pallets.setMatrixAt(ipal++, tmp.matrix);
+          cargas.setColorAt(ic++, col);
+          continue;
         }
         tmp.updateMatrix();
         cargas.setMatrixAt(ic, tmp.matrix);
@@ -951,8 +1145,62 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       }
     });
     cargas.count = ic;
+    pallets.count = ipal;
     if (cargas.instanceColor) cargas.instanceColor.needsUpdate = true;
-    grupo.add(cargas, clic);
+    grupo.add(cargas, pallets, clic);
+
+    // ---------- Etiquetas de ubicación en la viga del frente (lado del pasillo) ----------
+    // Cada ubicación lleva su etiqueta en la viga donde apoya. El nivel del piso no tiene viga:
+    // su etiqueta va en la viga de arriba (▼), junto a la del nivel que apoya en ella (▲).
+    const etqs = [];
+    const deViga = {}; // `${rack}|${prof}|${nivelQueApoya}` -> etiqueta del nivel que apoya en esa viga
+    catalogo.forEach((u) => {
+      if (u.rackbay) {
+        // rackbay: una etiqueta por carril en la viga del frente de cada bandeja (lado del pasillo)
+        const g = geoDeBay(u.rackbay);
+        if (!g) return;
+        const P = u.rackbay.profundidades;
+        const lU = ((g.z1 - g.z0) * A) / P;
+        const yBandeja = yBandejaRb(g, u.rackbay, u.nivel);
+        etqs.push({
+          texto: u.codigo,
+          x: g.dir > 0 ? g.x0 - 0.002 : g.x1 + 0.002,
+          y: yBandeja - 0.12,
+          z: g.z0 * A + lU * (u.prof - u.rackbay.primera + 0.5),
+          rotY: g.dir > 0 ? -Math.PI / 2 : Math.PI / 2,
+          ancho: Math.min(ETQ_ANCHO, lU * 0.9),
+        });
+        return;
+      }
+      const i = infos[u.rack]?.[u.prof];
+      if (!i || i.inactiva || i.sinArriba) return;
+      const lado = ladoDe(cfg, dist, u.rack);
+      const x = lado < 0 ? xRack[u.rack] - 0.002 : xRack[u.rack] + F + 0.002;
+      const rotY = lado < 0 ? -Math.PI / 2 : Math.PI / 2;
+      const z = (i.span.inicio + i.span.ancho / 2) * A;
+      const base = i.bases[u.nivel - 1];
+      if (base * H >= 0.01) {
+        const e = { texto: u.codigo, x, y: base * H, z, rotY, lado };
+        deViga[`${u.rack}|${u.prof}|${u.nivel}`] = e;
+        etqs.push(e);
+        return;
+      }
+      const arriba = u.nivel < i.niveles ? i.bases[u.nivel] : i.altura;
+      etqs.push({ texto: u.codigo, x, y: arriba * H, z, rotY, lado, abajoDe: `${u.rack}|${u.prof}|${u.nivel + 1}`, flecha: '▼' });
+    });
+    // en la viga compartida: la de abajo a un lado y la de arriba al otro
+    const sep = ETQ_ANCHO / 2 + 0.03;
+    etqs.forEach((e) => {
+      if (!e.abajoDe) return;
+      const otra = deViga[e.abajoDe];
+      if (!otra) return;
+      otra.flecha = '▲';
+      // a la izquierda vista desde el pasillo: +Z si el pasillo está en +X, -Z si está en -X
+      const izq = e.lado > 0 ? 1 : -1;
+      e.z += izq * sep;
+      otra.z -= izq * sep;
+    });
+    if (etqs.length) crearEtiquetasViga(etqs).forEach((mm) => grupo.add(mm));
 
     // ---------- Enrejados: jaula de malla alrededor de la profundidad ----------
     const enrejadas = [];
@@ -1186,7 +1434,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       const z = pos.z + k * 0.75;
       const color = pe.inactivo ? '#94a3b8' : '#22c55e';
 
-      const t = crearTrabajador();
+      const t = crearTrabajador(!!pe.mujer);
       t.position.set(pos.x, 0, z);
       t.rotation.y = (-pos.lado * Math.PI) / 2; // mirando al rack
       if (pe.inactivo) {

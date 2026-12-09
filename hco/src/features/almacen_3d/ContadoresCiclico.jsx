@@ -6,6 +6,7 @@ import { refrescarFichas, registrarCambioRemotoFicha } from '../../services/cicl
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import { normalizarUbicacion } from './almacenModelo';
+import { obtenerSexoPorDni } from '../../services/empleadosService';
 
 // Actividad "Cíclico" del Almacén 3D: quién está contando y en qué ubicación, en tiempo real.
 // La posición es la ubicación de la última línea que contó (o la primera de la ficha si recién la
@@ -49,6 +50,7 @@ export default function ContadoresCiclico({ validas, onPersonas, onEnfocar, onCe
           return {
             id: f.load_code,
             nombre: f.order_by_nombre || f.order_by || 'Sin nombre',
+            dni: f.order_by ? String(f.order_by).trim() : null,
             ficha: f.order_group,
             ubic,
             ubicTexto: f.ultima_ubic || '',
@@ -66,6 +68,20 @@ export default function ContadoresCiclico({ validas, onPersonas, onEnfocar, onCe
   const enMapa = useMemo(() => contadores.filter((c) => c.enMapa), [contadores]);
   const fuera = contadores.filter((c) => !c.enMapa);
 
+  // sexo de quien cuenta (tabla empleados, por DNI) para dibujar hombre o mujer en el 3D
+  const [sexos, setSexos] = useState({});
+  const dnisClave = useMemo(() => [...new Set(enMapa.map((c) => c.dni).filter(Boolean))].sort().join(','), [enMapa]);
+  useEffect(() => {
+    const faltan = dnisClave ? dnisClave.split(',').filter((d) => !(d in sexos)) : [];
+    if (!faltan.length) return;
+    let vivo = true;
+    obtenerSexoPorDni(faltan)
+      .then((m) => vivo && setSexos((s) => ({ ...s, ...Object.fromEntries(faltan.map((d) => [d, m[d] ?? null])) })))
+      .catch(() => {}); // sin permiso o sin conexión: se dibuja el modelo por defecto
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dnisClave]);
+
   useEffect(() => {
     onPersonas(
       enMapa.map((c) => ({
@@ -73,10 +89,11 @@ export default function ContadoresCiclico({ validas, onPersonas, onEnfocar, onCe
         nombre: c.nombre,
         ubic: c.ubic,
         inactivo: c.inactivo,
+        mujer: /^f/i.test(String(sexos[c.dni] || '').trim()),
         sub: [c.ubic, c.pct != null ? `${c.pct}%` : null, c.inactivo ? 'inactivo' : haceTexto(c.min)].filter(Boolean).join(' · '),
       })),
     );
-  }, [enMapa, onPersonas]);
+  }, [enMapa, onPersonas, sexos]);
 
   useEffect(() => () => onPersonas(null), [onPersonas]);
 

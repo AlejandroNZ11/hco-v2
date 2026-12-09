@@ -81,6 +81,7 @@ export default function EditorConfig({ cfg, setCfg }) {
     }));
 
   const setRotulo = (campo, valor) => setCfg((c) => ({ ...c, rotulos: { ...c.rotulos, [campo]: valor } }));
+  const setPeatonal = (campo, valor) => setCfg((c) => ({ ...c, peatonal: { ...c.peatonal, [campo]: valor } }));
   const setColumna = (i, cambios) =>
     setCfg((c) => ({ ...c, columnas: c.columnas.map((x, j) => (j === i ? { ...x, ...cambios } : x)) }));
 
@@ -186,6 +187,8 @@ export default function EditorConfig({ cfg, setCfg }) {
         <p className="alm-ayuda">Haz clic entre dos racks para poner o quitar un pasillo. Sin pasillo = espalda con espalda.</p>
         <div className="alm-grid-form">
           <label>Pasillo por la parte de atrás (m, 0 = sin pasillo)<input type="number" min="0" step="0.5" value={cfg.anchoPasilloAtras} onChange={(e) => { const v = parseFloat(e.target.value); if (v >= 0) set('anchoPasilloAtras', v); }} /></label>
+          <label>Pasillo al costado del rack {codRack(1)} (m, vacío = ancho normal)<input type="number" min="0" step="0.5" value={cfg.anchoPasilloInicio ?? ''} placeholder={String(cfg.medidas.pasillo)} onChange={(e) => { const v = parseFloat(e.target.value); set('anchoPasilloInicio', v > 0 ? v : null); }} /></label>
+          <label>Pasillo después del último rack (m, vacío = ancho normal)<input type="number" min="0" step="0.5" value={cfg.anchoPasilloFinal ?? ''} placeholder={String(cfg.medidas.pasillo)} disabled={!cfg.pasilloAlFinal} title={cfg.pasilloAlFinal ? '' : 'Activa el pasillo al final (botón "muro" al final de la fila de racks)'} onChange={(e) => { const v = parseFloat(e.target.value); set('anchoPasilloFinal', v > 0 ? v : null); }} /></label>
           <label className="alm-check-linea" style={{ alignSelf: 'end' }}>
             <input type="checkbox" checked={cfg.tuneles} onChange={(e) => set('tuneles', e.target.checked)} /> Mostrar túneles (paso por los puentes)
           </label>
@@ -213,6 +216,41 @@ export default function EditorConfig({ cfg, setCfg }) {
           <button type="button" className="alm-btn alm-btn-sec" onClick={() => set('pasillosDespuesDe', pasillosImpares(cfg.racks))}>01 | 02·03 | 04·05 …</button>
           <button type="button" className="alm-btn alm-btn-sec" onClick={() => set('pasillosDespuesDe', pasillosPares(cfg.racks))}>01·02 | 03·04 … {cfg.racks % 2 ? `${codRack(cfg.racks)} solo` : ''}</button>
           <button type="button" className="alm-btn alm-btn-sec" onClick={() => set('pasillosDespuesDe', Array.from({ length: cfg.racks - 1 }, (_, i) => i + 1))}>Pasillo entre todos</button>
+        </div>
+      </section>
+
+      <section className="alm-card">
+        <h3>Líneas peatonales</h3>
+        <p className="alm-ayuda">Franja de cebra pegada al muro en los pasillos del contorno. Para que quede más espacio, aumenta el ancho del pasillo de atrás, del frente o del final.</p>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.peatonal.activo} onChange={(e) => setPeatonal('activo', e.target.checked)} /> Mostrar líneas peatonales
+        </label>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.peatonal.atras} disabled={!cfg.peatonal.activo} onChange={(e) => setPeatonal('atras', e.target.checked)} /> En el pasillo de atrás
+        </label>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.peatonal.frente} disabled={!cfg.peatonal.activo} onChange={(e) => setPeatonal('frente', e.target.checked)} /> En el pasillo del frente (lado del stage)
+        </label>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.peatonal.final} disabled={!cfg.peatonal.activo} onChange={(e) => setPeatonal('final', e.target.checked)} /> En el pasillo después del último rack
+        </label>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.peatonal.inicio} disabled={!cfg.peatonal.activo} onChange={(e) => setPeatonal('inicio', e.target.checked)} /> En el pasillo al costado del rack {codRack(1)}
+        </label>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.peatonal.tuneles} disabled={!cfg.peatonal.activo} onChange={(e) => setPeatonal('tuneles', e.target.checked)} /> En los túneles (a un lado del paso)
+        </label>
+        <div className="alm-grid-form">
+          <label>Ancho de la franja (m)<input type="number" min="0.3" step="0.1" value={cfg.peatonal.ancho} onChange={(e) => { const v = parseFloat(e.target.value); if (v > 0) setPeatonal('ancho', v); }} /></label>
+          <label>Atrás: desde el rack (vacío = el primero)<input type="number" min="1" max={cfg.racks} value={cfg.peatonal.atrasDesde ?? ''} disabled={!cfg.peatonal.atras} onChange={(e) => { const v = parseInt(e.target.value, 10); setPeatonal('atrasDesde', v >= 1 ? v : null); }} /></label>
+          <label>Atrás: hasta el rack (vacío = el último)<input type="number" min="1" max={cfg.racks} value={cfg.peatonal.atrasHasta ?? ''} disabled={!cfg.peatonal.atras} onChange={(e) => { const v = parseInt(e.target.value, 10); setPeatonal('atrasHasta', v >= 1 ? v : null); }} /></label>
+          <label>Ancho en los túneles (m)<input type="number" min="0.3" step="0.1" value={cfg.peatonal.anchoTunel} disabled={!cfg.peatonal.tuneles} onChange={(e) => { const v = parseFloat(e.target.value); if (v > 0) setPeatonal('anchoTunel', v); }} /></label>
+          <label>Lado del túnel
+            <select value={cfg.peatonal.ladoTunel} disabled={!cfg.peatonal.tuneles} onChange={(e) => setPeatonal('ladoTunel', e.target.value)}>
+              <option value="fondo">Lado del fondo (profundidad mayor)</option>
+              <option value="frente">Lado del frente (profundidad menor)</option>
+            </select>
+          </label>
         </div>
       </section>
 

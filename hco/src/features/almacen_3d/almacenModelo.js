@@ -126,6 +126,18 @@ export const CONFIG_INICIAL = {
   rotulos: { activo: true, altura: 4.5, atras: true },
   // ¿Pasillo después del último rack? (el 35 va pegado al muro)
   pasilloAlFinal: false,
+  // Ancho del pasillo después del último rack (m, null = el ancho de pasillo normal).
+  anchoPasilloFinal: null,
+  // Ancho del pasillo al costado del rack 01 (m, null = el ancho de pasillo normal).
+  anchoPasilloInicio: null,
+  // Líneas peatonales: franja de cebra en el borde exterior (lado del muro) de los pasillos del contorno.
+  // atras = pasillos de atrás, frente = pasillo del frente (lado del stage), final = pasillo después del último rack.
+  // atrasDesde / atrasHasta = racks entre los que va la franja de atrás (null = todo el ancho).
+  // inicio = pasillo al costado del rack 01. tuneles = franja a un lado de cada túnel (ladoTunel 'fondo' o 'frente').
+  peatonal: {
+    activo: true, ancho: 1.2, atras: true, atrasDesde: null, atrasHasta: 32, frente: true, final: true, inicio: true,
+    tuneles: true, anchoTunel: 0.6, ladoTunel: 'fondo',
+  },
   // Apiladores (montacargas retráctiles): cuántos en cada pasillo. antesDe = rack que está después del pasillo.
   apiladores: [
     { antesDe: 3, cantidad: 1 },
@@ -336,6 +348,25 @@ export const completarConfig = (c) => {
     palletsPorUbicacion: Math.min(4, Math.max(1, Math.round(+base.palletsPorUbicacion || 1))),
     rotulos: { ...CONFIG_INICIAL.rotulos, ...(c?.rotulos || {}) },
     pasilloAlFinal: !!base.pasilloAlFinal,
+    anchoPasilloFinal: +base.anchoPasilloFinal > 0 ? +base.anchoPasilloFinal : null,
+    anchoPasilloInicio: +base.anchoPasilloInicio > 0 ? +base.anchoPasilloInicio : null,
+    peatonal: (() => {
+      const p = { ...CONFIG_INICIAL.peatonal, ...(c?.peatonal || {}) };
+      const rack = (v) => (v == null || v === '' || !(+v >= 1) ? null : Math.round(+v));
+      return {
+        activo: !!p.activo,
+        ancho: +p.ancho > 0 ? +p.ancho : 1.2,
+        atras: !!p.atras,
+        atrasDesde: rack(p.atrasDesde),
+        atrasHasta: rack(p.atrasHasta),
+        frente: !!p.frente,
+        final: !!p.final,
+        inicio: !!p.inicio,
+        tuneles: !!p.tuneles,
+        anchoTunel: +p.anchoTunel > 0 ? +p.anchoTunel : 0.6,
+        ladoTunel: p.ladoTunel === 'frente' ? 'frente' : 'fondo',
+      };
+    })(),
     apiladores: (Array.isArray(c?.apiladores) ? c.apiladores : CONFIG_INICIAL.apiladores).map((a) => ({
       antesDe: Math.max(1, Math.round(+a.antesDe || 1)),
       cantidad: Math.max(0, Math.round(+a.cantidad || 0)),
@@ -748,15 +779,24 @@ export const nombrePasillo = (cfg, antesDe) => {
 };
 
 /** Apiladores repartidos a lo largo de su pasillo: [{ numero, x, z, antesDe, pasillo }]. */
-const ubicarApiladores = (cfg, pasillos, largo) => {
+const ubicarApiladores = (cfg, pasillos, largo, peatonales = []) => {
   const lista = [];
   (cfg.apiladores || []).forEach((a) => {
     const p = pasillos.find((x) => x.antesDe === a.antesDe);
     if (!p) return;
+    // parte libre del pasillo: sin la línea peatonal que corre a lo largo de él
+    let x0 = p.x0;
+    let x1 = p.x1;
+    peatonales.forEach((f) => {
+      if (f.eje !== 'z' || f.x0 < p.x0 - 0.01 || f.x1 > p.x1 + 0.01) return;
+      if (f.x0 - p.x0 < p.x1 - f.x1) x0 = Math.max(x0, f.x1);
+      else x1 = Math.min(x1, f.x0);
+    });
+    if (x1 - x0 < 0.5) [x0, x1] = [p.x0, p.x1];
     for (let i = 0; i < a.cantidad; i++) {
       lista.push({
         numero: lista.length + 1,
-        x: (p.x0 + p.x1) / 2,
+        x: (x0 + x1) / 2,
         z: (largo * (i + 1)) / (a.cantidad + 1),
         antesDe: a.antesDe,
         pasillo: nombrePasillo(cfg, a.antesDe),
@@ -779,8 +819,10 @@ const layoutPrincipal = (cfg) => {
   let x = 0;
   for (let r = 1; r <= cfg.racks; r++) {
     if (pasilloAntesDe(cfg, r)) {
-      pasillos.push({ x0: x, x1: x + pasillo, antesDe: r });
-      x += pasillo;
+      // el pasillo al costado del rack 01 puede tener su propio ancho
+      const w = r === 1 && +cfg.anchoPasilloInicio > 0 ? +cfg.anchoPasilloInicio : pasillo;
+      pasillos.push({ x0: x, x1: x + w, antesDe: r });
+      x += w;
     } else {
       x += espalda;
     }
@@ -788,8 +830,9 @@ const layoutPrincipal = (cfg) => {
     x += fondoRack;
   }
   if (cfg.pasilloAlFinal) {
-    pasillos.push({ x0: x, x1: x + pasillo, antesDe: cfg.racks + 1 });
-    x += pasillo;
+    const w = +cfg.anchoPasilloFinal > 0 ? +cfg.anchoPasilloFinal : pasillo;
+    pasillos.push({ x0: x, x1: x + w, antesDe: cfg.racks + 1, final: true });
+    x += w;
   } else x += 0.3; // el último rack va pegado al muro
   return { racks, pasillos, ancho: x };
 };
@@ -996,12 +1039,70 @@ export const distribucion = (cfg) => {
     }
     : null;
 
+  // Líneas peatonales (cebra) pegadas al borde exterior de los pasillos del contorno.
+  // eje = hacia dónde se camina ('x' o 'z'); las rayas van de través.
+  const peatonales = [];
+  const pt = cfg.peatonal;
+  if (pt?.activo) {
+    const ap = Math.max(+pt.ancho || 0, 0.3);
+    if (pt.atras) {
+      // solo entre los racks indicados (desde el pasillo antes del rack "desde" hasta el final del rack "hasta")
+      const rDesde = racks.find((r) => r.rack === pt.atrasDesde);
+      const pDesde = pasillos.find((p) => p.antesDe === pt.atrasDesde);
+      const rHasta = racks.find((r) => r.rack === pt.atrasHasta);
+      const xa = pDesde ? pDesde.x0 : rDesde ? rDesde.x0 : -Infinity;
+      const xb = rHasta ? rHasta.x1 : Infinity;
+      const tramosAtras = pasillosAtras
+        .map((f) => ({ ...f, x0: Math.max(f.x0, xa), x1: Math.min(f.x1, xb) }))
+        .filter((f) => f.x1 - f.x0 > 0.3)
+        .sort((a, b) => a.x0 - b.x0);
+      tramosAtras.forEach((f) => {
+        const w = Math.min(ap, f.z1 - f.z0);
+        peatonales.push({ x0: f.x0, x1: f.x1, z0: f.z1 - w, z1: f.z1, eje: 'x' });
+      });
+      // donde el pasillo de atrás da un escalón (racks largos/cortos), un tramo que une los dos niveles
+      // por el lado del rack más corto, pegado al muro del escalón
+      tramosAtras.forEach((a, i, arr) => {
+        const b = arr[i + 1];
+        if (!b || Math.abs(a.z1 - b.z1) < 0.01 || Math.abs(a.x1 - b.x0) > 0.5) return;
+        const corto = a.z1 < b.z1 ? a : b;
+        const largo = a.z1 < b.z1 ? b : a;
+        const w = Math.min(ap, corto.x1 - corto.x0);
+        const x0 = corto === b ? b.x0 : a.x1 - w;
+        peatonales.push({ x0, x1: x0 + w, z0: corto.z1, z1: largo.z1 - w, eje: 'z' });
+      });
+    }
+    if (pt.frente && frente) {
+      const w = Math.min(ap, frente.z1 - frente.z0);
+      peatonales.push({ x0: frente.x0, x1: frente.x1, z0: frente.z0, z1: frente.z0 + w, eje: 'x' });
+    }
+    const fin = pasillos.find((p) => p.final);
+    if (pt.final && fin) {
+      const w = Math.min(ap, fin.x1 - fin.x0);
+      peatonales.push({ x0: fin.x1 - w, x1: fin.x1, z0: frente ? frente.z0 : -0.5, z1: fin.z1, eje: 'z' });
+    }
+    // pasillo al costado del rack 01, pegado al muro de ese lado
+    const ini = pasillos.find((p) => p.antesDe === 1);
+    if (pt.inicio && ini) {
+      const w = Math.min(ap, ini.x1 - ini.x0);
+      peatonales.push({ x0: ini.x0, x1: ini.x0 + w, z0: frente ? frente.z0 : -0.5, z1: ini.z1, eje: 'z' });
+    }
+    // túneles: franja a un lado del paso (lado del fondo = profundidades mayores, o lado del frente)
+    if (pt.tuneles) {
+      tuneles.forEach((t) => {
+        const w = Math.min(Math.max(+pt.anchoTunel || 0, 0.3), t.z1 - t.z0);
+        const z0 = pt.ladoTunel === 'frente' ? t.z0 : t.z1 - w;
+        peatonales.push({ x0: t.x0, x1: t.x1, z0, z1: z0 + w, eje: 'x', tunel: true });
+      });
+    }
+  }
+
   const xMin = Math.min(0, peligrosos?.x0 ?? 0, medicos?.x0 ?? 0);
   const xMax = Math.max(anchoPrincipal, peligrosos?.x1 ?? 0, medicos?.x1 ?? 0);
   const fondo = Math.max(largo, ...pasillosAtras.map((p) => p.z1), ...pasillos.map((p) => p.z1));
   return {
-    racks, pasillos, peligrosos, medicos, stage, frente, pasillosAtras, tuneles,
-    apiladores: ubicarApiladores(cfg, pasillos, largo),
+    racks, pasillos, peligrosos, medicos, stage, frente, pasillosAtras, tuneles, peatonales,
+    apiladores: ubicarApiladores(cfg, pasillos, largo, peatonales),
     ancho: anchoPrincipal, largo,
     xMin, xMax, zMin: stage ? stage.z0 - 4 : -2, zMax: Math.max(fondo, peligrosos?.z1 ?? 0, medicos?.z1 ?? 0) + 2,
   };

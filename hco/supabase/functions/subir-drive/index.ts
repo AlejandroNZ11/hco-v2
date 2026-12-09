@@ -7,6 +7,8 @@
 //   DRIVE_FOLDER_LUP, DRIVE_FOLDER_PRESTAMOS, DRIVE_FOLDER_PERSONAL,
 //   DRIVE_FOLDER_VISION (fotos de "No Conforme" del módulo Visión IA / EPP),
 //   DRIVE_FOLDER_ANOMALIAS (fotos inicial / cierre de Tarjetas de Anomalías)
+//   DRIVE_FOLDER_VISION_IA (opcional: evidencias de Visión por Computadora v2; si no está, se usa
+//                           la carpeta por defecto de abajo)
 // SUPABASE_URL y SUPABASE_ANON_KEY los inyecta Supabase automáticamente.
 
 import { createClient } from "@supabase/supabase-js";
@@ -18,6 +20,9 @@ const CARPETAS: Record<string, string | undefined> = {
   personal: Deno.env.get("DRIVE_FOLDER_PERSONAL"),
   vision: Deno.env.get("DRIVE_FOLDER_VISION"),
   anomalias: Deno.env.get("DRIVE_FOLDER_ANOMALIAS"),
+  // Visión por Computadora v2 (9 módulos). Un ID de carpeta no es un secreto: se deja el de la
+  // carpeta de evidencias como valor por defecto y se puede cambiar con el secreto.
+  vision_ia: Deno.env.get("DRIVE_FOLDER_VISION_IA") ?? "1prGpFBapnidl163DAIH5RXNLKhvDCGAR",
 };
 
 const MAX_BASE64 = 15 * 1024 * 1024; // ~11 MB de imagen

@@ -1,5 +1,5 @@
 {
-  "_ayuda": "Modelos ONNX (formato YOLOX) que usa Visión IA en el celular. 'url' puede ser local (/models/...) o externa con CORS (p. ej. https://huggingface.co/<usuario>/<repo>/resolve/main/archivo.onnx). Si 'url' está vacía o el archivo no existe, ese modelo queda desactivado. 'etiquetas': \"coco\" o la lista de clases en el orden del entrenamiento.",
+  "_ayuda": "Modelos que usa Visión IA en el celular. Detectores ONNX formato YOLOX: 'url' local (/models/...) o externa con CORS (p. ej. https://huggingface.co/<usuario>/<repo>/resolve/main/archivo.onnx). Si 'url' está vacía o el archivo no existe, ese modelo queda desactivado y el módulo usa el modelo general (con aviso). 'etiquetas': \"coco\" o la lista de clases en el orden del entrenamiento. 'mediapipe': modelos .task de pose, rostro y manos (se descargan al primer uso y quedan en caché).",
   "general": {
     "url": "/models/yolox_nano.onnx",
     "tipo": "yolox",
@@ -18,5 +18,22 @@
     "tipo": "yolox",
     "tamano": 416,
     "etiquetas": ["caja", "pallet", "botella", "producto"]
+  },
+  "montacargas": {
+    "url": "",
+    "tipo": "yolox",
+    "tamano": 416,
+    "etiquetas": ["person", "forklift"]
+  },
+  "obstaculos": {
+    "url": "",
+    "tipo": "yolox",
+    "tamano": 416,
+    "etiquetas": ["pallet", "transpaleta", "caja"]
+  },
+  "mediapipe": {
+    "pose": { "url": "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task" },
+    "face": { "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task" },
+    "hands": { "url": "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task" }
   }
 }

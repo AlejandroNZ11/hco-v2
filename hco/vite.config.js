@@ -18,7 +18,8 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,json,txt,woff,woff2,wasm}'],
         // version.json: evita que la PWA congele la versión vieja.
         // ort-wasm (14 MB) y los .onnx: solo los descarga quien abre Visión IA (ver runtimeCaching)
-        globIgnores: ['**/version.json', '**/ort-wasm-*.wasm'],
+        // Visión v2: OpenCV (~10 MB) y el WASM de MediaPipe tampoco van al precache
+        globIgnores: ['**/version.json', '**/ort-wasm-*.wasm', '**/opencv-*.js', '**/vision_wasm_*'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         // Recordatorios push de almuerzo (FCM): muestra la notificación con la app cerrada
         importScripts: ['push-almuerzo-sw.js'],
@@ -40,6 +41,18 @@ export default defineConfig({
               cacheName: 'vision-ia-modelos',
               expiration: { maxEntries: 10 },
               cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            // Visión v2: OpenCV, WASM de MediaPipe y modelos .task (pose/rostro/manos) al primer uso
+            urlPattern: ({ url }) =>
+              /\/assets\/(opencv-.*\.js|vision_wasm_.*)$/.test(url.pathname) ||
+              (url.hostname === 'storage.googleapis.com' && /\/mediapipe-models\/.+\.task$/.test(url.pathname)),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'vision-cv-motores',
+              expiration: { maxEntries: 12 },
+              cacheableResponse: { statuses: [0, 200] },
             },
           },
         ]

@@ -1,10 +1,18 @@
 import { lazy } from "react";
 import LazyRoute from "../components/LazyRoute";
 
-// Visión Artificial: un solo componente con selector de 3 módulos (?modulo=epp|conteo|aforo)
+// Visión Artificial (motor anterior): un componente con 3 módulos (?modulo=epp|conteo|aforo).
+// Se mantiene para comparar y como respaldo; el menú ya apunta al Centro de Visión (vision_cv).
 // eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas, no se recarga en caliente
 const VisionIA = lazy(() => import("../features/vision_ia/vision_ia.jsx"));
+// Visión por Computadora v2: 9 módulos, offline-first (Dexie → Drive → Supabase)
+// eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas
+const VisionCentro = lazy(() => import("../features/vision_cv/ui/VisionCentro.tsx"));
+// eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas
+const ConfigVision = lazy(() => import("../features/vision_cv/ui/config/ConfigVision.tsx"));
 
 export const visionRoutes = [
   { path: "vision/ia", element: <LazyRoute><VisionIA /></LazyRoute> },
+  { path: "vision/centro", element: <LazyRoute><VisionCentro /></LazyRoute> },
+  { path: "vision/config", element: <LazyRoute><ConfigVision /></LazyRoute> },
 ];

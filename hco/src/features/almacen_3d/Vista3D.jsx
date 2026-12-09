@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -20,13 +20,22 @@ const ALTO_PALLET = 0.14; // m
 
 // Pallet de madera en espacio unitario (X/Z de -0.5 a 0.5, Y de 0 a 1):
 // tablas arriba a lo largo de X, 3x3 tacos y 3 tablas abajo. Las bocas de las uñas miran al pasillo (X).
-function geometriaPallet() {
+// simple = versión liviana para el celular (son ~11.000 pallets): tablero de arriba y 3 largueros.
+function geometriaPallet(simple = false) {
   const partes = [];
   const pieza = (sx, sy, sz, x, y, z) => {
     const g = new THREE.BoxGeometry(sx, sy, sz);
     g.translate(x, y, z);
     partes.push(g);
   };
+  if (simple) {
+    pieza(1, 0.17, 1, 0, 0.915, 0);
+    [-0.42, 0, 0.42].forEach((x) => pieza(0.16, 0.83, 1, x, 0.415, 0)); // como las tablas de abajo del pallet completo
+    const g = mergeGeometries(partes);
+    partes.forEach((q) => q.dispose());
+    g.rotateY(Math.PI / 2);
+    return g;
+  }
   [-0.43, -0.215, 0, 0.215, 0.43].forEach((z) => pieza(1, 0.17, 0.14, 0, 0.915, z));
   [-0.42, 0, 0.42].forEach((x) => {
     [-0.42, 0, 0.42].forEach((z) => pieza(0.16, 0.66, 0.16, x, 0.5, z));
@@ -39,6 +48,8 @@ function geometriaPallet() {
 }
 const COLOR_CARTON_PEL = new THREE.Color('#e7b04a');
 const COLOR_VACIA = new THREE.Color('#e2e8f0');
+// Celular o tablet (pantalla táctil): se dibuja más liviano
+const ES_MOVIL = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 const COLOR_ESTRUCTURA = '#1d4ed8';
 const COLOR_VIGA = '#f97316';
 const ALTURA_OJOS = 1.65;
@@ -78,78 +89,99 @@ const etiqueta = (texto, { escala = 1, fondo = 'rgba(15,23,42,0.85)' } = {}) => 
 };
 
 // Etiquetas de ubicación pegadas a la viga (blancas, código negro, flecha opcional ▲/▼).
-// Se dibujan todas en un atlas (1024 por textura) y van en un InstancedMesh por atlas,
-// para no tener miles de texturas ni de llamadas de dibujo.
+// Son miles (una por ubicación), así que no llevan una textura cada una: hay un atlas chico con
+// cada letra una sola vez y cada letra de cada etiqueta es una instancia (un cuadradito) que toma
+// su letra del atlas. Todo son 2 llamadas de dibujo y menos de 1 MB de textura, también en el celular.
 const ETQ_ANCHO = 0.4; // m
 const ETQ_ALTO = 0.1; // m
 const crearEtiquetasViga = (lista) => {
-  const COLS = 8;
-  const CW = 256;
+  if (!lista.length) return [];
+  const texto = (e) => (e.flecha ? `${e.flecha} ${e.texto}` : e.texto);
+  // atlas de letras (monoespaciado: todas del mismo ancho)
+  const letras = [...new Set(lista.flatMap((e) => [...texto(e)]))].filter((ch) => ch !== ' ');
+  const CW = 33;
   const CH = 64;
-  const POR_ATLAS = 1024;
-  const geo = new THREE.PlaneGeometry(ETQ_ANCHO, ETQ_ALTO);
-  const mallas = [];
+  const COLS = 16;
+  const filas = Math.ceil(letras.length / COLS);
+  const c = document.createElement('canvas');
+  c.width = COLS * CW;
+  c.height = filas * CH;
+  const g = c.getContext('2d');
+  g.fillStyle = '#0f172a';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.font = 'bold 54px Menlo, Consolas, "Courier New", monospace';
+  const celda = {};
+  letras.forEach((ch, k) => {
+    const x = (k % COLS) * CW;
+    const y = Math.floor(k / COLS) * CH;
+    g.fillText(ch, x + CW / 2, y + CH / 2 + 3, CW);
+    celda[ch] = [(k % COLS) / COLS, 1 - (Math.floor(k / COLS) + 1) / filas];
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  // fondos blancos (uno por etiqueta)
   const tmp = new THREE.Object3D();
-  for (let ini = 0; ini < lista.length; ini += POR_ATLAS) {
-    const parte = lista.slice(ini, ini + POR_ATLAS);
-    const filas = Math.ceil(parte.length / COLS);
-    const c = document.createElement('canvas');
-    c.width = COLS * CW;
-    c.height = filas * CH;
-    const g = c.getContext('2d');
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    const offs = new Float32Array(parte.length * 2);
-    parte.forEach((e, k) => {
-      const x = (k % COLS) * CW;
-      const y = Math.floor(k / COLS) * CH;
-      g.fillStyle = '#ffffff';
-      g.fillRect(x + 2, y + 2, CW - 4, CH - 4);
-      g.strokeStyle = '#0f172a';
-      g.lineWidth = 3;
-      g.strokeRect(x + 3, y + 3, CW - 6, CH - 6);
-      g.fillStyle = '#0f172a';
-      g.font = 'bold 34px Segoe UI, Arial';
-      const texto = e.flecha ? `${e.flecha} ${e.texto}` : e.texto;
-      g.fillText(texto, x + CW / 2, y + CH / 2 + 2, CW - 16);
-      offs[k * 2] = (k % COLS) / COLS;
-      offs[k * 2 + 1] = 1 - (Math.floor(k / COLS) + 1) / filas;
-    });
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const mat = new THREE.MeshBasicMaterial({ map: tex });
-    const celda = new THREE.Vector2(1 / COLS, 1 / filas);
-    mat.onBeforeCompile = (sh) => {
-      sh.uniforms.uCelda = { value: celda };
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec2 aOffUv;\nuniform vec2 uCelda;')
-        .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = uv * uCelda + aOffUv;\n#endif');
-    };
-    const gi = geo.clone();
-    gi.setAttribute('aOffUv', new THREE.InstancedBufferAttribute(offs, 2));
-    const malla = new THREE.InstancedMesh(gi, mat, parte.length);
-    parte.forEach((e, k) => {
-      tmp.position.set(e.x, e.y, e.z);
-      tmp.rotation.set(0, e.rotY, 0);
-      const s = e.ancho ? e.ancho / ETQ_ANCHO : 1; // carriles angostos: etiqueta más chica
-      tmp.scale.set(s, s, 1);
+  const fondos = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#ffffff' }), lista.length);
+  // letras (una instancia por letra)
+  const total = lista.reduce((s, e) => s + [...texto(e)].filter((ch) => ch !== ' ').length, 0);
+  const geoL = new THREE.PlaneGeometry(1, 1);
+  const offs = new Float32Array(total * 2);
+  const matL = new THREE.MeshBasicMaterial({
+    map: tex, transparent: true, alphaTest: 0.35, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const uCelda = new THREE.Vector2(1 / COLS, 1 / filas);
+  matL.onBeforeCompile = (sh) => {
+    sh.uniforms.uCelda = { value: uCelda };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aOffUv;\nuniform vec2 uCelda;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = uv * uCelda + aOffUv;\n#endif');
+  };
+  const letrasM = new THREE.InstancedMesh(geoL, matL, Math.max(total, 1));
+  let il = 0;
+  lista.forEach((e, k) => {
+    const ancho = e.ancho || ETQ_ANCHO;
+    const alto = ETQ_ALTO * (ancho / ETQ_ANCHO);
+    const cos = Math.cos(e.rotY);
+    const sin = Math.sin(e.rotY);
+    // fondo
+    tmp.position.set(e.x, e.y, e.z);
+    tmp.rotation.set(0, e.rotY, 0);
+    tmp.scale.set(ancho, alto, 1);
+    tmp.updateMatrix();
+    fondos.setMatrixAt(k, tmp.matrix);
+    // letras centradas: derecha de la etiqueta = (cos, 0, -sin); un pelo por delante del fondo
+    const t = [...texto(e)];
+    const paso = Math.min(alto * 0.42, (ancho * 0.94) / t.length);
+    const hL = Math.min(paso * (CH / CW), alto * 0.82);
+    t.forEach((ch, j) => {
+      if (ch === ' ') return;
+      const d = (j - (t.length - 1) / 2) * paso;
+      tmp.position.set(e.x + cos * d + sin * 0.002, e.y, e.z - sin * d + cos * 0.002);
+      tmp.scale.set(paso, hL, 1);
       tmp.updateMatrix();
-      malla.setMatrixAt(k, tmp.matrix);
+      letrasM.setMatrixAt(il, tmp.matrix);
+      [offs[il * 2], offs[il * 2 + 1]] = celda[ch];
+      il++;
     });
-    malla.frustumCulled = false;
-    mallas.push(malla);
-  }
-  geo.dispose();
-  return mallas;
+  });
+  geoL.setAttribute('aOffUv', new THREE.InstancedBufferAttribute(offs, 2));
+  letrasM.count = il;
+  fondos.frustumCulled = false;
+  letrasM.frustumCulled = false;
+  return [fondos, letrasM];
 };
 
 // Rótulo de rack como en la foto: cartel blanco, número negro y flecha roja hacia el pasillo.
 const texturaRotulo = (texto, flechaDerecha) => {
   const c = document.createElement('canvas');
-  c.width = 320;
-  c.height = 200;
+  c.width = 192; // se dibuja en 320×200 y se escala: textura chica (son ~100 rótulos)
+  c.height = 120;
   const g = c.getContext('2d');
+  g.scale(0.6, 0.6);
   g.fillStyle = '#ffffff';
   g.fillRect(0, 0, 320, 200);
   g.strokeStyle = '#cbd5e1';
@@ -302,8 +334,22 @@ const crearTrabajador = (mujer = false) => {
   pieza(new THREE.SphereGeometry(0.128, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), casco, 0, 1.765, 0).scale.set(1, 0.95, 1.08);
   pieza(new THREE.CylinderGeometry(0.142, 0.145, 0.025, 26), casco, 0, 1.77, 0.012).scale.set(1, 1, 1.12);
   pieza(new THREE.BoxGeometry(0.12, 0.025, 0.07), casco, 0, 1.775, 0.16); // visera corta al frente
-  if (mujer) g.scale.setScalar(0.95);
-  return g;
+  // Menos llamadas de dibujo: las piezas del mismo material se juntan en una sola malla (~45 → ~12)
+  const porMaterial = new Map();
+  g.children.forEach((o) => {
+    o.updateMatrix();
+    const geo = o.geometry.clone().applyMatrix4(o.matrix);
+    o.geometry.dispose();
+    if (!porMaterial.has(o.material)) porMaterial.set(o.material, []);
+    porMaterial.get(o.material).push(geo);
+  });
+  const f = new THREE.Group();
+  porMaterial.forEach((geos, material) => {
+    f.add(new THREE.Mesh(mergeGeometries(geos), material));
+    geos.forEach((x) => x.dispose());
+  });
+  if (mujer) f.scale.setScalar(0.95);
+  return f;
 };
 
 // Cartel del contador: nombre arriba y "ficha · % · hace X" abajo.
@@ -371,7 +417,7 @@ const caja = (sx, sy, sz, color, x, y, z, opciones = {}) => {
   return m;
 };
 
-export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar, onHover, personas = null, enfoque = null, calor = null }) {
+function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar, onHover, personas = null, enfoque = null, calor = null }) {
   const contRef = useRef(null);
   const motor = useRef(null);
   const [caminando, setCaminando] = useState(false);
@@ -414,8 +460,9 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
   // ---- Crear el motor una sola vez ----
   useEffect(() => {
     const cont = contRef.current;
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    // En el celular: sin antialias y menos resolución (pantallas de 3x), así no se queda sin memoria
+    const renderer = new THREE.WebGLRenderer({ antialias: !ES_MOVIL, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, ES_MOVIL ? 1.5 : 2));
     renderer.setSize(cont.clientWidth, cont.clientHeight);
     cont.appendChild(renderer.domElement);
 
@@ -452,11 +499,17 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     const reloj = new THREE.Timer();
     const dir = new THREE.Vector3();
     let raf;
+    // Se dibuja solo cuando algo cambió (cámara, caminar, anillos o una actualización de la vista):
+    // quieto no gasta batería ni CPU.
+    m.sucio = true;
     const loop = () => {
       reloj.update();
       const dt = Math.min(reloj.getDelta(), 0.05);
       const w = m.walk;
+      let dibujar = m.sucio;
+      m.sucio = false;
       if (w.activo) {
+        if (w.teclas.size) dibujar = true;
         const t = w.teclas;
         if (t.has('izq')) w.yaw += 1.7 * dt;
         if (t.has('der')) w.yaw -= 1.7 * dt;
@@ -477,15 +530,14 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.4, 40);
         dir.set(Math.sin(w.yaw) * Math.cos(w.pitch), Math.sin(w.pitch), Math.cos(w.yaw) * Math.cos(w.pitch));
         camera.lookAt(camera.position.clone().add(dir));
-      } else {
-        controls.update();
-      }
+      } else if (controls.update()) dibujar = true;
       // Pulso de los anillos bajo los contadores
       if (m.anillos?.length) {
         const k = 1 + 0.18 * Math.sin(performance.now() / 260);
         m.anillos.forEach((a) => a.scale.set(k, k, 1));
+        dibujar = true;
       }
-      renderer.render(scene, camera);
+      if (dibujar) renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
     loop();
@@ -497,6 +549,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      m.sucio = true;
     });
     ro.observe(cont);
 
@@ -533,6 +586,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
         m.walk.yaw += (e.clientX - ultimo.x) * 0.004;
         m.walk.pitch = THREE.MathUtils.clamp(m.walk.pitch + (e.clientY - ultimo.y) * 0.003, -1.2, 1.2);
         ultimo = { x: e.clientX, y: e.clientY };
+        m.sucio = true;
       }
       if (pendiente) return;
       pendiente = true;
@@ -582,6 +636,11 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
       motor.current = null;
     };
   }, []);
+
+  // Cualquier actualización de la vista (selección, ocupación, personas, mapa de calor, cámara…) se dibuja
+  useEffect(() => {
+    if (motor.current) motor.current.sucio = true;
+  });
 
   // Callbacks siempre al día sin recrear el motor
   useEffect(() => {
@@ -1012,7 +1071,7 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     const clic = new THREE.InstancedMesh(geoCaja, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }), total);
     // pallets de madera debajo de cada carga (los rackbays van sin pallet, sobre rodillos)
     const nPallets = Math.max(catalogo.reduce((s, u) => s + (u.rackbay ? 0 : u.pallets || 1), 0), 1);
-    const pallets = new THREE.InstancedMesh(geometriaPallet(), new THREE.MeshStandardMaterial({ color: COLOR_PALLET, roughness: 0.9 }), nPallets);
+    const pallets = new THREE.InstancedMesh(geometriaPallet(ES_MOVIL), new THREE.MeshStandardMaterial({ color: COLOR_PALLET, roughness: 0.9 }), nPallets);
     pallets.frustumCulled = false;
     let ipal = 0;
     let ic = 0;
@@ -1642,3 +1701,6 @@ export default function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion
     </div>
   );
 }
+
+// memo: no se vuelve a procesar cuando la página cambia por otra cosa (tooltip, paneles…)
+export default memo(Vista3D);

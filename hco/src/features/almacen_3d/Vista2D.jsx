@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   alturaMaxima, codProf, codRack, codigoRackbay, codigoUbicacion, colorCalor, colorCliente, colorOcupacion, distribucion,
   columnasDeRack, esProfundidadDePuente, esRackPeligrosos, filaDe, infoProfundidad, inicioColumna, ladoDe, leerRack, maxProfundidades, puentesSoloVigas,
@@ -165,7 +165,8 @@ const colorNiveles = (n, min, max) => {
   return `hsl(215 70% ${l}%)`;
 };
 
-export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHover, personas, enfoque, calor = null }) {
+// memo: no se vuelve a dibujar (miles de celdas) cuando la página cambia por otra cosa, como el tooltip
+export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHover, personas, enfoque, calor = null }) {
   const dist = useMemo(() => distribucion(cfg), [cfg]);
   const arrastre = useArrastre();
   const { zoom, zoomEn, ajustar } = useZoom(arrastre.ref, 'almacen3d.zoomPlanta');
@@ -544,7 +545,7 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
       </div>
     </div>
   );
-}
+});
 
 // =========================================================================
 // ALZADO de un rack (vista de frente): columnas = profundidad.
@@ -554,7 +555,7 @@ export function Planta({ cfg, ocupacion, seleccionProf, onSeleccionarProf, onHov
 const CW = 34;
 const UH = 26; // px por nivel base
 
-export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccionProf, onSeleccionar, onSeleccionarProf, onHover, calor = null }) {
+export const AlzadoRack = memo(function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccionProf, onSeleccionar, onSeleccionarProf, onHover, calor = null }) {
   const arrastre = useArrastre();
   const [pD, pH] = rangoProfundidades(cfg, rack);
   const profs = Math.max(0, pH - pD + 1);
@@ -712,4 +713,4 @@ export function AlzadoRack({ cfg, rack, ocupacion, clientes, seleccion, seleccio
       </svg>
     </div>
   );
-}
+});

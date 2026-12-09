@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FaExclamationTriangle, FaTimes, FaMapMarkerAlt, FaSyncAlt } from 'react-icons/fa';
 import { obtenerAnomalias, estadoVisualAnomalia, tipoTarjetaDesdeTexto } from '../../services/anomaliasService';
+import { localDb } from '../../services/localDb';
 import { claveProf, colorCalor, normalizarUbicacion, separarCodigo } from './almacenModelo';
 
 // Actividad "Anomalías" del Almacén 3D: mapa de calor de las tarjetas de anomalías por ubicación.
@@ -24,22 +25,28 @@ export default function PanelAnomalias({ cfg, validas, onCalor, onEnfocar, onCer
   }));
   const [abierta, setAbierta] = useState(null); // ubicación con su detalle desplegado
 
+  const preparar = (lista) =>
+    (lista || []).map((a) => ({
+      ...a,
+      _anio: fechaTxt(a.fecha_registro).slice(0, 4),
+      _mes: +fechaTxt(a.fecha_registro).slice(5, 7) || null,
+      _estado: estadoVisualAnomalia(a),
+      _tipo: tipoTarjetaDesdeTexto(a.tipo_tarjeta),
+      _ubic: normalizarUbicacion(a.ubicacion),
+    }));
   const cargar = () => {
     obtenerAnomalias()
-      .then((lista) => setDatos(
-        (lista || []).map((a) => ({
-          ...a,
-          _anio: fechaTxt(a.fecha_registro).slice(0, 4),
-          _mes: +fechaTxt(a.fecha_registro).slice(5, 7) || null,
-          _estado: estadoVisualAnomalia(a),
-          _tipo: tipoTarjetaDesdeTexto(a.tipo_tarjeta),
-          _ubic: normalizarUbicacion(a.ubicacion),
-        })),
-      ))
+      .then((lista) => setDatos(preparar(lista)))
       .then(() => setError(''))
       .catch((e) => setError(e.message || 'No se pudieron leer las anomalías.'));
   };
-  useEffect(() => { cargar(); }, []);
+  useEffect(() => {
+    // al instante con la copia guardada en el equipo; luego se actualiza con el servidor
+    localDb.tarjetas_anomalias.toArray()
+      .then((lista) => lista.length && setDatos((d) => d ?? preparar(lista)))
+      .catch(() => {});
+    cargar();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const lista = useMemo(() => datos || [], [datos]);

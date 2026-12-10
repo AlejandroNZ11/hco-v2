@@ -776,7 +776,12 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       // Muro del frente (translúcido) con portones y niveladoras de rampa
       const altoMuro = Math.max(altoMax + 2, 7);
       const matMuro = new THREE.MeshStandardMaterial({ color: '#e2e8f0', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false });
-      const cortes = [s.x0 - 2, ...s.rampas.flatMap((r) => [r.xc - r.ancho / 2, r.xc + r.ancho / 2]), s.x1 + 2];
+      // huecos del muro: portones de las rampas y la puerta del Lean Corner
+      const huecosMuro = [
+        ...s.rampas.map((r) => [r.xc - r.ancho / 2, r.xc + r.ancho / 2]),
+        ...(dist.lean ? [[dist.lean.puerta.x0, dist.lean.puerta.x1]] : []),
+      ].sort((a, b) => a[0] - b[0]);
+      const cortes = [s.x0 - 2, ...huecosMuro.flat(), s.x1 + 2];
       for (let i = 0; i < cortes.length; i += 2) {
         const a = cortes[i];
         const b = cortes[i + 1];
@@ -804,6 +809,231 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         tR.position.set(r.xc, altoPorton + 1, s.z0 + 0.3);
         grupo.add(tR);
       });
+    }
+
+    // ---------- Lean Corner (dentro del stage): módulos, tableros, logo, grilla, pasillo y puerta ----------
+    if (dist.lean && dist.stage) {
+      const ln = dist.lean;
+      const wL = ln.x1 - ln.x0;
+      const lL = ln.z1 - ln.z0;
+      const xc = (ln.x0 + ln.x1) / 2;
+      const zc = (ln.z0 + ln.z1) / 2;
+      grupo.add(plano(wL, lL, '#e5e7eb', xc, zc, 0.011));
+      const bordeL = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(wL, lL)), new THREE.LineBasicMaterial({ color: '#0f172a' }));
+      bordeL.rotation.x = -Math.PI / 2;
+      bordeL.position.set(xc, 0.03, zc);
+      grupo.add(bordeL);
+      const fr = ln.franja;
+      grupo.add(plano(fr.x1 - fr.x0, fr.z1 - fr.z0, '#cbd5e1', (fr.x0 + fr.x1) / 2, (fr.z0 + fr.z1) / 2, 0.013));
+
+      // pasillo peatonal (cebra) en tramos rectos y diagonales
+      const rayasL = [];
+      ln.cebras.forEach((c, i) => {
+        const dx = c.b.x - c.a.x;
+        const dz = c.b.z - c.a.z;
+        const largo = Math.hypot(dx, dz);
+        const ang = Math.atan2(dx, dz); // giro en Y: el largo del plano va a lo largo del tramo
+        const base = plano(c.ancho, largo, '#1e5f7e', (c.a.x + c.b.x) / 2, (c.a.z + c.b.z) / 2, 0.015 + i * 0.001);
+        base.rotation.set(-Math.PI / 2, ang, 0, 'YXZ'); // tendido en el piso y girado hacia el tramo
+        grupo.add(base);
+        const n = Math.max(1, Math.floor(largo / 0.5));
+        for (let k = 0; k < n; k++) {
+          const t = (k + 0.5) / n;
+          rayasL.push({ x: c.a.x + dx * t, z: c.a.z + dz * t, ang, ancho: c.ancho - 0.2, y: 0.02 + i * 0.001 });
+        }
+      });
+      if (rayasL.length) {
+        const geoR = new THREE.PlaneGeometry(1, 1);
+        geoR.rotateX(-Math.PI / 2);
+        const mR = new THREE.InstancedMesh(geoR, new THREE.MeshBasicMaterial({ color: '#ffffff' }), rayasL.length);
+        const tmpR = new THREE.Object3D();
+        rayasL.forEach((r, k) => {
+          tmpR.position.set(r.x, r.y, r.z);
+          tmpR.rotation.set(0, r.ang, 0);
+          tmpR.scale.set(r.ancho, 1, 0.25);
+          tmpR.updateMatrix();
+          mR.setMatrixAt(k, tmpR.matrix);
+        });
+        grupo.add(mR);
+      }
+
+      // logo pintado en el piso: hexágono blanco con el texto en rojo
+      {
+        const lg = ln.logo;
+        const cv = document.createElement('canvas');
+        const k = 512 / Math.max(lg.ancho, lg.largo);
+        cv.width = Math.max(64, Math.round(lg.ancho * k));
+        cv.height = Math.max(64, Math.round(lg.largo * k));
+        const g = cv.getContext('2d');
+        const [W, Hc] = [cv.width, cv.height];
+        g.beginPath();
+        [[0.5, 0.01], [0.99, 0.25], [0.99, 0.75], [0.5, 0.99], [0.01, 0.75], [0.01, 0.25]].forEach(([a, b], i) => (i ? g.lineTo(a * W, b * Hc) : g.moveTo(a * W, b * Hc)));
+        g.closePath();
+        g.fillStyle = '#ffffff';
+        g.fill();
+        g.lineWidth = Math.max(3, W * 0.012);
+        g.strokeStyle = '#111827';
+        g.stroke();
+        if (lg.texto) {
+          g.save();
+          g.translate(W / 2, Hc / 2);
+          g.rotate(-Math.PI / 2);
+          const fs = Math.min(W * 0.62, (Hc * 0.85) / Math.max(lg.texto.length * 0.62, 1));
+          g.font = `900 ${fs}px Arial Black, Arial, sans-serif`;
+          g.fillStyle = '#ef0000';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(lg.texto, 0, 0);
+          g.restore();
+        }
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 4;
+        const piso = plano(lg.ancho, lg.largo, '#ffffff', lg.x, lg.z, 0.018, { map: tex, transparent: true });
+        if (ln.haciaMuro > 0) piso.rotation.z = Math.PI; // del lado final, girado para que se lea igual
+        grupo.add(piso);
+      }
+
+      // grilla amarilla en el piso
+      {
+        const gr = ln.grilla;
+        const matY = new THREE.MeshBasicMaterial({ color: '#facc15' });
+        const lineaY = (w, l, x, z) => {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), matY);
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(x, 0.019, z);
+          grupo.add(m);
+        };
+        for (let i = 0; i <= gr.cols; i++) lineaY(0.08, gr.z1 - gr.z0, gr.x0 + ((gr.x1 - gr.x0) * i) / gr.cols, (gr.z0 + gr.z1) / 2);
+        for (let i = 0; i <= gr.filas; i++) lineaY(gr.x1 - gr.x0, 0.08, (gr.x0 + gr.x1) / 2, gr.z0 + ((gr.z1 - gr.z0) * i) / gr.filas);
+      }
+
+      // tableros (pizarras sobre patas), con la cara hacia el logo
+      {
+        const cv = document.createElement('canvas');
+        cv.width = 512;
+        cv.height = 256;
+        const g = cv.getContext('2d');
+        g.fillStyle = '#ffffff';
+        g.fillRect(0, 0, 512, 256);
+        g.fillStyle = '#1e5f7e';
+        g.fillRect(0, 0, 512, 34);
+        g.fillStyle = '#ffffff';
+        g.font = 'bold 22px Segoe UI, Arial';
+        g.fillText('LEAN · KPI · 5S', 14, 25);
+        g.strokeStyle = '#cbd5e1';
+        g.lineWidth = 2;
+        for (let i = 0; i < 4; i++) g.strokeRect(14 + i * 124, 46, 114, 96);
+        const cols = ['#16a34a', '#eab308', '#dc2626', '#2563eb'];
+        for (let i = 0; i < 4; i++) {
+          for (let b = 0; b < 5; b++) {
+            const h = 20 + ((i * 7 + b * 13) % 60);
+            g.fillStyle = cols[(i + b) % 4];
+            g.fillRect(24 + i * 124 + b * 20, 136 - h, 14, h);
+          }
+        }
+        g.fillStyle = '#e2e8f0';
+        for (let i = 0; i < 6; i++) g.fillRect(14, 156 + i * 16, 484, 8);
+        const texT = new THREE.CanvasTexture(cv);
+        texT.colorSpace = THREE.SRGBColorSpace;
+        const matCara = new THREE.MeshStandardMaterial({ map: texT, roughness: 0.6 });
+        const matMarco = new THREE.MeshStandardMaterial({ color: '#1e5f7e', roughness: 0.6 });
+        const matPata = new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.5, roughness: 0.4 });
+        ln.tableros.forEach((t) => {
+          const largo = (t.eje === 'x' ? t.x1 - t.x0 : t.z1 - t.z0) - 0.1;
+          const cx = (t.x0 + t.x1) / 2;
+          const cz = (t.z0 + t.z1) / 2;
+          const tg = new THREE.Group();
+          // cara hacia el logo: el +Z local del grupo apunta al logo
+          const haciaX = ln.logo.x - cx;
+          const haciaZ = ln.logo.z - cz;
+          tg.rotation.y = t.eje === 'x' ? (haciaZ >= 0 ? 0 : Math.PI) : (haciaX >= 0 ? Math.PI / 2 : -Math.PI / 2);
+          tg.position.set(cx, 0, cz);
+          const marco = new THREE.Mesh(new THREE.BoxGeometry(largo, 1.25, 0.06), [matMarco, matMarco, matMarco, matMarco, matCara, matMarco]);
+          marco.position.y = 1.45;
+          tg.add(marco);
+          [-1, 1].forEach((sgn) => {
+            const pata = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.1, 0.05), matPata);
+            pata.position.set(sgn * (largo / 2 - 0.05), 1.05, -0.05);
+            tg.add(pata);
+            const pie = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.6), matPata);
+            pie.position.set(sgn * (largo / 2 - 0.05), 0.02, -0.05);
+            tg.add(pie);
+          });
+          grupo.add(tg);
+        });
+      }
+
+      // módulos de los trabajadores: escritorio con monitor contra el muro y silla
+      {
+        const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...extra });
+        const mTapa = mat('#f1f5f9');
+        const mAzul = mat('#5ec8f2');
+        const mPantallaPriv = mat('#94a3b8');
+        const mNegro = mat('#111827', { roughness: 0.4 });
+        const mSilla = mat('#1f2937');
+        const mTeclado = mat('#334155');
+        const P = (geo, m, x, y, z, g) => {
+          const o = new THREE.Mesh(geo, m);
+          o.position.set(x, y, z);
+          g.add(o);
+          return o;
+        };
+        ln.modulos.forEach((m) => {
+          const { dx, dz } = m.silla;
+          const g = new THREE.Group();
+          // grupo local: escritorio a lo largo de X, muro en -Z, silla hacia +Z
+          let largo;
+          if (dx) {
+            largo = Math.min(m.z1 - m.z0 - 0.15, 1.6);
+            g.position.set(dx < 0 ? m.x0 : m.x1, 0, (m.z0 + m.z1) / 2);
+          } else {
+            largo = Math.min(m.x1 - m.x0 - 0.15, 1.6);
+            g.position.set((m.x0 + m.x1) / 2, 0, dz < 0 ? m.z0 : m.z1);
+          }
+          g.rotation.y = Math.atan2(-dx, -dz);
+          const fondoE = 0.75;
+          P(new THREE.BoxGeometry(largo, 0.04, fondoE), mTapa, 0, 0.74, fondoE / 2 + 0.05, g);
+          [-1, 1].forEach((sgn) => P(new THREE.BoxGeometry(0.04, 0.72, fondoE), mAzul, sgn * (largo / 2 - 0.02), 0.36, fondoE / 2 + 0.05, g));
+          P(new THREE.BoxGeometry(largo, 0.5, 0.03), mAzul, 0, 0.42, 0.08, g);
+          P(new THREE.BoxGeometry(largo, 0.45, 0.04), mPantallaPriv, 0, 0.99, 0.06, g);
+          P(new THREE.BoxGeometry(0.56, 0.34, 0.03), mNegro, 0, 1.03, 0.3, g);
+          P(new THREE.BoxGeometry(0.05, 0.2, 0.05), mNegro, 0, 0.85, 0.27, g);
+          P(new THREE.BoxGeometry(0.45, 0.02, 0.15), mTeclado, 0, 0.77, 0.55, g);
+          // silla
+          const zs = fondoE + 0.45;
+          P(new THREE.BoxGeometry(0.5, 0.08, 0.5), mSilla, 0, 0.47, zs, g);
+          P(new THREE.BoxGeometry(0.48, 0.55, 0.07), mSilla, 0, 0.82, zs + 0.24, g);
+          P(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 8), mNegro, 0, 0.24, zs, g);
+          P(new THREE.BoxGeometry(0.55, 0.04, 0.06), mNegro, 0, 0.03, zs, g);
+          P(new THREE.BoxGeometry(0.06, 0.04, 0.55), mNegro, 0, 0.03, zs, g);
+          grupo.add(g);
+        });
+      }
+
+      // puerta en el muro del frente (marco amarillo y negro)
+      {
+        const pu = ln.puerta;
+        const s = dist.stage;
+        const altoP = 2.2;
+        const pc = (pu.x0 + pu.x1) / 2;
+        [pu.x0, pu.x1].forEach((x) => grupo.add(caja(0.1, altoP, 0.3, '#facc15', x, altoP / 2, s.z0)));
+        grupo.add(caja(pu.x1 - pu.x0 + 0.1, 0.12, 0.3, '#facc15', pc, altoP, s.z0));
+        const altoMuroL = Math.max(altoMax + 2, 7);
+        const dintel = new THREE.Mesh(
+          new THREE.BoxGeometry(pu.x1 - pu.x0, altoMuroL - altoP, 0.2),
+          new THREE.MeshStandardMaterial({ color: '#e2e8f0', transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false }),
+        );
+        dintel.position.set(pc, altoP + (altoMuroL - altoP) / 2, s.z0);
+        grupo.add(dintel);
+        const tP = etiqueta('PUERTA', { escala: 0.7, fondo: 'rgba(15,59,87,0.92)' });
+        tP.position.set(pc, altoP + 0.6, s.z0 + 0.3);
+        grupo.add(tP);
+      }
+
+      const tL = etiqueta('LEAN CORNER', { escala: 1.6, fondo: 'rgba(15,59,87,0.92)' });
+      tL.position.set(xc, 3.6, zc);
+      grupo.add(tL);
     }
 
     // ---------- Almacén de peligrosos (según el plano) ----------

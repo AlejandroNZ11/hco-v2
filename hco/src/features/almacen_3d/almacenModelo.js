@@ -158,6 +158,11 @@ export const CONFIG_INICIAL = {
   },
   // Zona de stage al frente (lado de la profundidad 001) con rampas (andenes) en el borde.
   stage: { activo: true, fondo: 15, rampas: 6, anchoRampa: 3.5 },
+  // Lean Corner: zona dentro del stage, pegada al muro del lado del rack 01 ('inicio') o del último ('final').
+  // Tiene módulos de trabajo (escritorio + silla) en la pared y al fondo, tableros alrededor del logo
+  // pintado en el piso, una grilla amarilla, un pasillo peatonal y una puerta en el muro del frente.
+  // ancho = metros desde el muro; el fondo es el del stage.
+  leanCorner: { activo: true, lado: 'inicio', ancho: 10, logo: '3M' },
   // Almacén de peligrosos al costado. Códigos como P2-007-1 (rack P2, profundidad 007, nivel 1).
   peligrosos: PELIGROSOS_INICIAL,
   // Almacén de médicos detrás de los racks. Códigos como M1-009-4 o 36-005-2.
@@ -373,6 +378,10 @@ export const completarConfig = (c) => {
     })),
     pasillosDespuesDe: pasillos,
     stage: { ...CONFIG_INICIAL.stage, ...(c?.stage || {}) },
+    leanCorner: (() => {
+      const l = { ...CONFIG_INICIAL.leanCorner, ...(c?.leanCorner || {}) };
+      return { activo: l.activo !== false, lado: l.lado === 'final' ? 'final' : 'inicio', ancho: +l.ancho > 2 ? +l.ancho : 10, logo: String(l.logo ?? '') };
+    })(),
     peligrosos: pel,
     medidas: { ...CONFIG_INICIAL.medidas, ...(c?.medidas || {}) },
     racksDetalle,
@@ -882,6 +891,65 @@ export const medicosZ0 = (cfg) => {
   return z0;
 };
 
+/**
+ * Lean Corner dentro del stage. Se arma en coordenadas propias y se pasa a metros del almacén:
+ *   u = 0..1 desde el muro hacia adentro del stage, v = 0..1 desde el pasillo del frente hacia las rampas.
+ * Las proporciones salen del plano (módulos en la pared, logo con tableros, grilla, pasillo y puerta).
+ */
+const leanCorner = (cfg, s, pf) => {
+  const L = cfg.leanCorner;
+  if (!L?.activo) return null;
+  const W = Math.min(L.ancho, (s.x1 - s.x0) * 0.5);
+  const D = s.z1 - s.z0;
+  const inicio = L.lado !== 'final';
+  const xU = (u) => (inicio ? s.x0 + u * W : s.x1 - u * W);
+  const zV = (v) => s.z1 - v * D;
+  const pt = (u, v) => ({ x: xU(u), z: zV(v) });
+  const rect = (u0, u1, v0, v1) => {
+    const [a, b, c, d] = [xU(u0), xU(u1), zV(v0), zV(v1)];
+    return { x0: Math.min(a, b), x1: Math.max(a, b), z0: Math.min(c, d), z1: Math.max(c, d) };
+  };
+  const haciaMuro = inicio ? -1 : 1; // en X
+  const modulos = [];
+  // módulos en la pared: escritorio contra el muro, silla mirando al muro
+  const enPared = (v0, v1, n) => {
+    const paso = (v1 - v0) / n;
+    for (let i = 0; i < n; i++) {
+      const va = v0 + i * paso;
+      const c = pt(0.19, va + paso / 2);
+      modulos.push({ numero: modulos.length + 1, ...rect(0, 0.155, va, va + paso), silla: { x: c.x, z: c.z, dx: haciaMuro, dz: 0 } });
+    }
+  };
+  enPared(0.052, 0.206, 2);
+  enPared(0.36, 0.9, 7);
+  // módulos al fondo (contra el muro de las rampas), silla mirando a ese muro
+  [[0.481, 0.636], [0.636, 0.79]].forEach(([u0, u1]) => {
+    const c = pt((u0 + u1) / 2, 0.9);
+    modulos.push({ numero: modulos.length + 1, ...rect(u0, u1, 0.93, 1), silla: { x: c.x, z: c.z, dx: 0, dz: -1 } });
+  });
+  // tableros alrededor del logo: arriba, a un costado (3) y abajo. eje = largo del tablero
+  const tableros = [
+    { ...rect(0.415, 0.667, 0.11, 0.13), eje: 'x' }, { ...rect(0.686, 0.946, 0.11, 0.13), eje: 'x' },
+    { ...rect(0.933, 0.968, 0.135, 0.27), eje: 'z' }, { ...rect(0.933, 0.968, 0.278, 0.413), eje: 'z' }, { ...rect(0.933, 0.968, 0.42, 0.555), eje: 'z' },
+    { ...rect(0.42, 0.67, 0.563, 0.584), eje: 'x' }, { ...rect(0.69, 0.945, 0.563, 0.584), eje: 'x' },
+  ];
+  const centro = pt(0.662, 0.352);
+  const logo = { x: centro.x, z: centro.z, ancho: 0.484 * W, largo: 0.386 * D, texto: L.logo };
+  const grilla = { ...rect(0.523, 0.877, 0.606, 0.764), cols: 3, filas: 2 };
+  // pasillo peatonal: a lo largo, con diagonales al pasillo del frente y a la puerta
+  const ap = Math.min(Math.max(+cfg.peatonal?.ancho || 1.2, 0.6), 0.2 * W);
+  const uZ = 0.284;
+  const puerta = rect(0.037, 0.222, 0.985, 1);
+  const pCentro = pt(0.13, 1);
+  const cebras = [
+    { a: pt(uZ, 0.01), b: pt(uZ, 0.967), ancho: ap },
+    { a: pt(uZ, 0.07), b: { x: xU(0) - haciaMuro * ap / 2, z: pf ? -pf + ap / 2 : s.z1 + 0.5 }, ancho: ap },
+    { a: pt(uZ, 0.93), b: { x: pCentro.x, z: pCentro.z + 0.3 }, ancho: ap },
+  ];
+  const franja = rect(uZ + ap / W / 2, uZ + ap / W / 2 + 0.06, 0.01, 0.98);
+  return { ...rect(0, 1, 0, 1), modulos, tableros, logo, grilla, cebras, franja, puerta, haciaMuro };
+};
+
 export const distribucion = (cfg) => {
   const { pasillo, anchoPosicion: A } = cfg.medidas;
   const L = layoutPrincipal(cfg);
@@ -1023,12 +1091,19 @@ export const distribucion = (cfg) => {
     const z1 = pf ? -pf : -1;
     const z0 = z1 - fondo;
     const n = Math.max(0, rampas | 0);
-    const paso = n ? anchoPrincipal / n : 0;
+    // con Lean Corner las rampas se reparten en el resto del muro (no quedan detrás de los módulos)
+    const L = cfg.leanCorner;
+    const wLean = L?.activo ? Math.min(L.ancho, anchoPrincipal * 0.5) : 0;
+    const ra = L?.lado === 'final' ? 0 : wLean;
+    const rb = anchoPrincipal - (L?.lado === 'final' ? wLean : 0);
+    const paso = n ? (rb - ra) / n : 0;
     stage = {
       x0: 0, x1: anchoPrincipal, z0, z1,
-      rampas: Array.from({ length: n }, (_, i) => ({ numero: i + 1, xc: paso * (i + 0.5), ancho: Math.min(anchoRampa, paso * 0.9) })),
+      rampas: Array.from({ length: n }, (_, i) => ({ numero: i + 1, xc: ra + paso * (i + 0.5), ancho: Math.min(anchoRampa, paso * 0.9) })),
     };
   }
+
+  const lean = stage ? leanCorner(cfg, stage, pf) : null;
 
   // el pasillo del frente llega hasta la puerta de salida a peligrosos
   const frente = pf
@@ -1101,7 +1176,7 @@ export const distribucion = (cfg) => {
   const xMax = Math.max(anchoPrincipal, peligrosos?.x1 ?? 0, medicos?.x1 ?? 0);
   const fondo = Math.max(largo, ...pasillosAtras.map((p) => p.z1), ...pasillos.map((p) => p.z1));
   return {
-    racks, pasillos, peligrosos, medicos, stage, frente, pasillosAtras, tuneles, peatonales,
+    racks, pasillos, peligrosos, medicos, stage, lean, frente, pasillosAtras, tuneles, peatonales,
     apiladores: ubicarApiladores(cfg, pasillos, largo, peatonales),
     ancho: anchoPrincipal, largo,
     xMin, xMax, zMin: stage ? stage.z0 - 4 : -2, zMax: Math.max(fondo, peligrosos?.z1 ?? 0, medicos?.z1 ?? 0) + 2,

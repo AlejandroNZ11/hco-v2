@@ -489,6 +489,94 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
               </g>
             );
           })}
+          {/* Lean Corner: módulos de trabajo, tableros, logo, grilla, pasillo peatonal y puerta */}
+          {dist.lean && (() => {
+            const ln = dist.lean;
+            const rc = R(ln.x0, ln.x1, ln.z0, ln.z1);
+            const hover = (t) => ({ onMouseMove: (e) => onHover?.(t, e.clientX, e.clientY), onMouseLeave: () => onHover?.(null) });
+            // franja de cebra entre dos puntos (en px, porque la escala X y Z no es la misma)
+            const cebra = (c, k) => {
+              const [ax, ay, bx, by] = [X(c.a.x), Y(c.a.z), X(c.b.x), Y(c.b.z)];
+              const lpx = Math.hypot(bx - ax, by - ay) || 1;
+              const [ux, uy] = [(bx - ax) / lpx, (by - ay) / lpx];
+              const medio = (c.ancho / 2) * (Math.abs(uy) * PX + Math.abs(ux) * escZ);
+              const [nx, ny] = [-uy * medio, ux * medio];
+              const largoM = Math.hypot(c.b.x - c.a.x, c.b.z - c.a.z);
+              const n = Math.max(1, Math.floor(largoM / 0.5));
+              const rayas = Array.from({ length: n }, (_, i) => {
+                const t = ((i + 0.5) / n) * lpx;
+                const [px, py] = [ax + ux * t, ay + uy * t];
+                return <line key={i} x1={px - nx * 0.85} y1={py - ny * 0.85} x2={px + nx * 0.85} y2={py + ny * 0.85} />;
+              });
+              const puntos = [[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]].map((q) => q.join(',')).join(' ');
+              return (
+                <g key={k}>
+                  <polygon points={puntos} fill="#1e5f7e" />
+                  <g stroke="#ffffff" strokeWidth={Math.max(0.6, 0.12 * lpx / Math.max(largoM, 0.1))}>{rayas}</g>
+                </g>
+              );
+            };
+            const lg = ln.logo;
+            const hx = [[0, -1], [1, -0.5], [1, 0.5], [0, 1], [-1, 0.5], [-1, -0.5]]
+              .map(([a, b]) => `${X(lg.x + (a * lg.ancho) / 2)},${Y(lg.z + (b * lg.largo) / 2)}`).join(' ');
+            const lgW = Math.abs(X(lg.x + lg.ancho / 2) - X(lg.x - lg.ancho / 2));
+            const lgH = Math.abs(Y(lg.z + lg.largo / 2) - Y(lg.z - lg.largo / 2));
+            const g = ln.grilla;
+            const pu = R(ln.puerta.x0, ln.puerta.x1, ln.puerta.z0, ln.puerta.z1);
+            return (
+              <g>
+                <rect {...rc} fill="#e5e7eb" stroke="#0f172a" strokeWidth="1.5" />
+                <rect {...R(ln.franja.x0, ln.franja.x1, ln.franja.z0, ln.franja.z1)} fill="#dbe4ee" />
+                {ln.cebras.map(cebra)}
+                {/* logo pintado en el piso */}
+                <g {...hover('Lean Corner · logo en el piso')}>
+                  <polygon points={hx} fill="#ffffff" stroke="#111827" strokeWidth="1.2" />
+                  {lg.texto && (
+                    <text x={X(lg.x)} y={Y(lg.z)} textAnchor="middle" dominantBaseline="central" fill="#ef0000" fontWeight="900"
+                      fontSize={Math.min(lgH * 0.55 / Math.max(lg.texto.length, 1) * 1.6, lgW * 0.62)}
+                      transform={`rotate(${comoPlano ? -90 : 90} ${X(lg.x)} ${Y(lg.z)})`} fontFamily="Arial Black, Arial, sans-serif">{lg.texto}</text>
+                  )}
+                </g>
+                {ln.tableros.map((t, i) => (
+                  <rect key={`tb${i}`} {...R(t.x0, t.x1, t.z0, t.z1)} fill="#1e5f7e" stroke="#0f172a" strokeWidth="0.6" {...hover(`Lean Corner · tablero ${i + 1}`)} />
+                ))}
+                {/* grilla amarilla en el piso */}
+                <g stroke="#facc15" strokeWidth="1.4" fill="none">
+                  <rect {...R(g.x0, g.x1, g.z0, g.z1)} />
+                  {Array.from({ length: g.cols - 1 }, (_, i) => {
+                    const x = X(g.x0 + ((g.x1 - g.x0) * (i + 1)) / g.cols);
+                    return <line key={`gc${i}`} x1={x} x2={x} y1={Y(g.z0)} y2={Y(g.z1)} />;
+                  })}
+                  {Array.from({ length: g.filas - 1 }, (_, i) => {
+                    const y = Y(g.z0 + ((g.z1 - g.z0) * (i + 1)) / g.filas);
+                    return <line key={`gf${i}`} x1={X(g.x0)} x2={X(g.x1)} y1={y} y2={y} />;
+                  })}
+                </g>
+                {/* módulos de los trabajadores: escritorio + silla */}
+                {ln.modulos.map((m) => {
+                  const d = R(m.x0, m.x1, m.z0, m.z1);
+                  const sx = X(m.silla.x);
+                  const sy = Y(m.silla.z);
+                  const lado = 0.6 * Math.min(PX, escZ);
+                  // la silla mira al escritorio; el respaldo va del otro lado (en px)
+                  const [dx, dy] = [Math.sign(X(m.silla.x + m.silla.dx) - sx), Math.sign(Y(m.silla.z + m.silla.dz) - sy)];
+                  const [rw, rh] = dx ? [lado * 0.28, lado] : [lado, lado * 0.28];
+                  const [rx, ry] = [sx - dx * lado * 0.5, sy - dy * lado * 0.5];
+                  return (
+                    <g key={`md${m.numero}`} {...hover(`Lean Corner · módulo ${m.numero}`)} className="alm-celda">
+                      <rect {...d} fill="#5ec8f2" stroke="#0f3b57" strokeWidth="1" />
+                      <rect x={sx - lado / 2} y={sy - lado / 2} width={lado} height={lado} rx={lado * 0.25} fill="#4b5563" />
+                      <rect x={rx - rw / 2} y={ry - rh / 2} width={rw} height={rh} rx={lado * 0.12} fill="#111827" />
+                    </g>
+                  );
+                })}
+                <rect {...pu} fill="#0f3b57" />
+                <text x={pu.x + pu.width / 2} y={pu.y + pu.height / 2} dy={comoPlano ? -6 : 10} textAnchor="middle" className="alm-txt-mini alm-txt-eje" style={{ fill: '#0f3b57', fontWeight: 700 }}>PUERTA</text>
+                <text x={X((g.x0 + g.x1) / 2)} y={Y(g.z0 - 1.5)} dy={comoPlano ? 6 : -2} textAnchor="middle" className="alm-txt-zona" style={{ fill: '#0f3b57', fontSize: 11 }}>LEAN CORNER</text>
+              </g>
+            );
+          })()}
+
           {/* Profundidades del almacén principal */}
           {Array.from({ length: maxP }, (_, i) => i + 1).map((p) => (
             <text key={p} x={MARGEN.izq - 6} y={Y((p - 0.5) * A) + 4} textAnchor="end"

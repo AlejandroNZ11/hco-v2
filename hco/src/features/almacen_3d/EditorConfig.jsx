@@ -47,6 +47,7 @@ export default function EditorConfig({ cfg, setCfg }) {
     });
 
   const setStage = (campo, valor) => setCfg((c) => ({ ...c, stage: { ...c.stage, [campo]: valor } }));
+  const setLean = (campo, valor) => setCfg((c) => ({ ...c, leanCorner: { ...c.leanCorner, [campo]: valor } }));
   const setPel = (campo, valor) => setCfg((c) => ({ ...c, peligrosos: { ...c.peligrosos, [campo]: valor } }));
   const setPelRack = (i, cambios) =>
     setCfg((c) => ({ ...c, peligrosos: { ...c.peligrosos, racks: c.peligrosos.racks.map((x, j) => (j === i ? { ...x, ...cambios } : x)) } }));
@@ -302,6 +303,24 @@ export default function EditorConfig({ cfg, setCfg }) {
           <label>Fondo del stage (m)<input type="number" min="1" step="0.5" value={cfg.stage.fondo} onChange={(e) => decimal(e.target.value) && setStage('fondo', decimal(e.target.value))} /></label>
           <label>Cantidad de rampas<input type="number" min="0" value={cfg.stage.rampas} onChange={(e) => entero(e.target.value, 0) != null && setStage('rampas', entero(e.target.value, 0))} /></label>
           <label>Ancho de rampa (m)<input type="number" min="1" step="0.1" value={cfg.stage.anchoRampa} onChange={(e) => decimal(e.target.value) && setStage('anchoRampa', decimal(e.target.value))} /></label>
+        </div>
+      </section>
+
+      <section className="alm-card">
+        <h3>Lean Corner</h3>
+        <p className="alm-ayuda">Zona dentro del stage, pegada al muro: 11 módulos de trabajo (escritorio y silla), tableros alrededor del logo del piso, grilla amarilla, pasillo peatonal y puerta.</p>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.leanCorner.activo} disabled={!cfg.stage.activo} onChange={(e) => setLean('activo', e.target.checked)} /> Mostrar Lean Corner
+        </label>
+        <div className="alm-grid-form">
+          <label>Lado
+            <select value={cfg.leanCorner.lado} onChange={(e) => setLean('lado', e.target.value)}>
+              <option value="inicio">Junto al rack 01</option>
+              <option value="final">Junto al último rack</option>
+            </select>
+          </label>
+          <label>Ancho desde el muro (m)<input type="number" min="3" step="0.5" value={cfg.leanCorner.ancho} onChange={(e) => decimal(e.target.value) && setLean('ancho', decimal(e.target.value))} /></label>
+          <label>Texto del logo en el piso<input type="text" maxLength={8} value={cfg.leanCorner.logo} onChange={(e) => setLean('logo', e.target.value)} /></label>
         </div>
       </section>
 

@@ -530,13 +530,34 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
                 {ln.cebras.map(cebra)}
                 {/* logo pintado en el piso */}
                 <g {...hover('Lean Corner · logo en el piso')}>
-                  <polygon points={hx} fill="#ffffff" stroke="#111827" strokeWidth="1.2" />
-                  {lg.texto && (
-                    <text x={X(lg.x)} y={Y(lg.z)} textAnchor="middle" dominantBaseline="central" fill="#ef0000" fontWeight="900"
-                      fontSize={Math.min(lgH * 0.55 / Math.max(lg.texto.length, 1) * 1.6, lgW * 0.62)}
-                      transform={`rotate(${comoPlano ? -90 : 90} ${X(lg.x)} ${Y(lg.z)})`} fontFamily="Arial Black, Arial, sans-serif">{lg.texto}</text>
-                  )}
+                  <polygon points={hx} fill={lg.fondo || '#ffffff'} stroke="#111827" strokeWidth="1.2" />
+                  {lg.texto && (() => {
+                    const ang = (comoPlano ? -90 : 90) + (lg.giro ?? 0);
+                    const vertical = Math.abs(Math.sin((ang * Math.PI) / 180)) > 0.5;
+                    const [aLo, aTr] = vertical ? [lgH, lgW] : [lgW, lgH];
+                    return (
+                      <text x={X(lg.x)} y={Y(lg.z)} textAnchor="middle" dominantBaseline="central" fill={lg.color || '#ef0000'} fontWeight="900"
+                        fontSize={Math.min(aLo * 0.5 / Math.max(lg.texto.length, 1) * 1.6, aTr * 0.62)}
+                        transform={`rotate(${ang} ${X(lg.x)} ${Y(lg.z)})`} fontFamily="Arial Black, Arial, sans-serif">{lg.texto}</text>
+                    );
+                  })()}
                 </g>
+                {/* tótem e impresora, con franja amarilla en el piso */}
+                {ln.totem && (() => {
+                  const tt = ln.totem;
+                  const pieza = (c, w, d, props, titulo) => {
+                    // w = a lo largo del muro (Z), d = desde el muro (X)
+                    const r = R(c.x - d / 2, c.x + d / 2, c.z - w / 2, c.z + w / 2);
+                    return <rect {...r} {...props} {...hover(titulo)} />;
+                  };
+                  return (
+                    <g>
+                      <rect {...R(tt.zona.x0, tt.zona.x1, tt.zona.z0, tt.zona.z1)} fill="none" stroke="#facc15" strokeWidth="1.4" />
+                      {tt.totem && pieza(tt.totem, 0.7, 0.3, { fill: tt.color, stroke: '#7f1d1d', strokeWidth: 0.8 }, `Lean Corner · tótem ${tt.texto || 'HCO'}`)}
+                      {tt.impresora && pieza(tt.impresora, 0.56, 0.6, { fill: '#f1f5f9', stroke: '#334155', strokeWidth: 0.8 }, 'Lean Corner · impresora')}
+                    </g>
+                  );
+                })()}
                 {ln.tableros.map((t, i) => (
                   <rect key={`tb${i}`} {...R(t.x0, t.x1, t.z0, t.z1)} fill="#1e5f7e" stroke="#0f172a" strokeWidth="0.6" {...hover(`Lean Corner · tablero ${i + 1}`)} />
                 ))}

@@ -162,7 +162,11 @@ export const CONFIG_INICIAL = {
   // Tiene módulos de trabajo (escritorio + silla) en la pared y al fondo, tableros alrededor del logo
   // pintado en el piso, una grilla amarilla, un pasillo peatonal y una puerta en el muro del frente.
   // ancho = metros desde el muro; el fondo es el del stage.
-  leanCorner: { activo: true, lado: 'inicio', ancho: 10, logo: '3M' },
+  // giroLogo = giro extra del texto del logo en grados (0 = como en el plano: a lo largo del hexágono, de punta a punta); totem/impresora = tótem HCO e impresora en el hueco entre los módulos 2 y 3.
+  leanCorner: {
+    activo: true, lado: 'inicio', ancho: 10, logo: '3M', giroLogo: 0, logoColor: '#ef0000', logoFondo: '#ffffff',
+    totem: true, totemColor: '#e11d2a', totemTexto: 'HCO', impresora: true,
+  },
   // Almacén de peligrosos al costado. Códigos como P2-007-1 (rack P2, profundidad 007, nivel 1).
   peligrosos: PELIGROSOS_INICIAL,
   // Almacén de médicos detrás de los racks. Códigos como M1-009-4 o 36-005-2.
@@ -380,7 +384,13 @@ export const completarConfig = (c) => {
     stage: { ...CONFIG_INICIAL.stage, ...(c?.stage || {}) },
     leanCorner: (() => {
       const l = { ...CONFIG_INICIAL.leanCorner, ...(c?.leanCorner || {}) };
-      return { activo: l.activo !== false, lado: l.lado === 'final' ? 'final' : 'inicio', ancho: +l.ancho > 2 ? +l.ancho : 10, logo: String(l.logo ?? '') };
+      const color = (v, d) => (/^#[0-9a-f]{6}$/i.test(String(v || '')) ? v : d);
+      return {
+        activo: l.activo !== false, lado: l.lado === 'final' ? 'final' : 'inicio', ancho: +l.ancho > 2 ? +l.ancho : 10, logo: String(l.logo ?? ''),
+        giroLogo: [0, 90, 180, 270].includes(+l.giroLogo) ? +l.giroLogo : 0,
+        logoColor: color(l.logoColor, '#ef0000'), logoFondo: color(l.logoFondo, '#ffffff'),
+        totem: l.totem !== false, totemColor: color(l.totemColor, '#e11d2a'), totemTexto: String(l.totemTexto ?? 'HCO'), impresora: l.impresora !== false,
+      };
     })(),
     peligrosos: pel,
     medidas: { ...CONFIG_INICIAL.medidas, ...(c?.medidas || {}) },
@@ -934,7 +944,19 @@ const leanCorner = (cfg, s, pf) => {
     { ...rect(0.42, 0.67, 0.563, 0.584), eje: 'x' }, { ...rect(0.69, 0.945, 0.563, 0.584), eje: 'x' },
   ];
   const centro = pt(0.662, 0.352);
-  const logo = { x: centro.x, z: centro.z, ancho: 0.484 * W, largo: 0.386 * D, texto: L.logo };
+  const logo = { x: centro.x, z: centro.z, ancho: 0.484 * W, largo: 0.386 * D, texto: L.logo, giro: L.giroLogo, color: L.logoColor, fondo: L.logoFondo };
+  // tótem e impresora: contra el muro, en el hueco entre el módulo 2 y el 3 (v 0.206..0.36), mirando hacia adentro
+  let totem = null;
+  if (L.totem || L.impresora) {
+    const zona = rect(0, 0.1, 0.214, 0.352); // franja amarilla en el piso alrededor de ambos
+    const tC = pt(0.04, 0.25);
+    const iC = pt(0.05, 0.316);
+    totem = {
+      zona, haciaAdentro: -haciaMuro, color: L.totemColor, texto: L.totemTexto,
+      totem: L.totem ? { x: tC.x, z: tC.z } : null,
+      impresora: L.impresora ? { x: iC.x, z: iC.z } : null,
+    };
+  }
   const grilla = { ...rect(0.523, 0.877, 0.606, 0.764), cols: 3, filas: 2 };
   // pasillo peatonal: a lo largo, con diagonales al pasillo del frente y a la puerta
   const ap = Math.min(Math.max(+cfg.peatonal?.ancho || 1.2, 0.6), 0.2 * W);
@@ -947,7 +969,7 @@ const leanCorner = (cfg, s, pf) => {
     { a: pt(uZ, 0.93), b: { x: pCentro.x, z: pCentro.z + 0.3 }, ancho: ap },
   ];
   const franja = rect(uZ + ap / W / 2, uZ + ap / W / 2 + 0.06, 0.01, 0.98);
-  return { ...rect(0, 1, 0, 1), modulos, tableros, logo, grilla, cebras, franja, puerta, haciaMuro };
+  return { ...rect(0, 1, 0, 1), modulos, tableros, logo, grilla, cebras, franja, puerta, haciaMuro, totem };
 };
 
 export const distribucion = (cfg) => {

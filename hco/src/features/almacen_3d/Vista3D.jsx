@@ -869,7 +869,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         g.beginPath();
         [[0.5, 0.01], [0.99, 0.25], [0.99, 0.75], [0.5, 0.99], [0.01, 0.75], [0.01, 0.25]].forEach(([a, b], i) => (i ? g.lineTo(a * W, b * Hc) : g.moveTo(a * W, b * Hc)));
         g.closePath();
-        g.fillStyle = '#ffffff';
+        g.fillStyle = lg.fondo || '#ffffff';
         g.fill();
         g.lineWidth = Math.max(3, W * 0.012);
         g.strokeStyle = '#111827';
@@ -877,10 +877,14 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         if (lg.texto) {
           g.save();
           g.translate(W / 2, Hc / 2);
-          g.rotate(-Math.PI / 2);
-          const fs = Math.min(W * 0.62, (Hc * 0.85) / Math.max(lg.texto.length * 0.62, 1));
+          // 90° = igual que el plano 2D: el texto corre de punta a punta del hexágono
+          const giro = (90 + (lg.giro ?? 0)) * (Math.PI / 180);
+          g.rotate(giro);
+          // texto a lo ancho del lienzo (giro 0/180) o a lo alto (90/270)
+          const [aLo, aTr] = Math.abs(Math.sin(giro)) > 0.5 ? [Hc, W] : [W, Hc];
+          const fs = Math.min(aTr * 0.6, (aLo * 0.68) / Math.max(lg.texto.length * 0.62, 1));
           g.font = `900 ${fs}px Arial Black, Arial, sans-serif`;
-          g.fillStyle = '#ef0000';
+          g.fillStyle = lg.color || '#ef0000';
           g.textAlign = 'center';
           g.textBaseline = 'middle';
           g.fillText(lg.texto, 0, 0);
@@ -1009,6 +1013,120 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
           P(new THREE.BoxGeometry(0.06, 0.04, 0.55), mNegro, 0, 0.03, zs, g);
           grupo.add(g);
         });
+      }
+
+      // tótem HCO e impresora en el hueco entre los módulos 2 y 3, con franja amarilla en el piso
+      if (ln.totem) {
+        const tt = ln.totem;
+        const zn = tt.zona;
+        const amarillo = new THREE.MeshBasicMaterial({ color: '#facc15' });
+        const linea = (w, l, x, z) => {
+          const m = new THREE.Mesh(new THREE.PlaneGeometry(w, l), amarillo);
+          m.rotation.x = -Math.PI / 2;
+          m.position.set(x, 0.019, z);
+          grupo.add(m);
+        };
+        const xi = ln.haciaMuro < 0 ? zn.x1 : zn.x0; // borde del lado de adentro (el del muro queda contra la pared)
+        linea(0.08, zn.z1 - zn.z0, xi, (zn.z0 + zn.z1) / 2);
+        [zn.z0, zn.z1].forEach((z) => linea(zn.x1 - zn.x0, 0.08, (zn.x0 + zn.x1) / 2, z));
+        const rotY = tt.haciaAdentro > 0 ? Math.PI / 2 : -Math.PI / 2; // +Z local mira hacia adentro del stage
+        const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
+
+        if (tt.totem) {
+          // pantalla: login de HCO
+          const cv = document.createElement('canvas');
+          cv.width = 256;
+          cv.height = 512;
+          const g = cv.getContext('2d');
+          const grad = g.createLinearGradient(0, 0, 0, 512);
+          grad.addColorStop(0, '#0b2a6b');
+          grad.addColorStop(0.45, '#1d4ed8');
+          grad.addColorStop(1, '#e0f2fe');
+          g.fillStyle = grad;
+          g.fillRect(0, 0, 256, 512);
+          g.fillStyle = '#ffffff';
+          g.textAlign = 'center';
+          g.font = '900 64px Arial Black, Arial, sans-serif';
+          g.fillText(tt.texto || 'HCO', 128, 110);
+          g.font = '15px Segoe UI, Arial';
+          g.fillText('Herramientas de', 128, 140);
+          g.fillText('Control Operacional', 128, 158);
+          g.fillStyle = 'rgba(255,255,255,0.94)';
+          g.fillRect(24, 200, 208, 250);
+          g.fillStyle = '#0f172a';
+          g.font = 'bold 18px Segoe UI, Arial';
+          g.fillText('Bienvenido', 128, 245);
+          g.fillStyle = '#e2e8f0';
+          g.fillRect(40, 270, 176, 30);
+          g.fillRect(40, 312, 176, 30);
+          g.fillStyle = '#1d4ed8';
+          g.fillRect(40, 380, 176, 34);
+          g.fillStyle = '#ffffff';
+          g.font = 'bold 14px Segoe UI, Arial';
+          g.fillText('INICIAR SESIÓN', 128, 402);
+          const texP = new THREE.CanvasTexture(cv);
+          texP.colorSpace = THREE.SRGBColorSpace;
+
+          // cuerpo: franja superior con "3M" y texto abajo
+          const cvC = document.createElement('canvas');
+          cvC.width = 128;
+          cvC.height = 512;
+          const gc = cvC.getContext('2d');
+          gc.fillStyle = tt.color;
+          gc.fillRect(0, 0, 128, 512);
+          gc.fillStyle = '#ffffff';
+          gc.textAlign = 'center';
+          gc.font = '900 26px Arial Black, Arial, sans-serif';
+          gc.fillText(ln.logo.texto || '', 64, 24);
+          gc.font = 'bold 11px Segoe UI, Arial';
+          gc.fillText('Innovamos y', 64, 448);
+          gc.fillText('automatizamos', 64, 462);
+          gc.fillText('nuestros procesos', 64, 476);
+          const texC = new THREE.CanvasTexture(cvC);
+          texC.colorSpace = THREE.SRGBColorSpace;
+          const mRojo = std(tt.color);
+          const mFrente = std('#ffffff', { map: texC });
+
+          const tg = new THREE.Group();
+          tg.position.set(tt.totem.x, 0, tt.totem.z);
+          tg.rotation.y = rotY;
+          const [ancho, alto, fondo] = [0.7, 2.0, 0.3];
+          const cuerpo = new THREE.Mesh(new THREE.BoxGeometry(ancho, alto, fondo), [mRojo, mRojo, mRojo, mRojo, mFrente, mRojo]);
+          cuerpo.position.y = 0.06 + alto / 2;
+          tg.add(cuerpo);
+          const base = new THREE.Mesh(new THREE.BoxGeometry(ancho + 0.08, 0.06, fondo + 0.12), std('#111827'));
+          base.position.y = 0.03;
+          tg.add(base);
+          const pantalla = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 1.05), new THREE.MeshBasicMaterial({ map: texP }));
+          pantalla.position.set(0, 0.06 + alto * 0.62, fondo / 2 + 0.003);
+          tg.add(pantalla);
+          grupo.add(tg);
+          const tT = etiqueta(`Tótem ${tt.texto || 'HCO'}`, { escala: 0.6, fondo: 'rgba(15,59,87,0.92)' });
+          tT.position.set(tt.totem.x, 2.5, tt.totem.z);
+          grupo.add(tT);
+        }
+
+        if (tt.impresora) {
+          const ig = new THREE.Group();
+          ig.position.set(tt.impresora.x, 0, tt.impresora.z);
+          ig.rotation.y = rotY;
+          const mBlanco = std('#f1f5f9');
+          const mGris = std('#475569');
+          const mOscuro = std('#1f2937');
+          const P = (sx, sy, sz, m, x, y, z) => {
+            const o = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m);
+            o.position.set(x, y, z);
+            ig.add(o);
+          };
+          P(0.56, 0.1, 0.6, mOscuro, 0, 0.08, 0); // base con ruedas
+          [-1, 1].forEach((a) => [-1, 1].forEach((b) => P(0.06, 0.04, 0.06, mOscuro, a * 0.24, 0.02, b * 0.25)));
+          P(0.52, 0.62, 0.56, mBlanco, 0, 0.44, 0); // bandejas
+          [0.27, 0.45, 0.63].forEach((y) => P(0.53, 0.012, 0.57, mGris, 0, y, 0.001));
+          P(0.5, 0.36, 0.54, mBlanco, 0, 0.93, 0); // cuerpo
+          P(0.5, 0.06, 0.4, mOscuro, 0, 1.14, -0.04); // escáner
+          P(0.14, 0.1, 0.02, mOscuro, 0.14, 1.0, 0.28); // panel
+          grupo.add(ig);
+        }
       }
 
       // puerta en el muro del frente (marco amarillo y negro)

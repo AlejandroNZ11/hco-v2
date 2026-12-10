@@ -321,6 +321,24 @@ export default function EditorConfig({ cfg, setCfg }) {
           </label>
           <label>Ancho desde el muro (m)<input type="number" min="3" step="0.5" value={cfg.leanCorner.ancho} onChange={(e) => decimal(e.target.value) && setLean('ancho', decimal(e.target.value))} /></label>
           <label>Texto del logo en el piso<input type="text" maxLength={8} value={cfg.leanCorner.logo} onChange={(e) => setLean('logo', e.target.value)} /></label>
+          <label>Giro del logo
+            <select value={cfg.leanCorner.giroLogo} onChange={(e) => setLean('giroLogo', +e.target.value)}>
+              {[0, 90, 180, 270].map((g) => <option key={g} value={g}>{g ? `${g}°` : '0° (como el plano)'}</option>)}
+            </select>
+          </label>
+          <label>Color del texto del logo<input type="color" value={cfg.leanCorner.logoColor} onChange={(e) => setLean('logoColor', e.target.value)} /></label>
+          <label>Color de fondo del logo<input type="color" value={cfg.leanCorner.logoFondo} onChange={(e) => setLean('logoFondo', e.target.value)} /></label>
+        </div>
+        <p className="alm-ayuda">Tótem e impresora: contra el muro, en el hueco entre los módulos 2 y 3, con franja amarilla en el piso.</p>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.leanCorner.totem} onChange={(e) => setLean('totem', e.target.checked)} /> Mostrar tótem
+        </label>
+        <label className="alm-check-linea">
+          <input type="checkbox" checked={cfg.leanCorner.impresora} onChange={(e) => setLean('impresora', e.target.checked)} /> Mostrar impresora
+        </label>
+        <div className="alm-grid-form">
+          <label>Texto de la pantalla del tótem<input type="text" maxLength={10} value={cfg.leanCorner.totemTexto} onChange={(e) => setLean('totemTexto', e.target.value)} /></label>
+          <label>Color del tótem<input type="color" value={cfg.leanCorner.totemColor} onChange={(e) => setLean('totemColor', e.target.value)} /></label>
         </div>
       </section>
 

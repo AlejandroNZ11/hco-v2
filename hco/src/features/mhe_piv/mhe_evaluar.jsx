@@ -62,6 +62,16 @@ const normalizarTexto = (txt) =>
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
+// Horómetro: un equipo (ej. apilador) no sube más de 2000 h entre inspecciones,
+// así que el valor debe ser mayor al anterior y como máximo anterior + 2000.
+// Sin anterior (o en edición) el tope es 5 dígitos.
+const SALTO_MAX_HOROMETRO = 2000;
+const HOROMETRO_MAXIMO = 99999;
+const topeHorometro = (anterior) => {
+  const a = parseFloat(anterior);
+  return anterior === null || isNaN(a) ? HOROMETRO_MAXIMO : a + SALTO_MAX_HOROMETRO;
+};
+
 function MheEvaluarContenido() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -602,6 +612,17 @@ function MheEvaluarContenido() {
           );
         }
       }
+      const tope = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior);
+      if (numHoro > tope) {
+        return mostrarAviso(
+          'warning',
+          'Horómetro demasiado alto',
+          tope === HOROMETRO_MAXIMO
+            ? `El Horómetro inicio (${numHoro}) no puede tener más de 5 dígitos (máximo ${HOROMETRO_MAXIMO}).`
+            : `El Horómetro inicio (${numHoro}) no puede superar ${tope} (anterior ${horometroAnterior} + ${SALTO_MAX_HOROMETRO}).`,
+          'Revise el número: probablemente tiene un dígito de más.'
+        );
+      }
     }
 
     const pregBotonesMhe = [
@@ -1111,6 +1132,8 @@ function MheEvaluarContenido() {
                           !isNaN(parseFloat(valorHoro)) &&
                           !isNaN(parseFloat(horometroAnterior)) &&
                           parseFloat(valorHoro) <= parseFloat(horometroAnterior);
+                        const topeHoro = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior);
+                        const horoAlto = valorHoro !== "" && !isNaN(parseFloat(valorHoro)) && parseFloat(valorHoro) > topeHoro;
 
                         return (
                           <div className="field" key={p.id}>
@@ -1125,15 +1148,22 @@ function MheEvaluarContenido() {
                             <input
                               type="number"
                               step="any"
-                              placeholder={horometroAnterior !== null ? `Mayor a ${horometroAnterior}` : "Ej: 12500"}
+                              placeholder={horometroAnterior !== null && !esModoEdicion ? `Entre ${horometroAnterior} y ${topeHoro}` : "Ej: 12500"}
+                              max={topeHoro}
                               value={valorHoro}
                               onChange={(e) => handleTextoExtra(p.id, e.target.value)}
-                              className={horoInvalido ? 'input-error-border' : ''}
+                              className={horoInvalido || horoAlto ? 'input-error-border' : ''}
                               required
                             />
                             {horoInvalido && (
                               <div className="field-error-msg">
                                 ⚠️ El horómetro ({valorHoro}) es menor o igual al anterior ({horometroAnterior}). Debe colocar un valor <strong>mayor a {horometroAnterior}</strong>.
+                              </div>
+                            )}
+                            {horoAlto && (
+                              <div className="field-error-msg">
+                                ⚠️ El horómetro ({valorHoro}) es demasiado alto. No puede superar <strong>{topeHoro}</strong>
+                                {topeHoro === HOROMETRO_MAXIMO ? ' (máximo 5 dígitos)' : ` (anterior ${horometroAnterior} + ${SALTO_MAX_HOROMETRO})`}.
                               </div>
                             )}
                           </div>

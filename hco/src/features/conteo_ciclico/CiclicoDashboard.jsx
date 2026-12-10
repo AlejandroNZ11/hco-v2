@@ -193,7 +193,7 @@ function Contenido() {
   }, [todas, sku]);
 
   const resumen = useMemo(() => {
-    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, vNas: 0, sinValor: 0, deMaestro: 0 };
+    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, vNas: 0, sinValor: 0, deMaestro: 0, valorCero: 0, valorCeroCodigos: [] };
     base.forEach((f) => {
       r[f.estado]++;
       r.vInv += f.valorInv || 0;
@@ -205,6 +205,10 @@ function Contenido() {
       r.vNas += f.vNas;
       if (f.sinValor) r.sinValor++;
       if (f.fuentePrecio === 'MAESTRO') r.deMaestro++;
+      if (f.valorCero) {
+        r.valorCero++;
+        if (r.valorCeroCodigos.length < 15) r.valorCeroCodigos.push(f.sku_code);
+      }
     });
     // ERI: SKU conformes ÷ SKU contados (conformes + faltantes + sobrantes + contados que no están en
     // el AS400). Los no contados no entran: aún no hay con qué comparar.
@@ -345,6 +349,18 @@ function Contenido() {
             {' '}En el maestro, filtre <i>Sin precio unitario</i> y cárguelos.
           </span>
           <button type="button" className="cc-btn borde-gris" onClick={() => navigate('/ciclico/maestro')}>Ir al Maestro SKU</button>
+        </div>
+      )}
+      {resumen.valorCero > 0 && (
+        <div
+          className="cc-aviso warn cd-aviso-precio"
+          title={`SKU con valor en 0: ${resumen.valorCeroCodigos.join(', ')}${resumen.valorCero > resumen.valorCeroCodigos.length ? '…' : ''}`}
+        >
+          <span>
+            <b>{resumen.valorCero} SKU con valor en 0</b>: tienen precio unitario 0 (AS400 o Maestro SKU), así que su diferencia suma S/ 0.
+            {' '}Se marcan con <span className="cd-valor-cero">0</span> en la tabla.
+          </span>
+          <button type="button" className="cc-btn borde-gris" onClick={() => navigate('/ciclico/maestro')}>Revisar en Maestro SKU</button>
         </div>
       )}
       {resumen.deMaestro > 0 && (
@@ -506,6 +522,13 @@ function Contenido() {
                   <td className="der">
                     {f.valorUnit === null ? (
                       <span className="cc-falta" title="Sin precio en el AS400 ni en el Maestro SKU">Sin precio</span>
+                    ) : f.valorCero ? (
+                      <span
+                        className="cd-valor-cero"
+                        title={`SKU con valor en 0 (precio unitario 0 del ${f.fuentePrecio === 'MAESTRO' ? 'Maestro SKU' : 'AS400'}): su diferencia no suma soles`}
+                      >
+                        {f.fuentePrecio === 'MAESTRO' ? 'M · ' : ''}0.00
+                      </span>
                     ) : (
                       <>
                         {f.fuentePrecio === 'MAESTRO' && <span className="cd-fuente-m" title="Precio unitario del Maestro SKU (el AS400 no trae valor)">M</span>}

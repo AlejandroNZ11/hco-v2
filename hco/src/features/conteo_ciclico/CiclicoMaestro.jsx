@@ -38,7 +38,9 @@ const ESTADO_PREVIA = {
 };
 
 const incompleto = (m) => !m.sku_um || !(Number(m.sku_fac) > 0);
-const sinPrecio = (m) => !(Number(m.precio_unit) > 0);
+// 0 es un precio válido (SKU con valor 0): "sin precio" es solo vacío
+const sinPrecio = (m) => m.precio_unit === null || m.precio_unit === undefined || m.precio_unit === '';
+const precioCero = (m) => !sinPrecio(m) && Number(m.precio_unit) === 0;
 const valorFactor = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
 const soles = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 6 }));
 
@@ -86,13 +88,14 @@ function ModalSku({ sku, onCerrar, onGuardado }) {
     // Poka-yoke: precio opcional, pero si se escribe debe ser un número > 0
     const precio = precioMaestro(d.precio);
     if (Number.isNaN(precio)) e.precio = 'No es un número';
-    else if (precio === -1) e.precio = 'Debe ser mayor a 0';
+    else if (precio === -1) e.precio = 'No puede ser negativo';
     ['negocio', 'negocioDesc', 'commodity'].forEach((k) => {
       if (d[k].trim().length > 150) e[k] = 'Máximo 150 caracteres';
     });
     setErrores(e);
     if (Object.keys(e).length || guardando) return;
-    if (precio !== null && Number(sku?.precio_unit) > 0) {
+    if (precio === 0 && !window.confirm('El precio unitario quedará en 0 (SKU con valor 0).\n¿Es correcto?')) return;
+    if (precio !== null && precio !== 0 && Number(sku?.precio_unit) > 0) {
       const v = Math.abs(precio - Number(sku.precio_unit)) / Number(sku.precio_unit);
       if (v > 0.5 && !window.confirm(`El precio cambia de S/ ${soles(sku.precio_unit)} a S/ ${soles(precio)} (${Math.round(v * 100)}%).\n¿Es correcto?`)) return;
     }
@@ -129,7 +132,7 @@ function ModalSku({ sku, onCerrar, onGuardado }) {
           {campo('descripcion', 'Descripción', { autoFocus: !nuevo }, true)}
           {campo('um', 'UM', { onChange: (e) => set('um', e.target.value.toUpperCase()), placeholder: 'CJ, UND, PAQ…' })}
           {campo('factor', 'Factor', { inputMode: 'decimal', placeholder: '12' })}
-          {campo('precio', 'Precio unitario (S/)', { inputMode: 'decimal', placeholder: 'Opcional · 12.50' })}
+          {campo('precio', 'Precio unitario (S/)', { inputMode: 'decimal', placeholder: 'Opcional · 12.50 · 0 = valor 0' })}
           {campo('negocio', 'Negocio', { placeholder: 'Opcional' })}
           {campo('negocioDesc', 'Descripción negocio', { placeholder: 'Opcional' }, true)}
           {campo('commodity', 'Commodity', { placeholder: 'Opcional' }, true)}
@@ -154,7 +157,7 @@ function ModalHistorial({ sku, onCerrar }) {
     const fmt = (k, v) => (k === 'precio' ? soles(v) : valorFactor(v));
     if (h.accion === 'ALTA') {
       return `${h.despues?.descripcion} · ${h.despues?.um || '—'} · factor ${valorFactor(h.despues?.factor) || '—'}` +
-        (h.despues?.precio ? ` · S/ ${soles(h.despues.precio)}` : '');
+        (h.despues?.precio !== null && h.despues?.precio !== undefined ? ` · S/ ${soles(h.despues.precio)}` : '');
     }
     if (h.accion === 'BAJA') return 'SKU eliminado';
     return Object.keys(CAMPOS_HISTORIAL)
@@ -242,6 +245,7 @@ function Contenido() {
       TODOS: l.length,
       INCOMPLETOS: l.filter(incompleto).length,
       SIN_PRECIO: l.filter(sinPrecio).length,
+      PRECIO_CERO: l.filter(precioCero).length,
       HOY: l.filter((m) => m.updated_at && new Date(m.updated_at).toDateString() === hoy).length,
     };
   }, [maestro, hoy]);
@@ -251,6 +255,7 @@ function Contenido() {
     return (maestro || []).filter((m) => {
       if (filtro === 'INCOMPLETOS' && !incompleto(m)) return false;
       if (filtro === 'SIN_PRECIO' && !sinPrecio(m)) return false;
+      if (filtro === 'PRECIO_CERO' && !precioCero(m)) return false;
       if (filtro === 'HOY' && !(m.updated_at && new Date(m.updated_at).toDateString() === hoy)) return false;
       return !q || `${m.sku_code} ${m.sku_desc} ${m.sku_um || ''} ${m.negocio || ''} ${m.negocio_desc || ''} ${m.commodity || ''}`.toLowerCase().includes(q);
     });
@@ -324,7 +329,7 @@ function Contenido() {
     if (!elegidas.length) return;
     const nuevos = elegidas.filter((f) => f.status === 'NUEVO').length;
     const cambios = elegidas.length - nuevos;
-    const precios = elegidas.filter((f) => f.cambios.includes('precio') || (f.status === 'NUEVO' && f.precio)).length;
+    const precios = elegidas.filter((f) => f.cambios.includes('precio') || (f.status === 'NUEVO' && f.precio !== null)).length;
     const alertas = elegidas.filter((f) => f.alerta).length;
     if (!window.confirm(
       `Se agregarán ${nuevos} SKU nuevo(s) y se actualizarán ${cambios} SKU existente(s).\n` +
@@ -486,6 +491,7 @@ function Contenido() {
               ['TODOS', 'SKU en maestro', '#0f4c81', '#e0ecf8'],
               ['INCOMPLETOS', 'Sin UM o factor', '#b91c1c', '#fee2e2'],
               ['SIN_PRECIO', 'Sin precio unitario', '#9a3412', '#ffedd5'],
+              ['PRECIO_CERO', 'Precio en 0', '#a16207', '#fef9c3'],
               ['HOY', 'Cambiados hoy', '#15803d', '#dcfce7'],
             ].map(([k, t, color, fondo]) => (
               <div key={k} className={`cc-kpi ${filtro === k ? 'activo' : ''}`} style={{ color, background: fondo }} onClick={() => { setFiltro(k); setPagina(1); }} role="button" tabIndex={0}>
@@ -538,7 +544,11 @@ function Contenido() {
                         <td className="izq">{m.sku_desc}</td>
                         <td>{m.sku_um || <span className="cc-falta">Falta</span>}</td>
                         <td>{Number(m.sku_fac) > 0 ? m.sku_fac : <span className="cc-falta">Falta</span>}</td>
-                        <td className="der">{sinPrecio(m) ? <span className="cc-gris">—</span> : soles(m.precio_unit)}</td>
+                        <td className="der">
+                          {sinPrecio(m) ? <span className="cc-gris">—</span> : precioCero(m) ? (
+                            <span className="cd-valor-cero" title="SKU con valor en 0">0.00</span>
+                          ) : soles(m.precio_unit)}
+                        </td>
                         <td>{m.negocio || <span className="cc-gris">—</span>}</td>
                         <td className="izq">{m.negocio_desc || <span className="cc-gris">—</span>}</td>
                         <td>{m.commodity || <span className="cc-gris">—</span>}</td>

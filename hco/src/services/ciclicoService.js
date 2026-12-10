@@ -477,8 +477,8 @@ const factorMaestro = (v) => {
 const mismoFactor = (a, b) => (a === null || a === undefined || a === '' ? null : Number(a)) === (b === null || b === undefined || b === '' ? null : Number(b));
 
 /**
- * Precio unitario: número > 0. Acepta 1,234.50 / 1.234,50 / S/ 12.5 / celdas numéricas de Excel.
- * null = vacío · NaN = no es un número válido · -1 = es 0 o negativo.
+ * Precio unitario: número >= 0 (0 es válido: SKU con valor 0). Acepta 1,234.50 / 1.234,50 / S/ 12.5 /
+ * celdas numéricas de Excel. null = vacío · NaN = no es un número válido · -1 = negativo.
  */
 export const precioMaestro = (v) => {
   let n;
@@ -493,9 +493,9 @@ export const precioMaestro = (v) => {
     n = Number(t);
   }
   if (!Number.isFinite(n)) return NaN;
-  return n > 0 ? Math.round(n * 1e6) / 1e6 : -1;
+  return n >= 0 ? Math.round(n * 1e6) / 1e6 : -1;
 };
-const precioValido = (p) => p !== null && !Number.isNaN(p) && p > 0;
+const precioValido = (p) => p !== null && !Number.isNaN(p) && p >= 0;
 /** Texto opcional del maestro (negocio, commodity…): sin ".0" que deja Excel en los números. */
 const textoMaestro = (v) => texto(v).replace(/^(\d+)\.0+$/, '$1');
 /** SKU que Excel convirtió a notación científica (7.503E+09): ya perdió dígitos, no se puede usar. */
@@ -665,7 +665,7 @@ export async function analizarMaestroExcel(archivo, maestro) {
     if (!descripcion) f.motivos.push('Falta la descripción');
     if (Number.isNaN(factorMaestro(factorTxt))) f.motivos.push(`Factor inválido: "${factorTxt}"`);
     if (Number.isNaN(precioNum)) f.motivos.push(`Precio no es un número: "${texto(precioCelda)}"`);
-    else if (precioNum === -1) f.motivos.push(`Precio debe ser mayor a 0: "${texto(precioCelda)}"`);
+    else if (precioNum === -1) f.motivos.push(`Precio negativo: "${texto(precioCelda)}"`);
     if (descripcion.length > 250) f.motivos.push('Descripción muy larga (máx. 250)');
     CAMPOS_TEXTO.forEach((k) => {
       if (f[k].length > MAX_TEXTO_MAESTRO) f.motivos.push(`${ETIQUETA_MAESTRO[k]} muy largo (máx. ${MAX_TEXTO_MAESTRO})`);
@@ -690,6 +690,7 @@ export async function analizarMaestroExcel(archivo, maestro) {
       if (!f.um) f.avisos.push('Sin UM: no servirá para "Agregar línea"');
       if (fac === null) f.avisos.push('Sin factor: no servirá para "Agregar línea"');
       if (columnas.precio && f.precio === null) f.avisos.push('Sin precio: el Dashboard no lo podrá valorizar si el AS400 no trae valor');
+      if (f.precio === 0) f.avisos.push('Precio 0: el Dashboard lo marcará como SKU con valor 0');
       return;
     }
     f.antes = valoresMaestro(m);
@@ -705,6 +706,7 @@ export async function analizarMaestroExcel(archivo, maestro) {
         f.avisos.push(`Precio cambia ${v > 0 ? '+' : ''}${v.toLocaleString('es-PE', { maximumFractionDigits: 0 })}%: revise antes de subir`);
       }
     }
+    if (f.precio === 0 && f.cambios.includes('precio')) f.avisos.push('Precio pasa a 0: el Dashboard lo marcará como SKU con valor 0');
     CAMPOS_TEXTO.forEach((k) => {
       if (f[k] && f[k] !== texto(f.antes[k])) f.cambios.push(k);
     });
@@ -786,13 +788,14 @@ export async function descargarPlantillaMaestro() {
     ['Descripción', 'Sí', 'Texto', 'La fila no se sube'],
     ['UM', 'Para "Agregar línea"', 'CJ, UND, PAQ…', 'Conserva la UM actual'],
     ['Factor', 'Para "Agregar línea"', 'Número mayor a 0', 'Conserva el factor actual'],
-    ['Precio unitario', 'No', 'Número mayor a 0 en soles (ej. 12.50)', 'Conserva el precio actual'],
+    ['Precio unitario', 'No', 'Número en soles, 0 o mayor (ej. 12.50). 0 = SKU con valor 0', 'Conserva el precio actual'],
     ['Negocio', 'No', 'Texto', 'Conserva el negocio actual'],
     ['Descripción negocio', 'No', 'Texto', 'Conserva la descripción actual'],
     ['Commodity', 'No', 'Texto', 'Conserva el commodity actual'],
     [],
     ['El Dashboard valorizado usa el precio del AS400; si el AS400 no trae valor para un SKU, usa este precio unitario.'],
-    ['Si el precio cambia más de ±50 % respecto al actual, la fila queda sin marcar para que la revise antes de subir.'],
+    ['Si el precio cambia más de ±50 % respecto al actual (incluido pasar a 0), la fila queda sin marcar para que la revise antes de subir.'],
+    ['Los SKU con precio 0 se suben en 0; el Dashboard los avisa como "SKU con valor en 0".'],
   ]);
   ayuda['!cols'] = [20, 20, 58, 30].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();

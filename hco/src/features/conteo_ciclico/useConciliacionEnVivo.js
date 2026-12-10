@@ -71,8 +71,10 @@ export function usePreciosMaestro({ enabled = true, onAviso } = {}) {
     lote.forEach((c) => {
       const sku = String((c.nuevo || c.anterior)?.sku_code || '').toUpperCase();
       if (!sku) return;
-      const p = c.tipo === 'DELETE' ? null : Number(c.nuevo?.precio_unit);
-      if (p > 0) {
+      // 0 es un precio válido (SKU con valor 0); null/vacío = sin precio
+      const crudo = c.tipo === 'DELETE' ? null : c.nuevo?.precio_unit;
+      const p = crudo === null || crudo === undefined || crudo === '' ? null : Number(crudo);
+      if (p !== null && p >= 0) {
         if (mapa.get(sku) !== p) {
           mapa.set(sku, p);
           cambio = true;

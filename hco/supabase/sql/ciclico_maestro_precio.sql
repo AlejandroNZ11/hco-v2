@@ -18,12 +18,14 @@ alter table public.ciclico_maestro add column if not exists negocio      text;
 alter table public.ciclico_maestro add column if not exists negocio_desc text;
 alter table public.ciclico_maestro add column if not exists commodity    text;
 
--- Poka-yoke en la base: un precio nunca puede ser 0 ni negativo (vacío = sin precio)
+-- Poka-yoke en la base: un precio nunca puede ser negativo. 0 SÍ se permite (SKU con valor 0,
+-- el Dashboard lo avisa). Vacío = sin precio.
+alter table public.ciclico_maestro drop constraint if exists ciclico_maestro_precio_positivo;
 do $$
 begin
-  if not exists (select 1 from pg_constraint where conname = 'ciclico_maestro_precio_positivo') then
+  if not exists (select 1 from pg_constraint where conname = 'ciclico_maestro_precio_no_negativo') then
     alter table public.ciclico_maestro
-      add constraint ciclico_maestro_precio_positivo check (precio_unit is null or precio_unit > 0);
+      add constraint ciclico_maestro_precio_no_negativo check (precio_unit is null or precio_unit >= 0);
   end if;
 end;
 $$;
@@ -31,7 +33,7 @@ $$;
 -- Lectura rápida de los SKU con precio (la usa el Dashboard)
 create index if not exists idx_ciclico_maestro_precio on public.ciclico_maestro (sku_code) where precio_unit is not null;
 
--- Precio del Excel / pantalla: número > 0 con punto decimal. Devuelve null si está vacío o no se puede leer.
+-- Precio del Excel / pantalla: número >= 0 con punto decimal. Devuelve null si está vacío o no se puede leer.
 create or replace function public.ciclico_precio_maestro(p text)
 returns numeric
 language plpgsql
@@ -41,7 +43,6 @@ declare
   v text := replace(trim(coalesce(p, '')), ',', '.');
 begin
   if v = '' or v !~ '^[0-9]+(\.[0-9]+)?$' then return null; end if;
-  if v::numeric <= 0 then return null; end if;
   return round(v::numeric, 6);
 end;
 $$;
@@ -136,7 +137,7 @@ begin
   v_fac := public.ciclico_factor_maestro(p_factor);
   if v_fac is null then raise exception 'El factor debe ser un número mayor a 0.'; end if;
   if trim(coalesce(p_precio, '')) <> '' and v_precio is null then
-    raise exception 'El precio unitario debe ser un número mayor a 0.';
+    raise exception 'El precio unitario debe ser un número igual o mayor a 0.';
   end if;
 
   if p_nuevo and exists (select 1 from public.ciclico_maestro where sku_code = v_cod) then
@@ -170,7 +171,8 @@ $$;
 -- 4 ------------------------------------------------------------------------------
 -- p_filas: [{ codigo, descripcion, um, factor, precio, negocio, negocio_desc, commodity }]
 -- Cualquier campo opcional vacío en el Excel → se conserva el valor que ya tenía el SKU.
--- Solo se tocan los SKU que realmente cambian. Un precio que no es número > 0 invalida la fila.
+-- Solo se tocan los SKU que realmente cambian. Un precio negativo o que no es número invalida la fila.
+-- Precio 0 es válido (y se guarda 0, no "vacío").
 create or replace function public.ciclico_cargar_maestro(p_filas jsonb)
 returns jsonb
 language plpgsql

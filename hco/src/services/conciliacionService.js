@@ -148,7 +148,7 @@ export async function preciosMaestro() {
     const filas = await paginado(() =>
       supabase.from('ciclico_maestro').select('sku_code, precio_unit').not('precio_unit', 'is', null).order('sku_code'),
     );
-    return new Map(filas.filter((f) => Number(f.precio_unit) > 0).map((f) => [String(f.sku_code).toUpperCase(), Number(f.precio_unit)]));
+    return new Map(filas.filter((f) => f.precio_unit !== null && Number(f.precio_unit) >= 0).map((f) => [String(f.sku_code).toUpperCase(), Number(f.precio_unit)]));
   } catch (err) {
     if (/precio_unit|column/i.test(err?.message || '')) {
       const vacio = new Map();
@@ -169,7 +169,7 @@ export async function preciosMaestro() {
  *   nas "No en AS400": está en las fichas HCO/WMS pero no en el AS400 (dif. contra 0).
  * Valor unitario: el del AS400 (valorizado por uno o total ÷ stock). Si el AS400 no lo trae, o el
  * SKU no está en el AS400, se usa el precio unitario del maestro (`precios`: Map SKU → precio).
- * `fuentePrecio`: 'AS400' · 'MAESTRO' · null (sin precio).
+ * `fuentePrecio`: 'AS400' · 'MAESTRO' · null (sin precio). `valorCero`: el valor unitario es 0.
  */
 export function conciliarAs400(lineasWms, stock, precios = null) {
   const fechas = new Set(stock.map((s) => s.fecha_descarga));
@@ -215,13 +215,13 @@ export function conciliarAs400(lineasWms, stock, precios = null) {
       let { valorUnit, valorInv } = f;
       let fuentePrecio = valorUnit !== null ? 'AS400' : null;
       const pm = valorUnit === null ? precios?.get(f.sku_code) : undefined;
-      if (pm > 0) {
+      if (pm !== undefined && pm >= 0) {
         valorUnit = pm;
         fuentePrecio = 'MAESTRO';
         // Valor del inventario AS400 con el precio del maestro (los "No en AS400" no tienen inventario AS400)
         if (f.enAs400 && valorInv === null) valorInv = redondear(f.stock * pm);
       }
-      return { ...f, valorUnit, valorInv, fuentePrecio, dif, estado, difValor: dif !== null && valorUnit !== null ? redondear(dif * valorUnit) : null };
+      return { ...f, valorUnit, valorInv, fuentePrecio, valorCero: valorUnit === 0, dif, estado, difValor: dif !== null && valorUnit !== null ? redondear(dif * valorUnit) : null };
     })
     .sort((a, b) => a.dia.localeCompare(b.dia) || a.sku_code.localeCompare(b.sku_code));
 }

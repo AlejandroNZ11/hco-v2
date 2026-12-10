@@ -324,12 +324,12 @@ function TrackingMHEContenido() {
       }
 
       if (filtrosActivos.fechaIni && insp.fecha_hora) {
-        const fechaRegistro = new Date(insp.fecha_hora).toISOString().split('T')[0];
+        const fechaRegistro = String(insp.fecha_hora).slice(0, 10); // ya está en hora Lima: no pasar a UTC
         if (fechaRegistro < filtrosActivos.fechaIni) return false;
       }
 
       if (filtrosActivos.fechaFin && insp.fecha_hora) {
-        const fechaRegistro = new Date(insp.fecha_hora).toISOString().split('T')[0];
+        const fechaRegistro = String(insp.fecha_hora).slice(0, 10); // ya está en hora Lima: no pasar a UTC
         if (fechaRegistro > filtrosActivos.fechaFin) return false;
       }
 

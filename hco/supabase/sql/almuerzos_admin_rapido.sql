@@ -37,7 +37,7 @@ begin
          coalesce(jsonb_agg(jsonb_build_object(
            'id', p.id, 'empleadoId', e.id, 'nombre', e.nombre, 'dni', e.dni, 'foto', e.foto_url,
            'plato', p.plato, 'esAdicional', p.es_adicional,
-           'fecha', to_char(p.actualizado_en at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI:SS')
+           'fecha', to_char(p.actualizado_en, 'DD/MM/YYYY HH24:MI:SS')
          ) order by p.actualizado_en) filter (where p.id is not null), '[]'::jsonb)
     into v_res, v_lista
   from public.almuerzo_pedidos p

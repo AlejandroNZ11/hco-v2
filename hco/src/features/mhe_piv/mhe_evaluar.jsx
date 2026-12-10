@@ -751,7 +751,12 @@ function MheEvaluarContenido() {
           ...datosInspeccion,
           actualizado_por_id: currentUser.id,
           actualizado_por_nombre: currentUser.nombre,
-          actualizado_el: new Date().toISOString()
+          // Hora local de Lima sin zona, igual que fecha_hora y revisado_el
+          actualizado_el: (() => {
+            const d = new Date();
+            const p = (n) => String(n).padStart(2, '0');
+            return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+          })()
         };
         ['area_id', 'usuario_id', 'registrado_por_dni', 'registrado_por_nombre']
           .forEach((campo) => delete datosEdicion[campo]);

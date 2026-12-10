@@ -45,7 +45,7 @@ create table if not exists public.almuerzo_menu (
   nombre          text        not null,
   calorias        integer     not null,
   actualizado_por uuid        references public.empleados(id) on delete set null,
-  actualizado_en  timestamptz not null default now(),
+  actualizado_en  timestamp   not null default (now() at time zone 'America/Lima'),
   primary key (semana, dia, tipo),
   constraint almuerzo_menu_semana_lunes check (extract(isodow from semana) = 1),
   constraint almuerzo_menu_dia_valido   check (dia between 1 and 5),
@@ -60,7 +60,7 @@ create table if not exists public.almuerzo_config (
   fecha_activa           date,                    -- fecha del almuerzo que se está pidiendo
   actualizado_por        uuid        references public.empleados(id) on delete set null,
   actualizado_por_nombre text,
-  actualizado_en         timestamptz not null default now(),
+  actualizado_en         timestamp   not null default (now() at time zone 'America/Lima'),
   ultima_limpieza        date,
   constraint almuerzo_config_una_fila check (id = 1),
   constraint almuerzo_config_estado   check (estado in ('Activo', 'Inactivo')),
@@ -79,8 +79,8 @@ create table if not exists public.almuerzo_pedidos (
   plato          text        not null,
   es_adicional   boolean     not null default false,
   registrado_por uuid        references public.empleados(id) on delete set null,
-  creado_en      timestamptz not null default now(),
-  actualizado_en timestamptz not null default now(),
+  creado_en      timestamp   not null default (now() at time zone 'America/Lima'),
+  actualizado_en timestamp   not null default (now() at time zone 'America/Lima'),
   constraint almuerzo_pedidos_unico  unique (empleado_id, fecha),
   constraint almuerzo_pedidos_plato  check (plato in ('FONDO_1', 'FONDO_2', 'DIETA', 'ADICIONAL')),
   constraint almuerzo_pedidos_adicional check ((plato = 'ADICIONAL') = es_adicional),
@@ -292,7 +292,7 @@ as $$
     'diaActivo',     case when c.fecha_activa is null then '' else public.almuerzo_nombre_dia(c.fecha_activa) end,
     'semana',        public.almuerzo_semana_visible(c.fecha_activa),
     'actualizador',  coalesce(c.actualizado_por_nombre, '') ||
-                     ' (' || to_char(c.actualizado_en at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI:SS') || ')',
+                     ' (' || to_char(c.actualizado_en, 'DD/MM/YYYY HH24:MI:SS') || ')',
     'actualizadoEn', c.actualizado_en
   )
   from public.almuerzo_config c
@@ -315,7 +315,7 @@ begin
          fecha_activa           = p_fecha,
          actualizado_por        = p_quien,
          actualizado_por_nombre = p_quien_nombre,
-         actualizado_en         = now()
+         actualizado_en         = public.almuerzo_ahora()
    where id = 1;
 end;
 $$;
@@ -502,7 +502,7 @@ begin
   insert into public.almuerzo_pedidos (empleado_id, fecha, plato, registrado_por)
   values (v_uid, v_config.fecha_activa, v_plato, v_uid)
   on conflict (empleado_id, fecha) do update
-     set plato = excluded.plato, actualizado_en = now(), registrado_por = excluded.registrado_por
+     set plato = excluded.plato, actualizado_en = public.almuerzo_ahora(), registrado_por = excluded.registrado_por
    where not public.almuerzo_pedidos.es_adicional
   returning * into v_fila;
 
@@ -552,7 +552,7 @@ begin
          coalesce(jsonb_agg(jsonb_build_object(
            'id', p.id, 'empleadoId', e.id, 'nombre', e.nombre, 'dni', e.dni, 'foto', e.foto_url,
            'plato', p.plato, 'esAdicional', p.es_adicional,
-           'fecha', to_char(p.actualizado_en at time zone 'America/Lima', 'DD/MM/YYYY HH24:MI:SS')
+           'fecha', to_char(p.actualizado_en, 'DD/MM/YYYY HH24:MI:SS')
          ) order by p.actualizado_en) filter (where p.id is not null), '[]'::jsonb)
     into v_res, v_lista
   from public.almuerzo_pedidos p
@@ -714,10 +714,10 @@ begin
       v_nombre := trim(p_menu -> v_dias[i] ->> v_campos[j]);
       v_cal    := trim(p_menu -> v_dias[i] ->> v_cals[j])::int;
       insert into public.almuerzo_menu (semana, dia, tipo, nombre, calorias, actualizado_por, actualizado_en)
-      values (v_semana, i, v_tipos[j], left(v_nombre, 200), v_cal, auth.uid(), now())
+      values (v_semana, i, v_tipos[j], left(v_nombre, 200), v_cal, auth.uid(), public.almuerzo_ahora())
       on conflict (semana, dia, tipo) do update
         set nombre = excluded.nombre, calorias = excluded.calorias,
-            actualizado_por = excluded.actualizado_por, actualizado_en = now();
+            actualizado_por = excluded.actualizado_por, actualizado_en = public.almuerzo_ahora();
     end loop;
   end loop;
 

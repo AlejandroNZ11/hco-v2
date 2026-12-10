@@ -7,10 +7,99 @@ import {
   ordenarLineas,
   enRango,
   stockAs400,
+  preciosMaestro,
   mensajeErrorSql,
 } from '../../services/conciliacionService';
 
 const RESALTE_MS = 4000; // cuánto queda resaltada una fila que cambió en vivo
+const PRECIOS_FRESCOS_MS = 5 * 60 * 1000;
+
+// Precios del maestro compartidos entre pantallas (Conciliación ↔ Dashboard): se descargan una
+// vez (~7 000 SKU) y después solo se corrigen con los eventos en vivo.
+const cachePrecios = { mapa: null, en: 0 };
+
+/**
+ * Precios unitarios del maestro (Map SKU → precio), al día por eventos:
+ * - Tiempo real de ciclico_maestro: cada cambio se encola y se aplica en lote cada ~0,5 s
+ *   (una carga de 7 000 SKU llega como 7 000 eventos y se aplica en pocos lotes, sin descargar nada).
+ * - Evento local MAESTRO_ACTUALIZADO (este equipo editó el maestro) y reconexión: recarga en silencio.
+ */
+export function usePreciosMaestro({ enabled = true, onAviso } = {}) {
+  const [precios, setPrecios] = useState(() => cachePrecios.mapa || new Map());
+  const cola = useRef([]);
+  const timerCola = useRef(null);
+  const timerRecarga = useRef(null);
+  const avisoRef = useRef(onAviso);
+  useEffect(() => {
+    avisoRef.current = onAviso;
+  });
+
+  const cargar = useCallback(async ({ forzar = false } = {}) => {
+    if (!enabled || !navigator.onLine) return;
+    if (!forzar && cachePrecios.mapa && Date.now() - cachePrecios.en < PRECIOS_FRESCOS_MS) {
+      setPrecios(cachePrecios.mapa);
+      return;
+    }
+    try {
+      const mapa = await preciosMaestro();
+      cachePrecios.mapa = mapa;
+      cachePrecios.en = Date.now();
+      setPrecios(mapa);
+      if (mapa.faltaSql) avisoRef.current?.({ tipo: 'warn', texto: 'Falta correr supabase/sql/ciclico_maestro_precio.sql: aún no se usa el precio del maestro.' });
+    } catch (err) {
+      avisoRef.current?.({ tipo: 'warn', texto: `No se pudieron leer los precios del maestro: ${err.message || err}` });
+    }
+  }, [enabled]);
+
+  useEffect(() => {
+    const t = setTimeout(cargar, 0);
+    return () => clearTimeout(t);
+  }, [cargar]);
+
+  const recargarLuego = useCallback(() => {
+    clearTimeout(timerRecarga.current);
+    timerRecarga.current = setTimeout(() => cargar({ forzar: true }), 1200);
+  }, [cargar]);
+
+  const aplicarCola = useCallback(() => {
+    timerCola.current = null;
+    const lote = cola.current;
+    cola.current = [];
+    if (!lote.length || !cachePrecios.mapa) return; // aún no hay descarga base: la carga inicial ya los trae
+    const mapa = new Map(cachePrecios.mapa);
+    let cambio = false;
+    lote.forEach((c) => {
+      const sku = String((c.nuevo || c.anterior)?.sku_code || '').toUpperCase();
+      if (!sku) return;
+      const p = c.tipo === 'DELETE' ? null : Number(c.nuevo?.precio_unit);
+      if (p > 0) {
+        if (mapa.get(sku) !== p) {
+          mapa.set(sku, p);
+          cambio = true;
+        }
+      } else if (mapa.delete(sku)) cambio = true;
+    });
+    if (!cambio) return; // cambió la descripción, UM…: el precio sigue igual, no se recalcula nada
+    cachePrecios.mapa = mapa;
+    cachePrecios.en = Date.now();
+    setPrecios(mapa);
+  }, []);
+
+  const alCambiar = useCallback((c) => {
+    cola.current.push(c);
+    timerCola.current ??= setTimeout(aplicarCola, 500);
+  }, [aplicarCola]);
+
+  // Canal propio: si la tabla aún no está publicada en tiempo real, no afecta el de la conciliación
+  const estado = useSupabaseRealtime(['ciclico_maestro'], alCambiar, { enabled, onReconectar: recargarLuego });
+  useEffect(() => escuchar(EVENTOS.MAESTRO_ACTUALIZADO, recargarLuego), [recargarLuego]);
+  useEffect(() => () => {
+    clearTimeout(timerCola.current);
+    clearTimeout(timerRecarga.current);
+  }, []);
+
+  return { precios, estadoPrecios: estado, recargarPrecios: () => cargar({ forzar: true }) };
+}
 
 /**
  * Datos de la conciliación (líneas WMS + stock AS400) del rango de días, al día en tiempo real.

@@ -15,6 +15,7 @@ import {
   descargarPlantillaMaestro,
   exportarMaestro,
   formatearFechaHora,
+  precioMaestro,
 } from '../../services/ciclicoService';
 import { useNetwork } from '../../hooks/useNetwork';
 import './ciclico.css';
@@ -37,14 +38,21 @@ const ESTADO_PREVIA = {
 };
 
 const incompleto = (m) => !m.sku_um || !(Number(m.sku_fac) > 0);
+const sinPrecio = (m) => !(Number(m.precio_unit) > 0);
 const valorFactor = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
+const soles = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 6 }));
+
+const CAMPOS_HISTORIAL = {
+  descripcion: 'Descripción', um: 'UM', factor: 'Factor', precio: 'Precio', negocio: 'Negocio', negocio_desc: 'Desc. negocio', commodity: 'Commodity',
+};
 
 /** Celda de la previsualización: si el valor cambia muestra "antes → ahora". */
-function CeldaCambio({ fila, campo, valor }) {
-  if (!fila.cambios.includes(campo)) return <>{valor || (fila.antes ? <span className="cc-gris">{valorFactor(fila.antes[campo]) || '—'}</span> : '—')}</>;
+function CeldaCambio({ fila, campo, valor, formato = valorFactor }) {
+  const vacio = valor === null || valor === undefined || valor === '';
+  if (!fila.cambios.includes(campo)) return <>{!vacio ? formato(valor) : fila.antes ? <span className="cc-gris">{formato(fila.antes[campo]) || '—'}</span> : '—'}</>;
   return (
     <span className="cc-cambio">
-      <s>{valorFactor(fila.antes[campo]) || '—'}</s> → <b>{valor}</b>
+      <s>{formato(fila.antes[campo]) || '—'}</s> → <b>{formato(valor)}</b>
     </span>
   );
 }
@@ -56,6 +64,10 @@ function ModalSku({ sku, onCerrar, onGuardado }) {
     descripcion: sku?.sku_desc || '',
     um: sku?.sku_um || '',
     factor: valorFactor(sku?.sku_fac),
+    precio: valorFactor(sku?.precio_unit),
+    negocio: sku?.negocio || '',
+    negocioDesc: sku?.negocio_desc || '',
+    commodity: sku?.commodity || '',
   });
   const [errores, setErrores] = useState({});
   const [guardando, setGuardando] = useState(false);
@@ -71,8 +83,19 @@ function ModalSku({ sku, onCerrar, onGuardado }) {
     const fac = Number(String(d.factor).replace(',', '.'));
     if (!String(d.factor).trim()) e.factor = 'Requerido';
     else if (!Number.isFinite(fac) || fac <= 0) e.factor = 'Número mayor a 0';
+    // Poka-yoke: precio opcional, pero si se escribe debe ser un número > 0
+    const precio = precioMaestro(d.precio);
+    if (Number.isNaN(precio)) e.precio = 'No es un número';
+    else if (precio === -1) e.precio = 'Debe ser mayor a 0';
+    ['negocio', 'negocioDesc', 'commodity'].forEach((k) => {
+      if (d[k].trim().length > 150) e[k] = 'Máximo 150 caracteres';
+    });
     setErrores(e);
     if (Object.keys(e).length || guardando) return;
+    if (precio !== null && Number(sku?.precio_unit) > 0) {
+      const v = Math.abs(precio - Number(sku.precio_unit)) / Number(sku.precio_unit);
+      if (v > 0.5 && !window.confirm(`El precio cambia de S/ ${soles(sku.precio_unit)} a S/ ${soles(precio)} (${Math.round(v * 100)}%).\n¿Es correcto?`)) return;
+    }
     setGuardando(true);
     setError('');
     try {
@@ -106,6 +129,10 @@ function ModalSku({ sku, onCerrar, onGuardado }) {
           {campo('descripcion', 'Descripción', { autoFocus: !nuevo }, true)}
           {campo('um', 'UM', { onChange: (e) => set('um', e.target.value.toUpperCase()), placeholder: 'CJ, UND, PAQ…' })}
           {campo('factor', 'Factor', { inputMode: 'decimal', placeholder: '12' })}
+          {campo('precio', 'Precio unitario (S/)', { inputMode: 'decimal', placeholder: 'Opcional · 12.50' })}
+          {campo('negocio', 'Negocio', { placeholder: 'Opcional' })}
+          {campo('negocioDesc', 'Descripción negocio', { placeholder: 'Opcional' }, true)}
+          {campo('commodity', 'Commodity', { placeholder: 'Opcional' }, true)}
           {error && <div className="cc-aviso error full" style={{ margin: 0 }}>{error}</div>}
         </div>
         <div className="cc-modal-foot">
@@ -124,11 +151,15 @@ function ModalHistorial({ sku, onCerrar }) {
     historialSku(sku.sku_code).then(setFilas).catch((e) => setError(e.message || 'No se pudo leer el historial.'));
   }, [sku.sku_code]);
   const resumen = (h) => {
-    if (h.accion === 'ALTA') return `${h.despues?.descripcion} · ${h.despues?.um || '—'} · factor ${valorFactor(h.despues?.factor) || '—'}`;
+    const fmt = (k, v) => (k === 'precio' ? soles(v) : valorFactor(v));
+    if (h.accion === 'ALTA') {
+      return `${h.despues?.descripcion} · ${h.despues?.um || '—'} · factor ${valorFactor(h.despues?.factor) || '—'}` +
+        (h.despues?.precio ? ` · S/ ${soles(h.despues.precio)}` : '');
+    }
     if (h.accion === 'BAJA') return 'SKU eliminado';
-    return ['descripcion', 'um', 'factor']
+    return Object.keys(CAMPOS_HISTORIAL)
       .filter((k) => valorFactor(h.antes?.[k]) !== valorFactor(h.despues?.[k]))
-      .map((k) => `${{ descripcion: 'Descripción', um: 'UM', factor: 'Factor' }[k]}: ${valorFactor(h.antes?.[k]) || '—'} → ${valorFactor(h.despues?.[k]) || '—'}`)
+      .map((k) => `${CAMPOS_HISTORIAL[k]}: ${fmt(k, h.antes?.[k]) || '—'} → ${fmt(k, h.despues?.[k]) || '—'}`)
       .join(' · ');
   };
   return (
@@ -189,7 +220,9 @@ function Contenido() {
     if (!navigator.onLine) return;
     setCargando(true);
     try {
-      setMaestro(await listarMaestro());
+      const lista = await listarMaestro();
+      setMaestro(lista);
+      if (lista.sinPrecioSql) setAviso({ tipo: 'warn', texto: 'Falta correr supabase/sql/ciclico_maestro_precio.sql en Supabase: aún no se ven precio, negocio ni commodity.' });
     } catch (err) {
       setAviso({ tipo: 'error', texto: err.message || 'No se pudo leer el maestro.' });
     } finally {
@@ -208,6 +241,7 @@ function Contenido() {
     return {
       TODOS: l.length,
       INCOMPLETOS: l.filter(incompleto).length,
+      SIN_PRECIO: l.filter(sinPrecio).length,
       HOY: l.filter((m) => m.updated_at && new Date(m.updated_at).toDateString() === hoy).length,
     };
   }, [maestro, hoy]);
@@ -216,8 +250,9 @@ function Contenido() {
     const q = texto.trim().toLowerCase();
     return (maestro || []).filter((m) => {
       if (filtro === 'INCOMPLETOS' && !incompleto(m)) return false;
+      if (filtro === 'SIN_PRECIO' && !sinPrecio(m)) return false;
       if (filtro === 'HOY' && !(m.updated_at && new Date(m.updated_at).toDateString() === hoy)) return false;
-      return !q || `${m.sku_code} ${m.sku_desc} ${m.sku_um || ''}`.toLowerCase().includes(q);
+      return !q || `${m.sku_code} ${m.sku_desc} ${m.sku_um || ''} ${m.negocio || ''} ${m.negocio_desc || ''} ${m.commodity || ''}`.toLowerCase().includes(q);
     });
   }, [maestro, texto, filtro, hoy]);
 
@@ -227,16 +262,22 @@ function Contenido() {
 
   // ---------- Previsualización del Excel ----------
   const conteoPrevia = useMemo(() => {
-    const c = { TODAS: 0, NUEVO: 0, CAMBIO: 0, IGUAL: 0, INVALIDA: 0, DUPLICADA: 0, elegidas: 0 };
+    const c = { TODAS: 0, NUEVO: 0, CAMBIO: 0, IGUAL: 0, INVALIDA: 0, DUPLICADA: 0, ALERTA: 0, elegidas: 0 };
     (previa?.filas || []).forEach((f) => {
       c.TODAS++;
       c[f.status]++;
+      if (f.alerta) c.ALERTA++;
       if (f.subir) c.elegidas++;
     });
     return c;
   }, [previa]);
   const filasPrevia = useMemo(
-    () => (previa ? (filtroPrevia === 'TODAS' ? previa.filas : previa.filas.filter((f) => f.status === filtroPrevia)) : []),
+    () => {
+      if (!previa) return [];
+      if (filtroPrevia === 'TODAS') return previa.filas;
+      if (filtroPrevia === 'ALERTA') return previa.filas.filter((f) => f.alerta);
+      return previa.filas.filter((f) => f.status === filtroPrevia);
+    },
     [previa, filtroPrevia],
   );
 
@@ -249,13 +290,21 @@ function Contenido() {
     try {
       const actual = await listarMaestro();
       setMaestro(actual);
-      const filas = (await analizarMaestroExcel(file, actual)).map((f) => ({ ...f, subir: f.status === 'NUEVO' || f.status === 'CAMBIO' }));
-      setPrevia({ archivo: file.name, filas });
+      const analisis = await analizarMaestroExcel(file, actual);
+      // Poka-yoke: los cambios de precio sospechosos (±50 %) quedan sin marcar hasta que se revisen
+      const filas = analisis.map((f) => ({ ...f, subir: (f.status === 'NUEVO' || f.status === 'CAMBIO') && !f.alerta }));
+      setPrevia({ archivo: file.name, filas, columnas: analisis.columnas });
       const c = (s) => filas.filter((f) => f.status === s).length;
-      setFiltroPrevia(c('CAMBIO') ? 'CAMBIO' : 'TODAS');
+      const alertas = filas.filter((f) => f.alerta).length;
+      setFiltroPrevia(alertas ? 'ALERTA' : c('CAMBIO') ? 'CAMBIO' : 'TODAS');
+      const faltan = Object.entries({ precio: 'Precio unitario', negocio: 'Negocio', negocioDesc: 'Descripción negocio', commodity: 'Commodity' })
+        .filter(([k]) => !analisis.columnas[k])
+        .map(([, t]) => t);
       setAviso({
-        tipo: c('NUEVO') + c('CAMBIO') ? 'ok' : 'warn',
-        texto: `${file.name}: ${c('NUEVO')} nuevo(s) · ${c('CAMBIO')} con cambios · ${c('IGUAL')} sin cambios · ${c('INVALIDA')} inválida(s) · ${c('DUPLICADA')} repetida(s).`,
+        tipo: alertas ? 'warn' : c('NUEVO') + c('CAMBIO') ? 'ok' : 'warn',
+        texto: `${file.name}: ${c('NUEVO')} nuevo(s) · ${c('CAMBIO')} con cambios · ${c('IGUAL')} sin cambios · ${c('INVALIDA')} inválida(s) · ${c('DUPLICADA')} repetida(s).` +
+          (alertas ? ` ${alertas} con cambio de precio mayor a ±50 %: quedaron SIN marcar, revíselos.` : '') +
+          (faltan.length ? ` El archivo no trae: ${faltan.join(', ')} (se conserva lo que ya tenía cada SKU).` : ''),
       });
     } catch (err) {
       setAviso({ tipo: 'error', texto: err.message || 'No se pudo leer el archivo.' });
@@ -275,10 +324,18 @@ function Contenido() {
     if (!elegidas.length) return;
     const nuevos = elegidas.filter((f) => f.status === 'NUEVO').length;
     const cambios = elegidas.length - nuevos;
-    if (!window.confirm(`Se agregarán ${nuevos} SKU nuevo(s) y se actualizarán ${cambios} SKU existente(s).\nLos SKU sin cambios no se tocan. ¿Continuar?`)) return;
+    const precios = elegidas.filter((f) => f.cambios.includes('precio') || (f.status === 'NUEVO' && f.precio)).length;
+    const alertas = elegidas.filter((f) => f.alerta).length;
+    if (!window.confirm(
+      `Se agregarán ${nuevos} SKU nuevo(s) y se actualizarán ${cambios} SKU existente(s).\n` +
+      `${precios} SKU con precio nuevo o distinto.` + (alertas ? `\n⚠ ${alertas} con cambio de precio mayor a ±50 %.` : '') +
+      '\nLos SKU sin cambios no se tocan. ¿Continuar?',
+    )) return;
     setOcupado('Subiendo al maestro…');
     try {
-      const r = await subirMaestro(elegidas);
+      const r = await subirMaestro(elegidas, {
+        onProgreso: (n, total) => setOcupado(`Subiendo al maestro… ${n.toLocaleString('es-PE')} de ${total.toLocaleString('es-PE')}`),
+      });
       setPrevia(null);
       setAviso({ tipo: 'ok', texto: `Maestro actualizado: ${r.nuevos} nuevo(s), ${r.actualizados} actualizado(s).` + (r.sin_cambios ? ` ${r.sin_cambios} ya estaban iguales.` : '') });
       await cargar();
@@ -321,8 +378,10 @@ function Contenido() {
         </div>
         <h1>Maestro de SKU</h1>
         <p>
-          Descripción, UM y factor de cada SKU (se usan en <b>Agregar línea</b>). Edite uno a uno o suba un Excel con{' '}
-          <b>SKU, Descripción, UM, Factor</b>: antes de subir verá cuáles son nuevos, cuáles cambian y cuáles quedan igual.
+          Descripción, UM y factor de cada SKU (se usan en <b>Agregar línea</b>) y su <b>precio unitario</b> (el Dashboard valorizado lo usa
+          cuando el AS400 no trae valor). Edite uno a uno o suba un Excel con{' '}
+          <b>SKU, Descripción, UM, Factor, Precio unitario, Negocio, Descripción negocio, Commodity</b>: antes de subir verá cuáles son nuevos,
+          cuáles cambian y cuáles quedan igual.
         </p>
       </section>
 
@@ -350,6 +409,7 @@ function Contenido() {
             {[
               ['TODAS', 'Filas', '#0f4c81', '#e0ecf8'],
               ...['NUEVO', 'CAMBIO', 'IGUAL', 'INVALIDA', 'DUPLICADA'].map((k) => [k, ESTADO_PREVIA[k].texto, ESTADO_PREVIA[k].color, ESTADO_PREVIA[k].fondo]),
+              ...(conteoPrevia.ALERTA ? [['ALERTA', 'Revisar precio ±50 %', '#9a3412', '#ffedd5']] : []),
             ].map(([k, t, color, fondo]) => (
               <div key={k} className={`cc-kpi ${filtroPrevia === k ? 'activo' : ''}`} style={{ color, background: fondo }} onClick={() => setFiltroPrevia(k)} role="button" tabIndex={0}>
                 <span>{t}</span>
@@ -361,6 +421,7 @@ function Contenido() {
             <div className="cc-paginacion">
               <span className="cc-contador">
                 Archivo <b>{previa.archivo}</b> · Se subirán <b>{conteoPrevia.elegidas}</b> SKU (los marcados). Sin cambios, inválidas y repetidas no se suben.
+                {conteoPrevia.ALERTA > 0 && <> Los <b>{conteoPrevia.ALERTA}</b> con cambio de precio mayor a ±50 % están sin marcar: márquelos solo si son correctos.</>}
               </span>
               <span className="cc-pag-controles">
                 <button type="button" className="cc-btn secundario" onClick={() => setPrevia(null)} disabled={!!ocupado}><FaTimes /> Cancelar</button>
@@ -381,16 +442,20 @@ function Contenido() {
                     <th>Descripción</th>
                     <th>UM</th>
                     <th>Factor</th>
+                    <th>Precio (S/)</th>
+                    <th>Negocio</th>
+                    <th>Desc. negocio</th>
+                    <th>Commodity</th>
                     <th>Observación</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {!filasPrevia.length && <tr><td colSpan={8} className="vacio">No hay filas con este estado.</td></tr>}
+                  {!filasPrevia.length && <tr><td colSpan={12} className="vacio">No hay filas con este estado.</td></tr>}
                   {filasPrevia.slice(0, MAX_PREVIA).map((f) => {
                     const e = ESTADO_PREVIA[f.status];
                     const subible = f.status === 'NUEVO' || f.status === 'CAMBIO';
                     return (
-                      <tr key={f.uid} className={e.clase}>
+                      <tr key={f.uid} className={f.alerta ? 'fila-cambio cc-alerta-precio' : e.clase}>
                         <td><input type="checkbox" checked={!!f.subir} disabled={!subible} onChange={(ev) => marcar(f.uid, ev.target.checked)} /></td>
                         <td>{f.filaExcel}</td>
                         <td><span className="cc-estado" style={{ color: e.color, background: e.fondo }}>{e.texto}</span></td>
@@ -398,7 +463,14 @@ function Contenido() {
                         <td className="izq"><CeldaCambio fila={f} campo="descripcion" valor={f.descripcion} /></td>
                         <td><CeldaCambio fila={f} campo="um" valor={f.um} /></td>
                         <td><CeldaCambio fila={f} campo="factor" valor={f.factor} /></td>
-                        <td className="izq" style={{ fontSize: 11, minWidth: 160 }}>{f.motivos.join(' · ')}</td>
+                        <td className="der"><CeldaCambio fila={f} campo="precio" valor={f.precio} formato={soles} /></td>
+                        <td><CeldaCambio fila={f} campo="negocio" valor={f.negocio} /></td>
+                        <td className="izq"><CeldaCambio fila={f} campo="negocioDesc" valor={f.negocioDesc} /></td>
+                        <td><CeldaCambio fila={f} campo="commodity" valor={f.commodity} /></td>
+                        <td className="izq" style={{ fontSize: 11, minWidth: 160 }}>
+                          {f.motivos.join(' · ')}
+                          {f.avisos.length > 0 && <span style={{ color: f.alerta ? '#9a3412' : '#b45309', fontWeight: f.alerta ? 800 : 600 }}>{f.motivos.length ? ' · ' : ''}{f.avisos.join(' · ')}</span>}
+                        </td>
                       </tr>
                     );
                   })}
@@ -413,6 +485,7 @@ function Contenido() {
             {[
               ['TODOS', 'SKU en maestro', '#0f4c81', '#e0ecf8'],
               ['INCOMPLETOS', 'Sin UM o factor', '#b91c1c', '#fee2e2'],
+              ['SIN_PRECIO', 'Sin precio unitario', '#9a3412', '#ffedd5'],
               ['HOY', 'Cambiados hoy', '#15803d', '#dcfce7'],
             ].map(([k, t, color, fondo]) => (
               <div key={k} className={`cc-kpi ${filtro === k ? 'activo' : ''}`} style={{ color, background: fondo }} onClick={() => { setFiltro(k); setPagina(1); }} role="button" tabIndex={0}>
@@ -425,7 +498,7 @@ function Contenido() {
             <div className="cc-filtros" style={{ marginBottom: 10 }}>
               <div className="cc-campo">
                 <label>Buscar</label>
-                <input type="text" placeholder="SKU, descripción o UM…" value={texto} onChange={(e) => { setTexto(e.target.value); setPagina(1); }} />
+                <input type="text" placeholder="SKU, descripción, UM, negocio o commodity…" value={texto} onChange={(e) => { setTexto(e.target.value); setPagina(1); }} />
               </div>
             </div>
             <div className="cc-paginacion">
@@ -444,6 +517,10 @@ function Contenido() {
                     <th>Descripción</th>
                     <th>UM</th>
                     <th>Factor</th>
+                    <th>Precio (S/)</th>
+                    <th>Negocio</th>
+                    <th>Desc. negocio</th>
+                    <th>Commodity</th>
                     <th>Origen</th>
                     <th>Actualizado</th>
                     <th>Por</th>
@@ -451,8 +528,8 @@ function Contenido() {
                   </tr>
                 </thead>
                 <tbody>
-                  {maestro === null && <tr><td colSpan={8} className="vacio">{online ? 'Cargando maestro…' : 'Sin internet: no se puede leer el maestro.'}</td></tr>}
-                  {maestro !== null && !visibles.length && <tr><td colSpan={8} className="vacio">No hay SKU con estos filtros.</td></tr>}
+                  {maestro === null && <tr><td colSpan={12} className="vacio">{online ? 'Cargando maestro…' : 'Sin internet: no se puede leer el maestro.'}</td></tr>}
+                  {maestro !== null && !visibles.length && <tr><td colSpan={12} className="vacio">No hay SKU con estos filtros.</td></tr>}
                   {visibles.map((m) => {
                     const o = ORIGEN[m.origen];
                     return (
@@ -461,6 +538,10 @@ function Contenido() {
                         <td className="izq">{m.sku_desc}</td>
                         <td>{m.sku_um || <span className="cc-falta">Falta</span>}</td>
                         <td>{Number(m.sku_fac) > 0 ? m.sku_fac : <span className="cc-falta">Falta</span>}</td>
+                        <td className="der">{sinPrecio(m) ? <span className="cc-gris">—</span> : soles(m.precio_unit)}</td>
+                        <td>{m.negocio || <span className="cc-gris">—</span>}</td>
+                        <td className="izq">{m.negocio_desc || <span className="cc-gris">—</span>}</td>
+                        <td>{m.commodity || <span className="cc-gris">—</span>}</td>
                         <td>{o ? <span className="cc-estado" style={{ color: o.color, background: o.fondo }}>{o.texto}</span> : '—'}</td>
                         <td>{formatearFechaHora(m.updated_at)}</td>
                         <td>{m.updated_by_nombre || '—'}</td>

@@ -2,7 +2,7 @@ import { supabase } from '../config/supabaseClient';
 import { localDb } from './localDb';
 import { sincronizarTabla } from './syncIncremental';
 import { estaFresco } from './cacheConsultas';
-import { emitir } from './eventBus';
+import { emitir, EVENTOS } from './eventBus';
 
 /**
  * CONTEO CÍCLICO
@@ -463,7 +463,9 @@ export async function descargarPlantillaCiclico() {
 // Maestro de SKU (pantalla "Maestro SKU" y "Agregar línea")
 // ---------------------------------------------------------------------------------------------
 const COLUMNAS_MAESTRO = 'sku_code, sku_desc, sku_um, sku_fac, updated_at';
-const COLUMNAS_MAESTRO_ADMIN = `${COLUMNAS_MAESTRO}, origen, updated_by_nombre`;
+const COLUMNAS_MAESTRO_TRAZA = `${COLUMNAS_MAESTRO}, origen, updated_by_nombre`;
+const COLUMNAS_MAESTRO_ADMIN = `${COLUMNAS_MAESTRO_TRAZA}, precio_unit, negocio, negocio_desc, commodity`;
+const MAX_TEXTO_MAESTRO = 150;
 
 /** Factor del maestro como número (> 0) o null. */
 const factorMaestro = (v) => {
@@ -474,21 +476,48 @@ const factorMaestro = (v) => {
 };
 const mismoFactor = (a, b) => (a === null || a === undefined || a === '' ? null : Number(a)) === (b === null || b === undefined || b === '' ? null : Number(b));
 
+/**
+ * Precio unitario: número > 0. Acepta 1,234.50 / 1.234,50 / S/ 12.5 / celdas numéricas de Excel.
+ * null = vacío · NaN = no es un número válido · -1 = es 0 o negativo.
+ */
+export const precioMaestro = (v) => {
+  let n;
+  if (typeof v === 'number') n = v;
+  else {
+    let t = texto(v).replace(/^s\/\.?/i, '').replace(/\s/g, '');
+    if (!t) return null;
+    if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, '');
+    else if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, '').replace(',', '.');
+    else t = t.replace(',', '.');
+    if (!/^-?\d+(\.\d+)?$/.test(t)) return NaN;
+    n = Number(t);
+  }
+  if (!Number.isFinite(n)) return NaN;
+  return n > 0 ? Math.round(n * 1e6) / 1e6 : -1;
+};
+const precioValido = (p) => p !== null && !Number.isNaN(p) && p > 0;
+/** Texto opcional del maestro (negocio, commodity…): sin ".0" que deja Excel en los números. */
+const textoMaestro = (v) => texto(v).replace(/^(\d+)\.0+$/, '$1');
+/** SKU que Excel convirtió a notación científica (7.503E+09): ya perdió dígitos, no se puede usar. */
+const esNotacionCientifica = (c) => /^[\d.]+E\+?\d+$/i.test(c);
+
 /** Lista completa del maestro desde el servidor (solo admin; la pantalla necesita internet). */
 export async function listarMaestro() {
   const filas = [];
-  let columnas = COLUMNAS_MAESTRO_ADMIN;
+  // Si aún no se corrió el SQL nuevo se lista con menos columnas (sin precio / sin trazabilidad)
+  const opciones = [COLUMNAS_MAESTRO_ADMIN, COLUMNAS_MAESTRO_TRAZA, COLUMNAS_MAESTRO];
+  let columnas = opciones.shift();
   for (let desde = 0; ; desde += 1000) {
     let { data, error } = await supabase.from(TABLA_MAESTRO).select(columnas).order('sku_code').range(desde, desde + 999);
-    if (error && columnas !== COLUMNAS_MAESTRO && /origen|updated_by_nombre/.test(error.message || '')) {
-      // Aún no se corrió ciclico_maestro_sku.sql: se lista sin trazabilidad
-      columnas = COLUMNAS_MAESTRO;
+    while (error && opciones.length && /origen|updated_by_nombre|precio_unit|negocio|commodity|column/i.test(error.message || '')) {
+      columnas = opciones.shift();
       ({ data, error } = await supabase.from(TABLA_MAESTRO).select(columnas).order('sku_code').range(desde, desde + 999));
     }
     if (error) throw error;
     filas.push(...(data || []));
     if (!data || data.length < 1000) break;
   }
+  filas.sinPrecioSql = columnas !== COLUMNAS_MAESTRO_ADMIN;
   // De paso deja al día la copia local que usa "Agregar línea" sin internet
   await localDb.ciclico_maestro.bulkPut(filas.map(({ sku_code, sku_desc, sku_um, sku_fac, updated_at }) => ({ sku_code, sku_desc, sku_um, sku_fac, updated_at })));
   return filas;
@@ -499,7 +528,18 @@ const errorSqlFaltante = (err) =>
     ? new Error('Falta correr supabase/sql/ciclico_maestro_sku.sql en Supabase (SQL Editor).')
     : err;
 
-export async function guardarSkuMaestro({ codigo, descripcion, um, factor }, { nuevo = false } = {}) {
+const errorSqlPrecio = (err) =>
+  /could not find the function|does not exist|schema cache|precio_unit|p_precio/i.test(err?.message || '')
+    ? new Error('Falta correr supabase/sql/ciclico_maestro_precio.sql en Supabase (SQL Editor).')
+    : err;
+
+/** Precio como texto con punto decimal para el servidor ('' = sin precio). */
+const precioTexto = (v) => {
+  const p = precioMaestro(v);
+  return precioValido(p) ? String(p) : '';
+};
+
+export async function guardarSkuMaestro({ codigo, descripcion, um, factor, precio, negocio, negocioDesc, commodity }, { nuevo = false } = {}) {
   try {
     const res = await rpc('ciclico_guardar_sku', {
       p_codigo: texto(codigo).toUpperCase(),
@@ -507,11 +547,16 @@ export async function guardarSkuMaestro({ codigo, descripcion, um, factor }, { n
       p_um: texto(um).toUpperCase(),
       p_factor: texto(factor),
       p_nuevo: nuevo,
+      p_precio: precioTexto(precio),
+      p_negocio: textoMaestro(negocio),
+      p_negocio_desc: textoMaestro(negocioDesc),
+      p_commodity: textoMaestro(commodity),
     });
+    emitir(EVENTOS.MAESTRO_ACTUALIZADO, { codigos: [texto(codigo).toUpperCase()] });
     await refrescarMaestro();
     return res;
   } catch (err) {
-    throw errorSqlFaltante(err);
+    throw errorSqlPrecio(err);
   }
 }
 
@@ -519,6 +564,7 @@ export async function eliminarSkuMaestro(codigo) {
   try {
     await rpc('ciclico_eliminar_sku', { p_codigo: codigo });
     await localDb.ciclico_maestro.delete(codigo);
+    emitir(EVENTOS.MAESTRO_ACTUALIZADO, { codigos: [codigo] });
   } catch (err) {
     throw errorSqlFaltante(err);
   }
@@ -536,45 +582,94 @@ export async function historialSku(codigo) {
   return data || [];
 }
 
+// Encabezados del maestro: además de tildes y puntos, se ignoran "(S/)", "/", "_", "-"…
+const encMaestro = (h) => encabezado(h).replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+const ALIAS_MAESTRO = {
+  codigo: [...ALIAS.codigo, 'codigo sku', 'cod sku'],
+  descripcion: [...ALIAS.descripcion, 'descripcion sku', 'desc sku', 'descripcion articulo'],
+  um: [...ALIAS.um],
+  factor: [...ALIAS.factor],
+  precio: ['precio unitario', 'precio', 'precio unit', 'p unitario', 'precio x uno', 'precio por uno', 'valor unitario', 'costo unitario', 'valorizado por uno', 'precio unitario s', 'precio s'],
+  negocio: ['negocio', 'cod negocio', 'codigo negocio', 'id negocio'],
+  negocioDesc: ['descripcion negocio', 'desc negocio', 'nombre negocio', 'negocio descripcion', 'descripcion del negocio'],
+  commodity: ['commodity', 'comoditi', 'comodity', 'commoditi', 'comoditie', 'commodities', 'comodities'],
+};
+const CAMPOS_TEXTO = ['negocio', 'negocioDesc', 'commodity'];
+const ETIQUETA_MAESTRO = { negocio: 'Negocio', negocioDesc: 'Descripción negocio', commodity: 'Commodity' };
+/** Variación de precio que se considera sospechosa (posible error de digitación): ±50 %. */
+export const ALERTA_PRECIO = 0.5;
+
+/** Valores del SKU en el maestro, con los mismos nombres de campo que la fila del Excel. */
+const valoresMaestro = (m) => ({
+  descripcion: m.sku_desc,
+  um: m.sku_um || '',
+  factor: m.sku_fac ?? '',
+  precio: m.precio_unit ?? '',
+  negocio: m.negocio || '',
+  negocioDesc: m.negocio_desc || '',
+  commodity: m.commodity || '',
+});
+
 /**
  * Lee el Excel del maestro y lo compara con el maestro actual.
- * status: NUEVO · CAMBIO (cambia descripción, UM o factor) · IGUAL · INVALIDA · DUPLICADA (el SKU
- * se repite en el archivo: vale la última fila). UM o factor vacíos conservan el valor actual.
+ * Columnas: SKU, Descripción, UM, Factor, Precio unitario, Negocio, Descripción negocio, Commodity
+ * (las 4 últimas son opcionales: un Excel con el formato antiguo sigue funcionando).
+ * status: NUEVO · CAMBIO · IGUAL · INVALIDA · DUPLICADA (el SKU se repite en el archivo: vale la
+ * última fila). Un campo opcional vacío conserva el valor actual.
+ * alerta: el precio cambia más de ±50 % → queda SIN marcar para que se revise antes de subir.
  */
 export async function analizarMaestroExcel(archivo, maestro) {
   const matriz = await leerMatriz(archivo);
   let col = null;
   let filaEnc = -1;
   for (let i = 0; i < Math.min(15, matriz.length); i++) {
-    const enc = matriz[i].map(encabezado);
-    const c = {
-      codigo: enc.findIndex((h) => ALIAS.codigo.includes(h)),
-      descripcion: enc.findIndex((h) => ALIAS.descripcion.includes(h)),
-      um: enc.findIndex((h) => ALIAS.um.includes(h)),
-      factor: enc.findIndex((h) => ALIAS.factor.includes(h)),
-    };
+    const enc = matriz[i].map(encMaestro);
+    const c = Object.fromEntries(Object.entries(ALIAS_MAESTRO).map(([k, al]) => [k, enc.findIndex((h) => al.includes(h))]));
     if (c.codigo >= 0 && c.descripcion >= 0) {
       col = c;
       filaEnc = i;
       break;
     }
   }
-  if (!col) throw new Error('El maestro debe tener las columnas: SKU (o Código), Descripción, UM, Factor.');
+  if (!col) throw new Error('El maestro debe tener las columnas: SKU, Descripción, UM, Factor, Precio unitario, Negocio, Descripción negocio, Commodity.');
+  const columnas = {
+    precio: col.precio >= 0,
+    negocio: col.negocio >= 0,
+    negocioDesc: col.negocioDesc >= 0,
+    commodity: col.commodity >= 0,
+  };
+  const val = (r, k) => (col[k] >= 0 ? r[col[k]] : '');
 
   const actual = new Map((maestro || []).map((m) => [m.sku_code, m]));
   const filas = [];
   const ultima = new Map();
   for (let i = filaEnc + 1; i < matriz.length; i++) {
     const r = matriz[i];
-    const codigo = texto(r[col.codigo]).replace(/\.0+$/, '').toUpperCase();
-    const descripcion = texto(r[col.descripcion]);
-    const um = col.um >= 0 ? texto(r[col.um]).toUpperCase() : '';
-    const factorTxt = col.factor >= 0 ? texto(r[col.factor]) : '';
-    if (!codigo && !descripcion && !um && !factorTxt) continue;
-    const f = { uid: `m${i}`, filaExcel: i + 1, codigo, descripcion, um, factor: factorTxt, motivos: [], cambios: [], status: '' };
+    const codigo = texto(val(r, 'codigo')).replace(/\.0+$/, '').toUpperCase();
+    const descripcion = texto(val(r, 'descripcion'));
+    const um = texto(val(r, 'um')).toUpperCase();
+    const factorTxt = texto(val(r, 'factor'));
+    const precioCelda = val(r, 'precio');
+    const precioNum = precioMaestro(precioCelda);
+    const extra = Object.fromEntries(CAMPOS_TEXTO.map((k) => [k, textoMaestro(val(r, k))]));
+    if (!codigo && !descripcion && !um && !factorTxt && precioNum === null && CAMPOS_TEXTO.every((k) => !extra[k])) continue;
+    const f = {
+      uid: `m${i}`, filaExcel: i + 1, codigo, descripcion, um, factor: factorTxt,
+      precio: precioValido(precioNum) ? precioNum : null, ...extra,
+      motivos: [], avisos: [], cambios: [], status: '', alerta: false,
+    };
+    // Poka-yokes: lo que no se puede leer bien no se sube
     if (!codigo) f.motivos.push('Falta el SKU');
+    else if (esNotacionCientifica(codigo)) f.motivos.push(`SKU en notación científica (${codigo}): formatee la columna como Texto`);
+    else if (/\s/.test(codigo)) f.motivos.push('El SKU tiene espacios');
     if (!descripcion) f.motivos.push('Falta la descripción');
     if (Number.isNaN(factorMaestro(factorTxt))) f.motivos.push(`Factor inválido: "${factorTxt}"`);
+    if (Number.isNaN(precioNum)) f.motivos.push(`Precio no es un número: "${texto(precioCelda)}"`);
+    else if (precioNum === -1) f.motivos.push(`Precio debe ser mayor a 0: "${texto(precioCelda)}"`);
+    if (descripcion.length > 250) f.motivos.push('Descripción muy larga (máx. 250)');
+    CAMPOS_TEXTO.forEach((k) => {
+      if (f[k].length > MAX_TEXTO_MAESTRO) f.motivos.push(`${ETIQUETA_MAESTRO[k]} muy largo (máx. ${MAX_TEXTO_MAESTRO})`);
+    });
     if (f.motivos.length) f.status = 'INVALIDA';
     filas.push(f);
     if (!f.status) {
@@ -592,56 +687,132 @@ export async function analizarMaestroExcel(archivo, maestro) {
     const fac = factorMaestro(f.factor);
     if (!m) {
       f.status = 'NUEVO';
-      if (!f.um) f.motivos.push('Sin UM: no servirá para "Agregar línea"');
-      if (fac === null) f.motivos.push('Sin factor: no servirá para "Agregar línea"');
+      if (!f.um) f.avisos.push('Sin UM: no servirá para "Agregar línea"');
+      if (fac === null) f.avisos.push('Sin factor: no servirá para "Agregar línea"');
+      if (columnas.precio && f.precio === null) f.avisos.push('Sin precio: el Dashboard no lo podrá valorizar si el AS400 no trae valor');
       return;
     }
-    f.antes = { descripcion: m.sku_desc, um: m.sku_um || '', factor: m.sku_fac ?? '' };
+    f.antes = valoresMaestro(m);
     if (texto(m.sku_desc) !== f.descripcion) f.cambios.push('descripcion');
     if (f.um && f.um !== texto(m.sku_um).toUpperCase()) f.cambios.push('um');
     if (fac !== null && !mismoFactor(fac, m.sku_fac)) f.cambios.push('factor');
+    if (f.precio !== null && !mismoFactor(f.precio, m.precio_unit)) {
+      f.cambios.push('precio');
+      const antes = Number(m.precio_unit);
+      if (antes > 0 && Math.abs(f.precio - antes) / antes > ALERTA_PRECIO) {
+        f.alerta = true;
+        const v = ((f.precio - antes) * 100) / antes;
+        f.avisos.push(`Precio cambia ${v > 0 ? '+' : ''}${v.toLocaleString('es-PE', { maximumFractionDigits: 0 })}%: revise antes de subir`);
+      }
+    }
+    CAMPOS_TEXTO.forEach((k) => {
+      if (f[k] && f[k] !== texto(f.antes[k])) f.cambios.push(k);
+    });
     f.status = f.cambios.length ? 'CAMBIO' : 'IGUAL';
   });
+  filas.columnas = columnas;
   return filas;
 }
 
-/** Sube las filas NUEVO / CAMBIO elegidas en la previsualización. */
-export async function subirMaestro(filas) {
-  const payload = filas.map((f) => ({ codigo: f.codigo, descripcion: f.descripcion, um: f.um, factor: f.factor }));
+const TRAMO_MAESTRO = 1000;
+
+/**
+ * Sube las filas NUEVO / CAMBIO elegidas en la previsualización, en tramos de 1000 (7 000+ SKU
+ * no caben en una llamada). onProgreso(subidas, total) para mostrar el avance.
+ */
+export async function subirMaestro(filas, { onProgreso } = {}) {
+  const payload = filas.map((f) => ({
+    codigo: f.codigo,
+    descripcion: f.descripcion,
+    um: f.um,
+    factor: f.factor,
+    precio: precioValido(f.precio) ? String(f.precio) : '',
+    negocio: f.negocio || '',
+    negocio_desc: f.negocioDesc || '',
+    commodity: f.commodity || '',
+  }));
   const total = { nuevos: 0, actualizados: 0, sin_cambios: 0, invalidos: 0 };
-  for (let i = 0; i < payload.length; i += 2000) {
-    const res = await rpc('ciclico_cargar_maestro', { p_filas: payload.slice(i, i + 2000) }, { tiempoMax: 120000 });
-    total.nuevos += res?.nuevos ?? res?.procesados ?? 0;
-    total.actualizados += res?.actualizados || 0;
-    total.sin_cambios += res?.sin_cambios || 0;
-    total.invalidos += res?.invalidos || 0;
+  try {
+    for (let i = 0; i < payload.length; i += TRAMO_MAESTRO) {
+      onProgreso?.(i, payload.length);
+      const res = await rpc('ciclico_cargar_maestro', { p_filas: payload.slice(i, i + TRAMO_MAESTRO) }, { tiempoMax: 120000 });
+      total.nuevos += res?.nuevos ?? res?.procesados ?? 0;
+      total.actualizados += res?.actualizados || 0;
+      total.sin_cambios += res?.sin_cambios || 0;
+      total.invalidos += res?.invalidos || 0;
+    }
+    onProgreso?.(payload.length, payload.length);
+  } finally {
+    // Aunque falle a la mitad, lo que ya subió debe verse en las demás pantallas
+    if (total.nuevos + total.actualizados) emitir(EVENTOS.MAESTRO_ACTUALIZADO, { codigos: null });
   }
   await refrescarMaestro();
   return total;
 }
 
+const ENCABEZADO_MAESTRO = ['SKU', 'Descripción', 'UM', 'Factor', 'Precio unitario', 'Negocio', 'Descripción negocio', 'Commodity'];
+const ANCHOS_MAESTRO = [14, 40, 8, 8, 15, 12, 26, 20];
+
+/** Hoja con SKU, negocio y commodity como TEXTO (Excel no los pasa a notación científica). */
+function hojaMaestro(XLSX, filas, extra = [], anchosExtra = []) {
+  const hoja = XLSX.utils.aoa_to_sheet([[...ENCABEZADO_MAESTRO, ...extra], ...filas]);
+  const rango = XLSX.utils.decode_range(hoja['!ref']);
+  for (let r = 1; r <= rango.e.r; r++) {
+    [0, 5].forEach((c) => {
+      const celda = hoja[XLSX.utils.encode_cell({ r, c })];
+      if (celda) {
+        celda.t = 's';
+        celda.v = String(celda.v);
+        celda.z = '@';
+      }
+    });
+    const precio = hoja[XLSX.utils.encode_cell({ r, c: 4 })];
+    if (precio && precio.t === 'n') precio.z = '#,##0.00####';
+  }
+  hoja['!cols'] = [...ANCHOS_MAESTRO, ...anchosExtra].map((wch) => ({ wch }));
+  return hoja;
+}
+
 export async function descargarPlantillaMaestro() {
   const XLSX = await import('xlsx');
-  const hoja = XLSX.utils.aoa_to_sheet([
-    ['SKU', 'Descripción', 'UM', 'Factor'],
-    ['7010040059', 'PRODUCTO EJEMPLO 500 ML', 'CJ', 12],
-    ['7007070947', 'PRODUCTO EJEMPLO 1 KG', 'UND', 1],
-    ['7007031321', 'PRODUCTO EJEMPLO X 6', 'PAQ', 6],
+  const hoja = hojaMaestro(XLSX, [
+    ['7010040059', 'PRODUCTO EJEMPLO 500 ML', 'CJ', 12, 25.5, '10', 'CONSUMO MASIVO', 'BEBIDAS'],
+    ['7007070947', 'PRODUCTO EJEMPLO 1 KG', 'UND', 1, 4.1, '20', 'INDUSTRIAL', 'QUIMICOS'],
+    ['7007031321', 'PRODUCTO EJEMPLO X 6', 'PAQ', 6, '', '', '', ''],
   ]);
-  hoja['!cols'] = [14, 40, 8, 8].map((wch) => ({ wch }));
+  const ayuda = XLSX.utils.aoa_to_sheet([
+    ['Columna', 'Obligatoria', 'Formato', 'Si se deja vacía'],
+    ['SKU', 'Sí', 'Texto (formatee la columna como Texto para no perder dígitos)', 'La fila no se sube'],
+    ['Descripción', 'Sí', 'Texto', 'La fila no se sube'],
+    ['UM', 'Para "Agregar línea"', 'CJ, UND, PAQ…', 'Conserva la UM actual'],
+    ['Factor', 'Para "Agregar línea"', 'Número mayor a 0', 'Conserva el factor actual'],
+    ['Precio unitario', 'No', 'Número mayor a 0 en soles (ej. 12.50)', 'Conserva el precio actual'],
+    ['Negocio', 'No', 'Texto', 'Conserva el negocio actual'],
+    ['Descripción negocio', 'No', 'Texto', 'Conserva la descripción actual'],
+    ['Commodity', 'No', 'Texto', 'Conserva el commodity actual'],
+    [],
+    ['El Dashboard valorizado usa el precio del AS400; si el AS400 no trae valor para un SKU, usa este precio unitario.'],
+    ['Si el precio cambia más de ±50 % respecto al actual, la fila queda sin marcar para que la revise antes de subir.'],
+  ]);
+  ayuda['!cols'] = [20, 20, 58, 30].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Maestro SKU');
+  XLSX.utils.book_append_sheet(libro, ayuda, 'Instrucciones');
   XLSX.writeFile(libro, 'Plantilla_Maestro_SKU.xlsx');
 }
 
 /** Descarga el maestro (o lo filtrado) en el mismo formato de la plantilla: se edita y se vuelve a subir. */
 export async function exportarMaestro(filas) {
   const XLSX = await import('xlsx');
-  const hoja = XLSX.utils.aoa_to_sheet([
-    ['SKU', 'Descripción', 'UM', 'Factor', 'Origen', 'Actualizado', 'Actualizado por'],
-    ...filas.map((m) => [m.sku_code, m.sku_desc, m.sku_um || '', m.sku_fac ?? '', m.origen || '', formatearFechaHora(m.updated_at), m.updated_by_nombre || '']),
-  ]);
-  hoja['!cols'] = [14, 40, 8, 8, 10, 17, 24].map((wch) => ({ wch }));
+  const hoja = hojaMaestro(
+    XLSX,
+    filas.map((m) => [
+      m.sku_code, m.sku_desc, m.sku_um || '', m.sku_fac ?? '', m.precio_unit === null || m.precio_unit === undefined ? '' : Number(m.precio_unit),
+      m.negocio || '', m.negocio_desc || '', m.commodity || '', m.origen || '', formatearFechaHora(m.updated_at), m.updated_by_nombre || '',
+    ]),
+    ['Origen', 'Actualizado', 'Actualizado por'],
+    [10, 17, 24],
+  );
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Maestro SKU');
   const hoy = new Date();

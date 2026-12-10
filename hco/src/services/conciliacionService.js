@@ -139,6 +139,27 @@ export async function stockAs400(ini, fin) {
 }
 
 /**
+ * Precios unitarios del maestro de SKU (solo los que tienen precio): Map SKU → precio.
+ * Respaldo del valorizado cuando el AS400 no trae valor. Si aún no se corrió
+ * ciclico_maestro_precio.sql devuelve un Map vacío con `faltaSql = true`.
+ */
+export async function preciosMaestro() {
+  try {
+    const filas = await paginado(() =>
+      supabase.from('ciclico_maestro').select('sku_code, precio_unit').not('precio_unit', 'is', null).order('sku_code'),
+    );
+    return new Map(filas.filter((f) => Number(f.precio_unit) > 0).map((f) => [String(f.sku_code).toUpperCase(), Number(f.precio_unit)]));
+  } catch (err) {
+    if (/precio_unit|column/i.test(err?.message || '')) {
+      const vacio = new Map();
+      vacio.faltaSql = true;
+      return vacio;
+    }
+    throw err;
+  }
+}
+
+/**
  * Conciliación AS400: por fecha de descarga y SKU, stock AS400 (suma de bodegas) contra lo
  * contado en HCO (suma del conteo vigente de las líneas del SKU en las fichas de ese día).
  * Solo se concilian los días que tienen carga AS400. Estados:
@@ -146,8 +167,11 @@ export async function stockAs400(ini, fin) {
  *   noc "No contado": está en el AS400 pero no tiene conteo en HCO (no vino en las fichas WMS
  *        de ese día, o sus líneas aún no se cuentan).
  *   nas "No en AS400": está en las fichas HCO/WMS pero no en el AS400 (dif. contra 0).
+ * Valor unitario: el del AS400 (valorizado por uno o total ÷ stock). Si el AS400 no lo trae, o el
+ * SKU no está en el AS400, se usa el precio unitario del maestro (`precios`: Map SKU → precio).
+ * `fuentePrecio`: 'AS400' · 'MAESTRO' · null (sin precio).
  */
-export function conciliarAs400(lineasWms, stock) {
+export function conciliarAs400(lineasWms, stock, precios = null) {
   const fechas = new Set(stock.map((s) => s.fecha_descarga));
   const filas = new Map();
   const fila = (dia, sku) => {
@@ -188,7 +212,16 @@ export function conciliarAs400(lineasWms, stock) {
     .map((f) => {
       const dif = f.conteo === null ? null : redondear(f.conteo - f.stock);
       const estado = !f.enAs400 ? 'nas' : dif === null ? 'noc' : estadoDe(dif);
-      return { ...f, dif, estado, difValor: dif !== null && f.valorUnit !== null ? redondear(dif * f.valorUnit) : null };
+      let { valorUnit, valorInv } = f;
+      let fuentePrecio = valorUnit !== null ? 'AS400' : null;
+      const pm = valorUnit === null ? precios?.get(f.sku_code) : undefined;
+      if (pm > 0) {
+        valorUnit = pm;
+        fuentePrecio = 'MAESTRO';
+        // Valor del inventario AS400 con el precio del maestro (los "No en AS400" no tienen inventario AS400)
+        if (f.enAs400 && valorInv === null) valorInv = redondear(f.stock * pm);
+      }
+      return { ...f, valorUnit, valorInv, fuentePrecio, dif, estado, difValor: dif !== null && valorUnit !== null ? redondear(dif * valorUnit) : null };
     })
     .sort((a, b) => a.dia.localeCompare(b.dia) || a.sku_code.localeCompare(b.sku_code));
 }

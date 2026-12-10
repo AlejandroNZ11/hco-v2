@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   FaArrowLeft, FaSyncAlt, FaFileExport, FaBoxes, FaCheckCircle, FaArrowDown, FaArrowUp, FaChartPie, FaChartBar, FaListUl,
@@ -8,10 +8,17 @@ import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import { diaLocal, diaCorto, conciliarAs400 } from '../../services/conciliacionService';
 import { useNetwork } from '../../hooks/useNetwork';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
-import { useConciliacionEnVivo, horaCorta } from './useConciliacionEnVivo';
+import { useConciliacionEnVivo, usePreciosMaestro, horaCorta } from './useConciliacionEnVivo';
 import './ciclico.css';
 
-const POR_PAGINA = 50;
+// Filas por página de la tabla "Detalle por SKU" (0 = todas). Se recuerda en este equipo.
+const OPCIONES_POR_PAGINA = [50, 100, 200, 300, 0];
+const CLAVE_POR_PAGINA = 'ciclico_dashboard_por_pagina';
+const leerPorPagina = () => {
+  const guardado = localStorage.getItem(CLAVE_POR_PAGINA);
+  const n = Number(guardado);
+  return guardado !== null && OPCIONES_POR_PAGINA.includes(n) ? n : 50;
+};
 
 // Estados del dashboard: conforme verde · faltante rojo · sobrante amarillo · no contado plomo ·
 // no en AS400 violeta (siempre con ícono + texto)
@@ -29,12 +36,15 @@ const numero = (v) => (v === null || v === undefined ? '' : Number(v).toLocaleSt
 const pct = (p, t) => (t ? (p * 100) / t : 0);
 const pctTxt = (p, t) => `${pct(p, t).toLocaleString('es-PE', { maximumFractionDigits: 2 })}%`;
 
-/** Valor de la diferencia separado en faltante / sobrante (siempre positivo). */
+/**
+ * Valor de la diferencia separado en faltante / sobrante / no en AS400 (siempre positivo).
+ * Los "No en AS400" se valorizan con el precio del maestro: conteo HCO × precio unitario.
+ */
 function valorizar(f) {
   const vFal = f.estado === 'fal' && f.difValor !== null ? Math.abs(f.difValor) : 0;
   const vSob = f.estado === 'sob' && f.difValor !== null ? f.difValor : 0;
-  // Los "No en AS400" nunca tienen valorizado: no se avisan como faltos de valor
-  return { ...f, vFal, vSob, impacto: vFal + vSob, sinValor: f.valorUnit === null && f.estado !== 'nas' };
+  const vNas = f.estado === 'nas' && f.difValor !== null ? Math.abs(f.difValor) : 0;
+  return { ...f, vFal, vSob, vNas, impacto: vFal + vSob + vNas, sinValor: f.valorUnit === null };
 }
 
 function EstadoChip({ estado }) {
@@ -138,16 +148,18 @@ function Barras({ items, onElegir }) {
   );
 }
 
+const FUENTE = { AS400: 'AS400', MAESTRO: 'Maestro SKU' };
+
 async function exportarDashboard(filas, ini, fin) {
   const XLSX = await import('xlsx');
   const hoja = XLSX.utils.aoa_to_sheet([
-    ['N°', 'Fecha descarga', 'SKU', 'Descripción', 'UM', 'Valor unitario', 'Sistema AS400', 'Conteo HCO', 'Dif.', 'Valor inventario', 'Valor faltante', 'Valor sobrante', 'Estado'],
+    ['N°', 'Fecha descarga', 'SKU', 'Descripción', 'UM', 'Valor unitario', 'Fuente precio', 'Sistema AS400', 'Conteo HCO', 'Dif.', 'Valor inventario', 'Valor faltante', 'Valor sobrante', 'Valor no en AS400', 'Estado'],
     ...filas.map((f, i) => [
-      i + 1, diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.valorUnit, f.stock, f.conteo, f.dif, f.valorInv,
-      f.vFal || null, f.vSob || null, EST[f.estado].texto,
+      i + 1, diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.valorUnit, FUENTE[f.fuentePrecio] || 'Sin precio', f.enAs400 ? f.stock : null, f.conteo, f.dif, f.valorInv,
+      f.vFal || null, f.vSob || null, f.vNas || null, EST[f.estado].texto,
     ]),
   ]);
-  hoja['!cols'] = [6, 13, 14, 40, 7, 13, 13, 12, 9, 15, 14, 14, 11].map((wch) => ({ wch }));
+  hoja['!cols'] = [6, 13, 14, 40, 7, 13, 13, 13, 12, 9, 15, 14, 14, 16, 11].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Dashboard valorizado');
   XLSX.writeFile(libro, `Dashboard_Valorizado_${ini}_${fin}.xlsx`);
@@ -162,11 +174,17 @@ function Contenido() {
   const [sku, setSku] = useState('');
   const [estado, setEstado] = useState('all');
   const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(leerPorPagina);
   const [aviso, setAviso] = useState(null);
   const { lineas, stock, cargando, actualizado, recientes, estadoRt, cargar } = useConciliacionEnVivo(rango, { enabled: usuario.esAdmin, onAviso: setAviso });
+  // Respaldo del valor unitario: precio del maestro, al día por eventos en vivo
+  const { precios } = usePreciosMaestro({ enabled: usuario.esAdmin, onAviso: setAviso });
+  useEffect(() => {
+    localStorage.setItem(CLAVE_POR_PAGINA, String(porPagina));
+  }, [porPagina]);
 
   // Todos los SKU de los días con carga AS400: conciliados, no contados (solo AS400) y no en AS400 (solo HCO)
-  const todas = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock) : []), [lineas, stock]);
+  const todas = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock, precios) : []), [lineas, stock, precios]);
   const base = useMemo(() => {
     const q = sku.trim().toLowerCase();
     return todas
@@ -175,7 +193,7 @@ function Contenido() {
   }, [todas, sku]);
 
   const resumen = useMemo(() => {
-    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, sinValor: 0 };
+    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, vNas: 0, sinValor: 0, deMaestro: 0 };
     base.forEach((f) => {
       r[f.estado]++;
       r.vInv += f.valorInv || 0;
@@ -184,7 +202,9 @@ function Contenido() {
       if (f.estado === 'nas' && f.conteo !== null) r.nasContados++;
       r.vFal += f.vFal;
       r.vSob += f.vSob;
+      r.vNas += f.vNas;
       if (f.sinValor) r.sinValor++;
+      if (f.fuentePrecio === 'MAESTRO') r.deMaestro++;
     });
     // ERI: SKU conformes ÷ SKU contados (conformes + faltantes + sobrantes + contados que no están en
     // el AS400). Los no contados no entran: aún no hay con qué comparar.
@@ -227,12 +247,13 @@ function Contenido() {
   );
   const top = useMemo(() => filtradas.filter((f) => f.impacto > 0).slice(0, 5), [filtradas]);
   const totales = useMemo(
-    () => filtradas.reduce((t, f) => ({ vInv: t.vInv + (f.valorInv || 0), vFal: t.vFal + f.vFal, vSob: t.vSob + f.vSob }), { vInv: 0, vFal: 0, vSob: 0 }),
+    () => filtradas.reduce((t, f) => ({ vInv: t.vInv + (f.valorInv || 0), vFal: t.vFal + f.vFal, vSob: t.vSob + f.vSob + f.vNas }), { vInv: 0, vFal: 0, vSob: 0 }),
     [filtradas],
   );
-  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
+  const tam = porPagina || Math.max(filtradas.length, 1);
+  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / tam));
   const pag = Math.min(pagina, totalPaginas);
-  const visibles = filtradas.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
+  const visibles = filtradas.slice((pag - 1) * tam, pag * tam);
   const varios = rango.ini !== rango.fin;
 
   const elegirEstado = (k) => {
@@ -258,8 +279,8 @@ function Contenido() {
       titulo: EST[k].plural,
       valor: resumen[k],
       pct: k === 'noc' ? pct(resumen.noc, resumen.total) : pct(k === 'nas' ? resumen.nasContados : resumen[k], resumen.contados),
-      sub: k === 'nas' ? '—' : soles({ ok: resumen.vOk, fal: resumen.vFal, sob: resumen.vSob, noc: resumen.vNoc }[k]),
-      detalle: { ok: 'valor conciliado', fal: 'valor faltante', sob: 'valor sobrante', noc: 'valor sin contar', nas: 'sin valorizado AS400' }[k],
+      sub: soles({ ok: resumen.vOk, fal: resumen.vFal, sob: resumen.vSob, noc: resumen.vNoc, nas: resumen.vNas }[k]),
+      detalle: { ok: 'valor conciliado', fal: 'valor faltante', sob: 'valor sobrante', noc: 'valor sin contar', nas: 'contado × precio maestro' }[k],
       clase: k,
       Icono: EST[k].Icono,
     })),
@@ -276,7 +297,8 @@ function Contenido() {
         </div>
         <h1>Dashboard valorizado</h1>
         <p>
-          Conciliación AS400 contra el conteo HCO, en soles. Valor unitario del AS400 (valorizado por uno). Se actualiza en vivo mientras se cuenta.
+          Conciliación AS400 contra el conteo HCO, en soles. Valor unitario del AS400 (valorizado por uno); si el AS400 no lo trae, el precio
+          unitario del Maestro SKU. Se actualiza en vivo mientras se cuenta y cuando cambia un precio.
         </p>
       </section>
 
@@ -317,7 +339,16 @@ function Contenido() {
         <div className="cc-aviso warn">No hay stock AS400 cargado en este rango. Súbalo en <b>Conciliación → AS400</b> para ver el valorizado.</div>
       )}
       {resumen.sinValor > 0 && (
-        <div className="cc-aviso info">{resumen.sinValor} SKU no tienen valorizado en el AS400 (se cuentan, pero suman S/ 0).</div>
+        <div className="cc-aviso warn cd-aviso-precio">
+          <span>
+            <b>{resumen.sinValor} SKU sin precio</b> (ni en el AS400 ni en el Maestro SKU): se cuentan, pero suman S/ 0.
+            {' '}En el maestro, filtre <i>Sin precio unitario</i> y cárguelos.
+          </span>
+          <button type="button" className="cc-btn borde-gris" onClick={() => navigate('/ciclico/maestro')}>Ir al Maestro SKU</button>
+        </div>
+      )}
+      {resumen.deMaestro > 0 && (
+        <div className="cc-aviso info">{resumen.deMaestro} SKU se valorizan con el precio del <b>Maestro SKU</b> porque el AS400 no trae valor (marcados con <b>M</b>).</div>
       )}
 
       <section className="cd-tarjetas">
@@ -391,6 +422,7 @@ function Contenido() {
               { clave: 'sob', etiqueta: 'Sobrantes', valor: resumen.vSob, color: EST.sob.color, detalle: `${resumen.sob} SKU` },
               { clave: 'ok', etiqueta: 'Conciliados', valor: resumen.vOk, color: EST.ok.color, detalle: `${resumen.ok} SKU · valor inventario` },
               { clave: 'noc', etiqueta: 'No contados', valor: resumen.vNoc, color: EST.noc.color, detalle: `${resumen.noc} SKU · valor inventario AS400` },
+              { clave: 'nas', etiqueta: 'No en AS400', valor: resumen.vNas, color: EST.nas.color, detalle: `${resumen.nas} SKU · contado × precio maestro` },
             ]}
           />
           <div className="cd-neto">
@@ -422,11 +454,26 @@ function Contenido() {
         <h2 className="cd-h2"><FaListUl /> Detalle por SKU</h2>
         <div className="cc-paginacion">
           <span className="cc-contador">Mostrando <b>{visibles.length}</b> de <b>{filtradas.length}</b> SKU · ordenados por impacto</span>
-          <span className="cc-pag-controles">
-            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}><FaChevronLeft /></button>
-            <span className="cc-pag-indicador">Página {pag} de {totalPaginas}</span>
-            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}><FaChevronRight /></button>
-          </span>
+          <label className="cd-por-pagina">
+            Filas
+            <select
+              value={porPagina}
+              onChange={(e) => {
+                setPorPagina(Number(e.target.value));
+                setPagina(1);
+              }}
+              aria-label="Filas por página"
+            >
+              {OPCIONES_POR_PAGINA.map((n) => <option key={n} value={n}>{n || 'Todas'}</option>)}
+            </select>
+          </label>
+          {totalPaginas > 1 && (
+            <span className="cc-pag-controles">
+              <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}><FaChevronLeft /></button>
+              <span className="cc-pag-indicador">Página {pag} de {totalPaginas}</span>
+              <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}><FaChevronRight /></button>
+            </span>
+          )}
         </div>
         <div className="cc-tabla-wrap">
           <table className="cc-tabla">
@@ -452,17 +499,32 @@ function Contenido() {
               )}
               {visibles.map((f, i) => (
                 <tr key={f.clave} className={`${f.estado === 'noc' || f.estado === 'nas' ? `fila-${f.estado}` : ''} ${recientes.has(f.clave) ? 'cc-flash' : ''}`}>
-                  <td className="cc-correlativo">{(pag - 1) * POR_PAGINA + i + 1}</td>
+                  <td className="cc-correlativo">{(pag - 1) * tam + i + 1}</td>
                   {varios && <td>{diaCorto(f.dia)}</td>}
                   <td><b>{f.sku_code}</b></td>
                   <td className="izq">{f.sku_desc}</td>
-                  <td className="der">{f.valorUnit === null ? '—' : numero(f.valorUnit)}</td>
+                  <td className="der">
+                    {f.valorUnit === null ? (
+                      <span className="cc-falta" title="Sin precio en el AS400 ni en el Maestro SKU">Sin precio</span>
+                    ) : (
+                      <>
+                        {f.fuentePrecio === 'MAESTRO' && <span className="cd-fuente-m" title="Precio unitario del Maestro SKU (el AS400 no trae valor)">M</span>}
+                        {numero(f.valorUnit)}
+                      </>
+                    )}
+                  </td>
                   <td className="der">{f.enAs400 ? numero(f.stock) : '—'}</td>
                   <td className="der">{numero(f.conteo)}</td>
                   <td className="der" style={{ fontWeight: 800, color: f.estado === 'nas' ? EST.nas.tinta : f.dif < 0 ? EST.fal.tinta : f.dif > 0 ? EST.sob.tinta : EST.ok.tinta }}>{f.dif > 0 ? '+' : ''}{numero(f.dif)}</td>
                   <td className="der">{f.valorInv === null ? '—' : soles(f.valorInv).replace('S/ ', '')}</td>
                   <td className="der" style={{ color: f.vFal ? EST.fal.tinta : undefined }}>{f.vFal ? soles(f.vFal).replace('S/ ', '') : '—'}</td>
-                  <td className="der" style={{ color: f.vSob ? EST.sob.tinta : undefined }}>{f.vSob ? soles(f.vSob).replace('S/ ', '') : '—'}</td>
+                  <td
+                    className="der"
+                    style={{ color: f.vNas ? EST.nas.tinta : f.vSob ? EST.sob.tinta : undefined }}
+                    title={f.vNas ? 'No está en el AS400: conteo HCO × precio del maestro' : undefined}
+                  >
+                    {f.vSob || f.vNas ? soles(f.vSob || f.vNas).replace('S/ ', '') : '—'}
+                  </td>
                   <td><EstadoChip estado={f.estado} /></td>
                 </tr>
               ))}

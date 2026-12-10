@@ -15,6 +15,8 @@ export const EVENTOS = {
   SYNC_COMPLETADO: 'hco-sync-completed',
   // Llegó un cambio en tiempo real desde Supabase: detalle = { tabla, tipo, nuevo, anterior }
   CAMBIO_REMOTO: 'hco-cambio-remoto',
+  // Este equipo cambió el maestro de SKU (precio, descripción…): detalle = { codigos }
+  MAESTRO_ACTUALIZADO: 'hco-ciclico-maestro-actualizado',
 };
 
 export const emitir = (evento, datos = null) => {

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FaArrowLeft, FaSyncAlt, FaFileExport, FaFileExcel, FaFileDownload, FaCloudUploadAlt, FaTimes, FaTrashAlt, FaChevronLeft, FaChevronRight, FaChartPie } from 'react-icons/fa';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
-import { useConciliacionEnVivo, horaCorta } from './useConciliacionEnVivo';
+import { useConciliacionEnVivo, usePreciosMaestro, horaCorta } from './useConciliacionEnVivo';
 import {
   ESTADO_CONCILIACION,
   BODEGAS_AS400,
@@ -123,6 +123,7 @@ function Contenido() {
     enabled: usuario.esAdmin,
     onAviso: setAviso,
   });
+  const { precios } = usePreciosMaestro({ enabled: usuario.esAdmin, onAviso: setAviso });
 
   const cambiarRango = (campo, valor) => {
     setRango((r) => ({ ...r, [campo]: valor }));
@@ -134,7 +135,7 @@ function Contenido() {
     setPagina(1);
   };
 
-  const conciliacion = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock) : []), [lineas, stock]);
+  const conciliacion = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock, precios) : []), [lineas, stock, precios]);
 
   // Cargas AS400 del rango (por fecha de descarga)
   const cargas = useMemo(() => {

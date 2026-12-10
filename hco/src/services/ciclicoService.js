@@ -1254,27 +1254,25 @@ export async function exportarFichas(loadCodes, nombreArchivo) {
   if (!lineas.length) throw new Error('No se encontraron líneas para exportar.');
 
   const XLSX = await import('xlsx');
+  // Formato fijo: fila 1 vacía, cabecera en la fila 2 y datos desde la fila 3
   const enc = [
-    'uuid', 'ID', 'load_code', 'registry_date', 'registry_by', 'order_group', 'order_status', 'order_by',
-    'line_status', 'ubic_status', 'ubic_code', 'sku_code', 'sku_desc', 'sku_lote', 'sku_fech_vencimiento', 'sku_um',
-    'sku_fac', 'sku_qty', 'check_status', 'check1_qty', 'check1_date', 'check1_by', 'date_time_1',
-    'check2_qty', 'check2_date', 'check2_by', 'date_time_2', 'check3_qty', 'check3_date', 'check3_by', 'date_time_3',
-    'check_coment',
+    'ID', 'load_code', 'registry_date', 'registry_by', 'line_status', 'order_group', 'ubic_code', 'sku_code',
+    'sku_desc', 'sku_lote', 'sku_um', 'sku_fac', 'sku_qty', 'ubic_status',
+    'check1_qty', 'date_time_1', 'check1_by', 'check2_qty', 'date_time_2', 'check2_by',
+    'check3_qty', 'date_time_3', 'check3_by', 'check_coment',
   ];
   const f = formatearFechaHora;
   const filas = lineas.map((l) => [
-    l.uuid, l.id, l.load_code, f(l.registry_date), l.registry_by, l.order_group, ESTADOS[l.order_status]?.texto || l.order_status,
-    l.order_by || '', l.line_status, l.ubic_status || '', l.ubic_code, l.sku_code, l.sku_desc, l.sku_lote,
-    l.sku_fech_vencimiento, l.sku_um, l.sku_fac, l.sku_qty, l.check_status,
-    l.check1_qty, f(l.check1_date), l.check1_by || '', f(l.date_time_1),
-    l.check2_qty, f(l.check2_date), l.check2_by || '', f(l.date_time_2),
-    l.check3_qty, f(l.check3_date), l.check3_by || '', f(l.date_time_3),
-    l.check_coment || '',
+    l.id, l.load_code, f(l.registry_date), l.registry_by, l.line_status, l.order_group, l.ubic_code, l.sku_code,
+    l.sku_desc, l.sku_lote, l.sku_um, l.sku_fac, l.sku_qty, l.ubic_status || '',
+    l.check1_qty, f(l.date_time_1), l.check1_by || '', l.check2_qty, f(l.date_time_2), l.check2_by || '',
+    l.check3_qty, f(l.date_time_3), l.check3_by || '', l.check_coment || '',
   ]);
-  const hoja = XLSX.utils.aoa_to_sheet([enc, ...filas]);
+  const hoja = XLSX.utils.aoa_to_sheet([[], enc, ...filas]);
+  hoja['!ref'] = `A1:${XLSX.utils.encode_col(enc.length - 1)}${filas.length + 2}`; // que la hoja empiece en A1 (fila 1 vacía)
   hoja['!cols'] = enc.map((h) => ({ wch: Math.max(10, Math.min(36, h.length + 4)) }));
-  hoja['!cols'][12] = { wch: 40 };
-  hoja['!autofilter'] = { ref: `A1:${XLSX.utils.encode_col(enc.length - 1)}1` };
+  hoja['!cols'][enc.indexOf('sku_desc')] = { wch: 40 };
+  hoja['!autofilter'] = { ref: `A2:${XLSX.utils.encode_col(enc.length - 1)}2` };
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Conteo Ciclico');
   const hoy = new Date();

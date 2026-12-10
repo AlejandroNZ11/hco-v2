@@ -517,7 +517,7 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
               );
             };
             const lg = ln.logo;
-            const hx = [[0, -1], [1, -0.5], [1, 0.5], [0, 1], [-1, 0.5], [-1, -0.5]]
+            const hx = [[0, -1], [1, -0.8], [1, 0.8], [0, 1], [-1, 0.8], [-1, -0.8]]
               .map(([a, b]) => `${X(lg.x + (a * lg.ancho) / 2)},${Y(lg.z + (b * lg.largo) / 2)}`).join(' ');
             const lgW = Math.abs(X(lg.x + lg.ancho / 2) - X(lg.x - lg.ancho / 2));
             const lgH = Math.abs(Y(lg.z + lg.largo / 2) - Y(lg.z - lg.largo / 2));

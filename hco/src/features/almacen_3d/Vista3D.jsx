@@ -867,7 +867,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         const g = cv.getContext('2d');
         const [W, Hc] = [cv.width, cv.height];
         g.beginPath();
-        [[0.5, 0.01], [0.99, 0.25], [0.99, 0.75], [0.5, 0.99], [0.01, 0.75], [0.01, 0.25]].forEach(([a, b], i) => (i ? g.lineTo(a * W, b * Hc) : g.moveTo(a * W, b * Hc)));
+        [[0.5, 0.01], [0.99, 0.11], [0.99, 0.89], [0.5, 0.99], [0.01, 0.89], [0.01, 0.11]].forEach(([a, b], i) => (i ? g.lineTo(a * W, b * Hc) : g.moveTo(a * W, b * Hc)));
         g.closePath();
         g.fillStyle = lg.fondo || '#ffffff';
         g.fill();
@@ -882,7 +882,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
           g.rotate(giro);
           // texto a lo ancho del lienzo (giro 0/180) o a lo alto (90/270)
           const [aLo, aTr] = Math.abs(Math.sin(giro)) > 0.5 ? [Hc, W] : [W, Hc];
-          const fs = Math.min(aTr * 0.6, (aLo * 0.68) / Math.max(lg.texto.length * 0.62, 1));
+          const fs = Math.min(aTr * 0.6, (aLo * 0.8) / Math.max(lg.texto.length * 0.62, 1));
           g.font = `900 ${fs}px Arial Black, Arial, sans-serif`;
           g.fillStyle = lg.color || '#ef0000';
           g.textAlign = 'center';

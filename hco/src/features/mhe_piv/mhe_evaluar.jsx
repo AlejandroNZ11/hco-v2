@@ -745,7 +745,17 @@ function MheEvaluarContenido() {
       });
 
       if (esModoEdicion) {
-        await actualizarInspeccionCompleta(inspeccionEditId, datosInspeccion, respuestasArray);
+        // Al editar se conserva quién registró (usuario, DNI, nombre y área originales);
+        // el editor queda en actualizado_por_* / actualizado_el.
+        const datosEdicion = {
+          ...datosInspeccion,
+          actualizado_por_id: currentUser.id,
+          actualizado_por_nombre: currentUser.nombre,
+          actualizado_el: new Date().toISOString()
+        };
+        ['area_id', 'usuario_id', 'registrado_por_dni', 'registrado_por_nombre']
+          .forEach((campo) => delete datosEdicion[campo]);
+        await actualizarInspeccionCompleta(inspeccionEditId, datosEdicion, respuestasArray);
         mostrarAviso(
           'success',
           'Inspección Actualizada',

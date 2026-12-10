@@ -132,7 +132,7 @@ const COLUMNAS_INSPECCION =
   'id, fecha_hora, area_id, equipo_id, usuario_id, foto_equipo, observaciones_generales, vb_operador, ' +
   'entrevista_somnolencia, estado_mhe, estado_personal, estado_proceso, registrado_por_dni, ' +
   'registrado_por_nombre, aprobado_por_id, revisado_el, chk_ant_estado, chk_ant_obs, chk_ant_fecha, ' +
-  'chk_ant_usuario, updated_at';
+  'chk_ant_usuario, actualizado_por_id, actualizado_por_nombre, actualizado_el, updated_at';
 
 const esInspeccionPendiente = (i) => i._sincronizado === false || String(i.id).startsWith('local_');
 
@@ -575,7 +575,12 @@ export const actualizarInspeccionCompleta = async (inspeccionId, datosInspeccion
       await localDb.sync_queue.update(item.id, {
         payload: {
           idLocal: inspeccionId,
-          inspeccion: { ...datosInspeccion, fecha_hora: existente?.fecha_hora || obtenerFechaHoraLocal() },
+          // Se parte del payload original para no perder quién registró (usuario, DNI, nombre, área)
+          inspeccion: {
+            ...(item.payload?.inspeccion || {}),
+            ...datosInspeccion,
+            fecha_hora: existente?.fecha_hora || obtenerFechaHoraLocal()
+          },
           respuestas: respuestasArray
         }
       });

@@ -466,7 +466,9 @@ function TrackingMHEContenido() {
       "Estado Personal": obtenerEstadoPersonal(insp.estado_personal),
       "Registrado Por": insp.registrado_por_nombre || '-',
       "Aprobado Por": obtenerNombreAprobador(insp) || '-',
-      "Revisado El": formatearFecha(insp.revisado_el)
+      "Revisado El": formatearFecha(insp.revisado_el),
+      "Actualizado Por": insp.actualizado_por_nombre || '-',
+      "Actualizado El": insp.actualizado_el ? formatearFecha(insp.actualizado_el) : '-'
     }));
 
     const worksheet = XLSX.utils.json_to_sheet(datosExcel);
@@ -482,6 +484,8 @@ function TrackingMHEContenido() {
       { wch: 15 },
       { wch: 16 },
       { wch: 28 },
+      { wch: 28 },
+      { wch: 20 },
       { wch: 28 },
       { wch: 20 }
     ];
@@ -809,7 +813,17 @@ function TrackingMHEContenido() {
                         })()}
                       </td>
 
-                      <td>{insp.registrado_por_nombre || '-'}</td>
+                      <td>
+                        {insp.registrado_por_nombre || '-'}
+                        {insp.actualizado_por_nombre && (
+                          <div
+                            style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}
+                            title={`Editado por ${insp.actualizado_por_nombre} el ${formatearFecha(insp.actualizado_el)}`}
+                          >
+                            Editado por {insp.actualizado_por_nombre} · {formatearFecha(insp.actualizado_el)}
+                          </div>
+                        )}
+                      </td>
 
                       <td>{obtenerNombreAprobador(insp)}</td>
 

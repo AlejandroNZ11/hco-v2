@@ -78,7 +78,7 @@ end;
 $$;
 
 -- ¿Puede editar catálogos (clientes, maestra SKU, UM...)? Igual que el módulo original:
--- SUPERADMIN y AUDITOR, más los administradores de HCO.
+-- SUPERADMIN, ADMIN y SUPERVISOR.
 create or replace function public.retail_es_admin()
 returns boolean
 language sql
@@ -87,8 +87,26 @@ security definer
 set search_path = public
 as $$
   select coalesce(
-    (select upper(trim(rol)) in ('ADMIN', 'SUPERVISOR', 'SUPERADMIN', 'AUDITOR', 'AUDITORIAS')
+    (select upper(trim(rol)) in ('SUPERADMIN', 'ADMIN', 'SUPERVISOR')
        from public.empleados where id = auth.uid()),
+    false
+  );
+$$;
+
+-- Cargar QUERY: ADMIN del área OUTBOUND (SUPERADMIN siempre).
+create or replace function public.retail_puede_cargar_query()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select upper(trim(e.rol)) = 'SUPERADMIN'
+         or (upper(trim(e.rol)) = 'ADMIN' and upper(coalesce(a.nombre, '')) like '%OUTBOUND%')
+       from public.empleados e
+       left join public.areas a on a.id = e.area_id
+      where e.id = auth.uid()),
     false
   );
 $$;
@@ -695,6 +713,9 @@ begin
   if auth.uid() is null then
     raise exception 'Sesión no válida';
   end if;
+  if not public.retail_puede_cargar_query() then
+    raise exception 'Solo un ADMIN del área OUTBOUND puede cargar el QUERY.';
+  end if;
   if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
     raise exception 'El archivo no tiene registros para cargar.';
   end if;
@@ -820,6 +841,7 @@ $$;
 revoke execute on function public.retail_procesar_cliente(text)                 from anon;
 revoke execute on function public.retail_obtener_clientes()                     from anon;
 revoke execute on function public.retail_cargar_query(uuid, text, jsonb)        from anon;
+revoke execute on function public.retail_puede_cargar_query()                   from anon;
 revoke execute on function public.retail_guardar_reporte(uuid, jsonb)           from anon;
 revoke execute on function public.retail_finalizar_conteo(uuid)                 from anon;
 revoke execute on function public.retail_reiniciar_cliente(uuid)                from anon;

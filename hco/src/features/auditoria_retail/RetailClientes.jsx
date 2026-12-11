@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { FaDatabase, FaSyncAlt, FaStore } from 'react-icons/fa';
 import { localDb } from '../../services/localDb';
-import { refrescarClientes, logoCliente, obtenerUsuarioRetail, esPredistribuido } from '../../services/retailService';
+import { refrescarClientes, logoCliente, obtenerUsuarioRetail, esPredistribuido, asegurarAreaUsuario } from '../../services/retailService';
 import { useNetwork } from '../../hooks/useNetwork';
 import { escuchar, EVENTOS } from '../../services/eventBus';
 import Loading from '../../layouts/Loading';
@@ -27,6 +27,7 @@ export default function RetailClientes() {
 
   useEffect(() => {
     refrescar();
+    asegurarAreaUsuario().catch(() => {});
     return escuchar(EVENTOS.SYNC_COMPLETADO, refrescar);
   }, []);
 

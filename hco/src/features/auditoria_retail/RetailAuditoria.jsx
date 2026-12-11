@@ -9,7 +9,7 @@ import {
   obtenerUsuarioRetail, esPredistribuido, logoCliente, refrescarClientes, obtenerEstadoCliente, auditoresDelCliente,
   obtenerLogs, leerQueryRegular, leerQueryPredistribuido, cargarQuery, reporteLocal, obtenerReporte, procesarRegular,
   procesarPredistribuido, calcularKpis, planDe, diferenciaDe, guardarComentario, forzarN1, reiniciarCliente,
-  descargarExcel, formatearFechaHora, mensajeError,
+  descargarExcel, formatearFechaHora, mensajeError, asegurarAreaUsuario,
 } from '../../services/retailService';
 import { useNetwork } from '../../hooks/useNetwork';
 import Loading from '../../layouts/Loading';
@@ -67,6 +67,11 @@ export default function RetailAuditoria() {
   const [pagina, setPagina] = useState(1);
   const claveDescarga = cliente ? `retail_descargado_${cliente.id}` : '';
   const [descargado, setDescargado] = useState(false);
+  const [, setAreaLista] = useState(false);
+
+  useEffect(() => {
+    asegurarAreaUsuario().then((nueva) => nueva && setAreaLista(true)).catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (claveDescarga) setDescargado(sessionStorage.getItem(claveDescarga) === '1');
@@ -227,11 +232,11 @@ export default function RetailAuditoria() {
         <input ref={inputQuery} type="file" accept=".xlsx,.xls,.csv" hidden onChange={subirQuery} />
 
         {/* Cabecera */}
-        <div className="cc-card">
+        <div className="cc-card rt-cab-cliente">
           <div className="rt-cabecera">
             <button type="button" className="cc-btn-icono" onClick={() => navigate('/retail')} title="Volver"><FaArrowLeft /></button>
             <img className="rt-logo" src={logoCliente(cliente.logo_url)} alt={cliente.nombre} onError={(e) => { e.currentTarget.src = '/img/logo.png'; }} />
-            <div className="rt-cabecera-info cc-hero">
+            <div className="rt-cabecera-info">
               <div className="cc-pills">
                 <span className="cc-pill">{predi ? 'PREDISTRIBUIDO' : 'REGULAR'}</span>
                 {!online && <span className="cc-pill warn">SIN INTERNET</span>}

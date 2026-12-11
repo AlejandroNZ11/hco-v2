@@ -19,6 +19,18 @@ const TIEMPO_MAX_MS = 15000;
 // ---------------------------------------------------------------------------------------------
 // Usuario y permisos (mismos permisos que el módulo original + roles de HCO)
 // ---------------------------------------------------------------------------------------------
+const claveArea = (areaId) => `retail_area_${areaId ?? ''}`;
+
+/** Guarda en el equipo el nombre del área del usuario (para saber si es OUTBOUND, también sin internet). */
+export async function asegurarAreaUsuario() {
+  const { areaId } = obtenerUsuarioRetail();
+  if (!areaId || localStorage.getItem(claveArea(areaId)) || !navigator.onLine) return false;
+  const { data } = await supabase.from('areas').select('nombre').eq('id', areaId).maybeSingle();
+  if (!data?.nombre) return false;
+  localStorage.setItem(claveArea(areaId), data.nombre);
+  return true;
+}
+
 export function obtenerUsuarioRetail() {
   const raw = localStorage.getItem('authUser') || sessionStorage.getItem('authUser');
   let u;
@@ -29,15 +41,17 @@ export function obtenerUsuarioRetail() {
   }
   const rol = String(u?.rol || 'USUARIO').trim().toUpperCase();
   const todo = ['SUPERADMIN', 'ADMIN'].includes(rol);
-  const auditor = todo || ['AUDITOR', 'AUDITORIAS', 'SUPERVISOR'].includes(rol);
+  const area = String(u?.area_nombre || u?.area || localStorage.getItem(claveArea(u?.area_id)) || '').toUpperCase();
   return {
     id: u?.id || null,
     nombre: u?.nombre || u?.usuario || 'Usuario',
     rol,
-    puedeCargarQuery: todo || rol === 'RETAIL',
-    puedeAuditar: auditor, // conteo, procesar, descargar, reiniciar, editar datos, forzar N1
+    areaId: u?.area_id || null,
+    // QUERY: ADMIN del área OUTBOUND (SUPERADMIN siempre). El servidor lo vuelve a validar.
+    puedeCargarQuery: rol === 'SUPERADMIN' || (rol === 'ADMIN' && area.includes('OUTBOUND')),
+    puedeAuditar: rol === 'SUPERADMIN' || ['USUARIO', 'ADMIN', 'SUPERVISOR'].includes(rol), // conteo, procesar, descargar, reiniciar, editar datos, forzar N1
     puedeEnVivo: todo || rol === 'SUPERVISOR',
-    puedeMaestra: auditor,
+    puedeMaestra: todo || rol === 'SUPERVISOR',
     comentaSiempre: todo, // el auditor solo comenta mientras no haya descargado
   };
 }

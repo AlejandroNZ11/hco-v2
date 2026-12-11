@@ -2,9 +2,27 @@
    Aquí solo lo propio del módulo, encapsulado en <div class="hco-retail">. */
 
 .hco-retail {
+  /* Cabeceras: más aire entre la etiqueta, el título y la descripción */
+  .cc-card.cc-hero { padding: 18px 22px; margin-bottom: 16px; }
+  .cc-hero .cc-pills { margin-bottom: 14px; }
+  .cc-hero h1 { margin-bottom: 8px; }
+
+  /* Cabecera del cliente: delgada */
+  .rt-cab-cliente { padding: 12px 18px; }
+  .rt-cab-cliente .rt-cabecera { gap: 14px; }
+  .rt-cab-cliente .rt-logo { width: 140px; height: 50px; padding: 4px 8px; border-radius: 10px; }
+  .rt-cab-cliente .cc-pills { margin-bottom: 5px; }
+  .rt-cab-cliente h1 { margin: 0; font-size: 19px; font-weight: 800; color: #0b2239; line-height: 1.2; }
+  .rt-cab-cliente .cc-kpis { padding: 0; gap: 8px; }
+  .rt-cab-cliente .cc-kpi { min-width: 86px; padding: 7px 12px; cursor: default; }
+  .rt-cab-cliente .cc-kpi:hover { transform: none; }
+  .rt-cab-cliente .cc-kpi strong { font-size: 21px; }
+  .rt-cab-cliente .cc-kpi .cc-kpi-pct { display: none; }
+  .cc-page > .cc-aviso { margin-bottom: 16px; }
+
   /* Tarjetas de clientes */
   .rt-grid {
-    display: grid; gap: 12px;
+    display: grid; gap: 16px;
     grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
   }
   .rt-cliente {

@@ -82,12 +82,14 @@ export const sinClave = (emp) => {
 };
 
 /** Sexo ('Masculino' / 'Femenino') de varios empleados por DNI → { dni: sexo }. Solo lee dni y sexo. */
-export const obtenerSexoPorDni = async (dnis) => {
+// Sexo, tipo (blue/white), rol y cargo de varios empleados por DNI: { dni: { sexo, tipo, rol, cargo } }.
+// Lo usa el Almacén 3D para dibujar al trabajador con su uniforme (hombre o mujer).
+export const obtenerPerfilPorDni = async (dnis) => {
   const lista = [...new Set((dnis || []).map((d) => String(d || '').trim()).filter(Boolean))];
   if (!lista.length) return {};
-  const { data, error } = await supabase.from('empleados').select('dni, sexo').in('dni', lista);
-  if (error) throw new Error(`Error al obtener el sexo de empleados: ${error.message}`);
-  return Object.fromEntries((data || []).map((e) => [String(e.dni).trim(), e.sexo]));
+  const { data, error } = await supabase.from('empleados').select('dni, sexo, tipo, rol, cargo:cargos(nombre)').in('dni', lista);
+  if (error) throw new Error(`Error al obtener el perfil de empleados: ${error.message}`);
+  return Object.fromEntries((data || []).map((e) => [String(e.dni).trim(), { sexo: e.sexo, tipo: e.tipo, rol: e.rol, cargo: e.cargo?.nombre || null }]));
 };
 
 export const obtenerTodosLosEmpleados = async () => {

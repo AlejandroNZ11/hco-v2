@@ -6,7 +6,7 @@ import { refrescarFichas, registrarCambioRemotoFicha } from '../../services/cicl
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import { normalizarUbicacion } from './almacenModelo';
-import { obtenerSexoPorDni } from '../../services/empleadosService';
+import { obtenerPerfilPorDni } from '../../services/empleadosService';
 
 // Actividad "Cíclico" del Almacén 3D: quién está contando y en qué ubicación, en tiempo real.
 // La posición es la ubicación de la última línea que contó (o la primera de la ficha si recién la
@@ -14,6 +14,26 @@ import { obtenerSexoPorDni } from '../../services/empleadosService';
 // de las fichas sin abrir las líneas (que son solo para administradores).
 
 const MIN_INACTIVO = 10; // sin contar por más de esto → se ve "inactivo"
+
+// Uniforme con el que se dibuja a cada persona en el 3D (empleados.tipo y empleados.rol):
+// blue (o rol USUARIO) → polo rojo · ADMIN → polo plomo · SUPERVISOR → chaleco azul marino ·
+// SUPERADMIN → polo blanco. Sin datos → polo rojo de operario.
+const uniformeDe = (perfil) => {
+  const tipo = String(perfil?.tipo || '').trim().toUpperCase();
+  const rol = String(perfil?.rol || '').toUpperCase().replace(/[\s_-]/g, '');
+  if (tipo === 'BLUE') return 'operario';
+  if (rol === 'SUPERADMIN') return 'superadmin';
+  if (rol === 'SUPERVISOR') return 'supervisor';
+  if (rol === 'ADMIN') return 'admin';
+  return 'operario';
+};
+const NOMBRE_ROL = { USUARIO: 'Operario', ADMIN: 'Administrativo', SUPERVISOR: 'Supervisor', SUPERADMIN: 'Superadmin' };
+// Texto del cartel flotante: el cargo del empleado o, si no tiene, su rol
+const etiquetaDe = (perfil) => {
+  if (perfil?.cargo) return perfil.cargo;
+  const rol = String(perfil?.rol || '').toUpperCase().replace(/[\s_-]/g, '');
+  return NOMBRE_ROL[rol] || '';
+};
 
 const haceTexto = (min) => {
   if (min == null) return '';
@@ -68,15 +88,15 @@ export default function ContadoresCiclico({ validas, onPersonas, onEnfocar, onCe
   const enMapa = useMemo(() => contadores.filter((c) => c.enMapa), [contadores]);
   const fuera = contadores.filter((c) => !c.enMapa);
 
-  // sexo de quien cuenta (tabla empleados, por DNI) para dibujar hombre o mujer en el 3D
-  const [sexos, setSexos] = useState({});
+  // sexo, tipo y rol de quien cuenta (tabla empleados, por DNI): hombre o mujer y su uniforme en el 3D
+  const [perfiles, setPerfiles] = useState({});
   const dnisClave = useMemo(() => [...new Set(enMapa.map((c) => c.dni).filter(Boolean))].sort().join(','), [enMapa]);
   useEffect(() => {
-    const faltan = dnisClave ? dnisClave.split(',').filter((d) => !(d in sexos)) : [];
+    const faltan = dnisClave ? dnisClave.split(',').filter((d) => !(d in perfiles)) : [];
     if (!faltan.length) return;
     let vivo = true;
-    obtenerSexoPorDni(faltan)
-      .then((m) => vivo && setSexos((s) => ({ ...s, ...Object.fromEntries(faltan.map((d) => [d, m[d] ?? null])) })))
+    obtenerPerfilPorDni(faltan)
+      .then((m) => vivo && setPerfiles((s) => ({ ...s, ...Object.fromEntries(faltan.map((d) => [d, m[d] ?? null])) })))
       .catch(() => {}); // sin permiso o sin conexión: se dibuja el modelo por defecto
     return () => { vivo = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,11 +109,13 @@ export default function ContadoresCiclico({ validas, onPersonas, onEnfocar, onCe
         nombre: c.nombre,
         ubic: c.ubic,
         inactivo: c.inactivo,
-        mujer: /^f/i.test(String(sexos[c.dni] || '').trim()),
+        mujer: /^(f|mujer)/i.test(String(perfiles[c.dni]?.sexo || '').trim()), // Femenino
+        uniforme: uniformeDe(perfiles[c.dni]),
+        etiqueta: etiquetaDe(perfiles[c.dni]),
         sub: [c.ubic, c.pct != null ? `${c.pct}%` : null, c.inactivo ? 'inactivo' : haceTexto(c.min)].filter(Boolean).join(' · '),
       })),
     );
-  }, [enMapa, onPersonas, sexos]);
+  }, [enMapa, onPersonas, perfiles]);
 
   useEffect(() => () => onPersonas(null), [onPersonas]);
 

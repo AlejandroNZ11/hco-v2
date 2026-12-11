@@ -2,6 +2,11 @@ import { memo, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import {
+  UNIFORMES, animarTrabajadores, atenuarTrabajador, cargarModeloTrabajador, crearTrabajador, montarModeloGlb,
+  precargarModelosTrabajador, resaltarTrabajador,
+} from './trabajador3d';
 import {
   alturaMaxima, codProf, codRack, colorCalor, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
   columnasDeRack, filaDe, geometriaRackbay, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, listaRacks, rangoProfundidades, zonaDe,
@@ -243,151 +248,51 @@ const crearApilador = () => {
   return g;
 };
 
-// Operario como el uniforme de planta: casco blanco, polo rojo con cinta reflectiva, pantalón negro
-// con cintas en las piernas, zapatos de seguridad y bolso cruzado. Mide ~1.75 m y mira hacia +Z.
-// Operario con el uniforme del almacén (como en la foto): casco blanco, polo rojo de manga corta
-// con cinta reflectiva en el pecho, pantalón negro con dos cintas reflectivas en cada pierna,
-// zapatos de seguridad negros. Mira hacia +Z.
-// mujer = cabello largo recogido (cola), hombros más angostos y cadera un poco más ancha.
-const crearTrabajador = (mujer = false) => {
-  const g = new THREE.Group();
-  const mat = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
-  const rojo = mat('#c8161d');
-  const rojoOsc = mat('#a01218');
-  const pantalon = mat('#16181d', { roughness: 0.85 });
-  const zapato = mat('#0b0c0f', { roughness: 0.45 });
-  const piel = mat('#b97a4e');
-  const pelo = mat('#15110e', { roughness: 0.9 });
-  const casco = mat('#f4f5f7', { roughness: 0.35 });
-  const amarillo = mat('#d4f53c', { emissive: '#a3e635', emissiveIntensity: 0.3, roughness: 0.35 });
-  const plata = mat('#c9ccd1', { metalness: 0.55, roughness: 0.3 });
-  const ojo = mat('#1b1410');
-  const pieza = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
-    const o = new THREE.Mesh(geo, m);
-    o.position.set(x, y, z);
-    o.rotation.set(rx, ry, rz);
-    g.add(o);
-    return o;
-  };
-  // cinta reflectiva: amarillo arriba y abajo, plata al medio (un aro alrededor de un cilindro)
-  const cinta = (r, y, alto, x = 0, z = 0, sx = 1, sz = 1) => {
-    const t = alto / 3;
-    [[amarillo, y + t], [plata, y], [amarillo, y - t]].forEach(([m, yy]) => {
-      const o = pieza(new THREE.CylinderGeometry(r, r, t, 20, 1, true), m, x, yy, z);
-      o.scale.set(sx, 1, sz);
-      o.material.side = THREE.DoubleSide;
-    });
-  };
-
-  const hombro = mujer ? 0.19 : 0.215; // medio ancho de hombros
-  const cadera = mujer ? 0.17 : 0.155;
-  const xPierna = mujer ? 0.09 : 0.095;
-
-  // zapatos de seguridad
-  [-xPierna, xPierna].forEach((x) => {
-    pieza(new THREE.BoxGeometry(0.13, 0.08, 0.27), zapato, x, 0.04, 0.035);
-    pieza(new THREE.SphereGeometry(0.067, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), zapato, x, 0.055, 0.12).scale.set(1, 0.7, 1);
-  });
-  // piernas (pantalón negro recto) con dos cintas reflectivas abajo
-  [-xPierna, xPierna].forEach((x) => {
-    pieza(new THREE.CylinderGeometry(0.075, 0.068, 0.86, 16), pantalon, x, 0.51, 0);
-    cinta(0.074, 0.2, 0.05, x);
-    cinta(0.076, 0.3, 0.05, x);
-  });
-  // cadera
-  pieza(new THREE.CylinderGeometry(cadera, cadera, 0.14, 20), pantalon, 0, 0.94, 0).scale.set(1, 1, 0.68);
-  // torso: polo rojo, un poco más ancho arriba (cae suelto por encima del pantalón)
-  pieza(new THREE.CylinderGeometry(hombro - 0.01, cadera + 0.02, 0.6, 22), rojo, 0, 1.2, 0).scale.set(1, 1, 0.62);
-  pieza(new THREE.SphereGeometry(hombro - 0.01, 22, 10, 0, Math.PI * 2, 0, Math.PI / 2), rojo, 0, 1.49, 0).scale.set(1, 0.32, 0.62);
-  if (mujer) [-0.07, 0.07].forEach((x) => pieza(new THREE.SphereGeometry(0.06, 14, 10), rojo, x, 1.32, 0.07).scale.set(1, 0.8, 0.45));
-  // cinta reflectiva a la altura del pecho (alrededor del polo)
-  cinta(hombro - 0.005, 1.17, 0.06, 0, 0, 1.01, 0.64);
-  // cuello del polo y botones
-  pieza(new THREE.TorusGeometry(0.068, 0.022, 8, 18), rojoOsc, 0, 1.52, 0.01, Math.PI / 2);
-  pieza(new THREE.BoxGeometry(0.045, 0.13, 0.01), rojoOsc, 0, 1.44, 0.122);
-  // brazos: manga corta roja, antebrazo y mano
-  [-1, 1].forEach((s) => {
-    const xh = s * (hombro + 0.015);
-    pieza(new THREE.CylinderGeometry(0.068, 0.062, 0.22, 14), rojo, xh + s * 0.01, 1.39, 0, 0, 0, s * 0.1);
-    pieza(new THREE.CylinderGeometry(0.045, 0.038, 0.46, 12), piel, xh + s * 0.025, 1.07, 0.01, 0, 0, s * 0.04);
-    pieza(new THREE.SphereGeometry(0.045, 12, 10), piel, xh + s * 0.035, 0.82, 0.015).scale.set(0.85, 1.25, 0.7);
-  });
-  // cuello y cabeza
-  pieza(new THREE.CylinderGeometry(0.052, 0.06, 0.09, 14), piel, 0, 1.57, 0);
-  const cabeza = pieza(new THREE.SphereGeometry(0.105, 22, 18), piel, 0, 1.7, 0.005);
-  cabeza.scale.set(0.92, 1.12, 1);
-  // orejas, ojos y cejas
-  [-1, 1].forEach((s) => {
-    pieza(new THREE.SphereGeometry(0.022, 10, 8), piel, s * 0.097, 1.69, 0).scale.set(0.5, 1, 0.8);
-    pieza(new THREE.SphereGeometry(0.012, 10, 8), ojo, s * 0.036, 1.715, 0.095);
-    pieza(new THREE.BoxGeometry(0.035, 0.008, 0.01), pelo, s * 0.036, 1.737, 0.096);
-  });
-  pieza(new THREE.BoxGeometry(0.04, 0.008, 0.01), mat('#7a3b2e'), 0, 1.645, 0.098); // boca
-  // cabello bajo el casco
-  pieza(new THREE.SphereGeometry(0.11, 22, 14, 0, Math.PI * 2, 0, Math.PI / 2), pelo, 0, 1.73, -0.008).scale.set(0.96, 0.75, 1.02);
-  if (mujer) {
-    // cola de caballo que sale por debajo del casco
-    pieza(new THREE.SphereGeometry(0.035, 12, 10), pelo, 0, 1.71, -0.1);
-    pieza(new THREE.CylinderGeometry(0.033, 0.016, 0.2, 12), pelo, 0, 1.61, -0.115, -0.12);
-  }
-  // casco blanco: copa con nervio central y ala
-  pieza(new THREE.SphereGeometry(0.128, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), casco, 0, 1.765, 0).scale.set(1, 0.95, 1.08);
-  pieza(new THREE.CylinderGeometry(0.142, 0.145, 0.025, 26), casco, 0, 1.77, 0.012).scale.set(1, 1, 1.12);
-  pieza(new THREE.BoxGeometry(0.12, 0.025, 0.07), casco, 0, 1.775, 0.16); // visera corta al frente
-  // Menos llamadas de dibujo: las piezas del mismo material se juntan en una sola malla (~45 → ~12)
-  const porMaterial = new Map();
-  g.children.forEach((o) => {
-    o.updateMatrix();
-    const geo = o.geometry.clone().applyMatrix4(o.matrix);
-    o.geometry.dispose();
-    if (!porMaterial.has(o.material)) porMaterial.set(o.material, []);
-    porMaterial.get(o.material).push(geo);
-  });
-  const f = new THREE.Group();
-  porMaterial.forEach((geos, material) => {
-    f.add(new THREE.Mesh(mergeGeometries(geos), material));
-    geos.forEach((x) => x.dispose());
-  });
-  if (mujer) f.scale.setScalar(0.95);
-  return f;
-};
-
-// Cartel del contador: nombre arriba y "ficha · % · hace X" abajo.
-const cartelPersona = (titulo, sub, color) => {
+// Cartel del contador: nombre, cargo/rol (con el color de su uniforme) y "ubicación · % · hace X".
+const cartelPersona = (titulo, sub, color, etiqueta = '', colorEtiqueta = '#cbd5e1') => {
   const c = document.createElement('canvas');
   const g0 = c.getContext('2d');
   g0.font = 'bold 34px Segoe UI, Arial';
   const w1 = g0.measureText(titulo).width;
   g0.font = '600 26px Segoe UI, Arial';
-  const w = Math.max(200, Math.ceil(Math.max(w1, g0.measureText(sub).width)) + 48);
+  const w2 = Math.max(g0.measureText(sub).width, g0.measureText(etiqueta.toUpperCase()).width);
+  const w = Math.max(200, Math.ceil(Math.max(w1, w2)) + 48);
+  const alto0 = etiqueta ? 128 : 92; // alto de la caja
   c.width = w;
-  c.height = 112;
+  c.height = alto0 + 20;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(15,23,42,0.9)';
   g.beginPath();
-  g.roundRect(4, 4, w - 8, 92, 14);
+  g.roundRect(4, 4, w - 8, alto0, 14);
   g.fill();
   g.fillStyle = color;
-  g.fillRect(4, 4, 12, 92); // franja de color (activo / inactivo)
+  g.fillRect(4, 4, 12, alto0); // franja de color (activo / inactivo)
   // piquito hacia abajo
   g.fillStyle = 'rgba(15,23,42,0.9)';
   g.beginPath();
-  g.moveTo(w / 2 - 12, 96);
-  g.lineTo(w / 2 + 12, 96);
-  g.lineTo(w / 2, 110);
+  g.moveTo(w / 2 - 12, alto0 + 4);
+  g.lineTo(w / 2 + 12, alto0 + 4);
+  g.lineTo(w / 2, alto0 + 18);
   g.fill();
   g.textAlign = 'center';
   g.fillStyle = '#fff';
   g.font = 'bold 34px Segoe UI, Arial';
   g.fillText(titulo, w / 2 + 4, 42);
+  let y = 80;
+  if (etiqueta) {
+    g.fillStyle = colorEtiqueta;
+    g.font = '800 22px Segoe UI, Arial';
+    g.fillText(etiqueta.toUpperCase(), w / 2 + 4, 76);
+    y = 114;
+  }
   g.fillStyle = '#cbd5e1';
   g.font = '600 26px Segoe UI, Arial';
-  g.fillText(sub, w / 2 + 4, 80);
+  g.fillText(sub, w / 2 + 4, y);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  const alto = 0.75;
-  s.scale.set(alto * (w / 112), alto, 1);
+  const alto = 0.75 * (c.height / 112);
+  s.scale.set(alto * (w / c.height), alto, 1);
   s.center.set(0.5, 0);
   s.renderOrder = 12;
   return s;
@@ -476,6 +381,13 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     contra.position.set(-30, 30, -40);
     scene.add(contra);
 
+    // Entorno (tipo estudio/almacén) solo para los trabajadores: casco y cintas con brillo real
+    // sin cambiar cómo se ve el resto del almacén.
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTrab = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+    precargarModelosTrabajador();
+
     const camera = new THREE.PerspectiveCamera(55, cont.clientWidth / cont.clientHeight, 0.05, 3000);
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -490,7 +402,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     scene.add(marca);
 
     const m = {
-      renderer, scene, camera, controls, grupo: null, codigos: [], clic: null, marca, centro: new THREE.Vector3(),
+      renderer, scene, camera, controls, grupo: null, codigos: [], clic: null, marca, centro: new THREE.Vector3(), envTrab,
+      trabajadores: [], personaHover: null,
       // estado del recorrido a pie
       walk: { activo: false, yaw: 0, pitch: 0, teclas: new Set(), tiempo: 0, limites: null },
     };
@@ -537,6 +450,11 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         m.anillos.forEach((a) => a.scale.set(k, k, 1));
         dibujar = true;
       }
+      // Trabajadores: respiración idle (o la animación del .glb)
+      if (m.trabajadores.length) {
+        animarTrabajadores(m.trabajadores, performance.now() / 1000, dt);
+        dibujar = true;
+      }
       if (dibujar) renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
@@ -556,13 +474,31 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     // Raycast: clic = apretar y soltar sin arrastrar
     const ray = new THREE.Raycaster();
     const puntero = new THREE.Vector2();
-    const acertar = (ev) => {
-      if (!m.clic) return null;
+    const apuntar = (ev) => {
       const r = renderer.domElement.getBoundingClientRect();
       puntero.set(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(puntero, camera);
+    };
+    const acertar = (ev) => {
+      if (!m.clic) return null;
+      apuntar(ev);
       const hit = ray.intersectObject(m.clic, false)[0];
       return hit ? m.codigos[hit.instanceId] : null;
+    };
+    // Trabajador bajo el puntero (o null)
+    const acertarPersona = (ev) => {
+      if (!m.trabajadores.length) return null;
+      apuntar(ev);
+      let o = ray.intersectObjects(m.trabajadores, true)[0]?.object;
+      while (o && !o.userData.esTrabajador) o = o.parent;
+      return o || null;
+    };
+    const resaltar = (p) => {
+      if (p === m.personaHover) return;
+      if (m.personaHover) resaltarTrabajador(m.personaHover, false);
+      if (p) resaltarTrabajador(p, true);
+      m.personaHover = p;
+      m.sucio = true;
     };
     let abajo = null;
     let ultimo = null;
@@ -574,6 +510,13 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       if (!abajo) return;
       const mov = Math.hypot(e.clientX - abajo.x, e.clientY - abajo.y);
       if (mov < 6 && Date.now() - abajo.t < 600) {
+        // Tocar a un trabajador lo resalta (en el celular no hay "pasar el mouse")
+        const p = acertarPersona(e);
+        if (p) {
+          resaltar(p === m.personaHover && e.pointerType !== 'mouse' ? null : p);
+          abajo = null;
+          return;
+        }
         const c = acertar(e);
         if (c) m.onSeleccionar?.(c);
       }
@@ -592,6 +535,13 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       pendiente = true;
       requestAnimationFrame(() => {
         pendiente = false;
+        const p = acertarPersona(e);
+        if (e.pointerType === 'mouse' || p) resaltar(p);
+        if (p) {
+          renderer.domElement.style.cursor = 'pointer';
+          m.onHover?.(null);
+          return;
+        }
         const c = acertar(e);
         renderer.domElement.style.cursor = c ? 'pointer' : 'grab';
         m.onHover?.(c, e.clientX, e.clientY);
@@ -631,6 +581,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       window.removeEventListener('blur', onBlur);
       controls.dispose();
       liberar(scene);
+      envTrab.dispose();
       renderer.dispose();
       cont.removeChild(el);
       motor.current = null;
@@ -1839,9 +1790,12 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       m.grupoPersonas = null;
       m.anillos = [];
     }
+    m.trabajadores = [];
+    m.personaHover = null;
     if (!personas?.length) return;
     const grupo = new THREE.Group();
     const anillos = [];
+    const trabajadores = [];
     const porUbic = {};
     personas.forEach((pe) => {
       const pos = posPersona(m, pe.ubic);
@@ -1850,18 +1804,19 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       const z = pos.z + k * 0.75;
       const color = pe.inactivo ? '#94a3b8' : '#22c55e';
 
-      const t = crearTrabajador(!!pe.mujer);
+      const t = crearTrabajador({ mujer: !!pe.mujer, uniforme: pe.uniforme, env: m.envTrab });
       t.position.set(pos.x, 0, z);
       t.rotation.y = (-pos.lado * Math.PI) / 2; // mirando al rack
-      if (pe.inactivo) {
-        t.traverse((o) => {
-          if (o.material) {
-            o.material.transparent = true;
-            o.material.opacity = 0.4;
-          }
-        });
-      }
+      if (pe.inactivo) atenuarTrabajador(t);
       grupo.add(t);
+      trabajadores.push(t);
+      // Si hay un .glb real para su uniforme, reemplaza al modelo procedural cuando termine de cargar
+      cargarModeloTrabajador(pe.uniforme, !!pe.mujer).then((gltf) => {
+        if (!gltf || m.grupoPersonas !== grupo) return;
+        montarModeloGlb(t, gltf, m.envTrab);
+        if (pe.inactivo) atenuarTrabajador(t);
+        m.sucio = true;
+      });
 
       // anillo en el piso que late
       const anillo = new THREE.Mesh(
@@ -1888,13 +1843,16 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         grupo.add(marca);
       }
 
-      const cartel = cartelPersona(pe.nombre, pe.sub, color);
-      cartel.position.set(pos.x, 2.05 + k * 0.9, z);
+      const cartel = cartelPersona(pe.nombre, pe.sub, color, pe.etiqueta, UNIFORMES[pe.uniforme]?.etiqueta);
+      cartel.position.set(pos.x, 2.05 + k * 1.1, z);
       grupo.add(cartel);
+      t.userData.cartel = cartel;
+      t.userData.escalaCartel = cartel.scale.clone();
     });
     m.scene.add(grupo);
     m.grupoPersonas = grupo;
     m.anillos = anillos;
+    m.trabajadores = trabajadores;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personas, cfg, ocupacion, clientes, modoColor]);
 

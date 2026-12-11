@@ -364,3 +364,31 @@ body.alm-sin-scroll { overflow: hidden; }
 }
 .alm-rb-grid button.ocupada { background: #ddd6fe; }
 .alm-rb-grid button.sel { outline: 2px solid #db2777; outline-offset: -1px; }
+
+/* ---- Galería del personal (uniformes 3D) ---- */
+.alm-galeria-fondo { position: fixed; inset: 0; z-index: 2000; background: rgba(15, 23, 42, 0.55); display: grid; place-items: center; padding: 16px; }
+.alm-galeria { width: min(1200px, 100%); height: min(760px, 100%); background: var(--alm-card, #fff); border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.35); }
+.alm-galeria-cab { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--alm-line, #e2e8f0); flex-wrap: wrap; }
+.alm-galeria-cab h3 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; color: #0f172a; }
+.alm-galeria-cab h3 svg { color: #dc2626; }
+.alm-galeria-filtros { display: flex; gap: 6px; margin-left: auto; }
+.alm-galeria-filtros button { border: 1px solid var(--alm-line, #e2e8f0); background: #fff; color: #334155; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.alm-galeria-filtros button.activo { background: #0f4c81; border-color: #0f4c81; color: #fff; }
+.alm-galeria-cerrar { border: none; background: transparent; font-size: 18px; color: #64748b; cursor: pointer; padding: 4px 6px; }
+.alm-galeria-lienzo { position: relative; flex: 1; min-height: 0; overflow: hidden; cursor: grab; }
+.alm-galeria-lienzo canvas { display: block; }
+.alm-galeria-etiqueta { position: absolute; left: 0; top: 0; pointer-events: none; white-space: nowrap; text-align: center; background: rgba(15, 23, 42, 0.86); color: #fff; border-radius: 10px; padding: 3px 8px; font-size: 12px; line-height: 1.25; border-top: 3px solid #94a3b8; transition: opacity 0.15s, box-shadow 0.15s; }
+.alm-galeria-etiqueta b { display: block; font-size: 13px; }
+.alm-galeria-etiqueta span { color: #cbd5e1; font-size: 11px; }
+.alm-galeria-etiqueta small { display: block; color: #7dd3fc; font-size: 11px; font-weight: 600; }
+.alm-galeria-etiqueta.activa { z-index: 2; }
+.alm-galeria-etiqueta.u-operario { border-top-color: #dc2626; }
+.alm-galeria-etiqueta.u-admin { border-top-color: #64748b; }
+.alm-galeria-etiqueta.u-supervisor { border-top-color: #1e3a8a; }
+.alm-galeria-etiqueta.u-superadmin { border-top-color: #f8fafc; }
+.alm-galeria-etiqueta.activa { box-shadow: 0 0 0 2px #38bdf8; }
+.alm-galeria-ayuda { margin: 0; padding: 6px 14px; font-size: 12px; color: #64748b; border-top: 1px solid var(--alm-line, #e2e8f0); }
+@media (max-width: 640px) {
+  .alm-galeria-fondo { padding: 0; }
+  .alm-galeria { border-radius: 0; height: 100%; }
+}

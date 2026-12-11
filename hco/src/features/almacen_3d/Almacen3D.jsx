@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaWarehouse, FaSave, FaSearch, FaFileExcel, FaFileUpload, FaLock, FaTimes, FaUndoAlt,
-  FaClipboardCheck, FaExclamationTriangle, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight,
+  FaClipboardCheck, FaExclamationTriangle, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight, FaUsers,
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { cargarConfigAlmacen, guardarConfigAlmacen } from '../../services/almacenService';
@@ -17,6 +17,7 @@ import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import './almacen.css';
 
 const Vista3D = lazy(() => import('./Vista3D'));
+const GaleriaPersonal = lazy(() => import('./GaleriaPersonal'));
 
 const VISTAS = [
   ['planta', '2D Planta'],
@@ -30,6 +31,8 @@ const VISTAS = [
 const ACTIVIDADES = [
   { k: 'ciclico', t: 'Cíclico', icono: FaClipboardCheck, lista: true },
   { k: 'anomalias', t: 'Anomalías', icono: FaExclamationTriangle, lista: true, libre: true },
+  // Personal: abre una ventana con los uniformes 3D (no cambia la actividad del mapa)
+  { k: 'personal', t: 'Personal', icono: FaUsers, lista: true, libre: true, ventana: true },
   { k: 'recepcion', t: 'Recepción', icono: FaTruckLoading },
   { k: 'picking', t: 'Picking', icono: FaDolly },
   { k: 'despacho', t: 'Despacho', icono: FaShippingFast },
@@ -105,6 +108,8 @@ export default function Almacen3D() {
   const carruselRef = useRef(null);
   const [verActividades] = useState(() => obtenerUsuarioCiclico().esAdmin);
   const [actividad, setActividad] = useState(null); // 'ciclico' | 'anomalias' | null
+  const [verPersonal, setVerPersonal] = useState(false); // ventana con los uniformes 3D
+  const cerrarPersonal = useCallback(() => setVerPersonal(false), []);
   const [personas, setPersonas] = useState(null);
   const [enfoque, setEnfoque] = useState(null);
   const [calorAnom, setCalorAnom] = useState(null); // mapa de calor de anomalías { ubic, prof, max, maxProf }
@@ -148,6 +153,7 @@ export default function Almacen3D() {
   const elegirActividad = (a) => {
     if (!a.lista) return setAviso(`${a.t}: próximamente.`);
     if (!verActividades && !a.libre) return setAviso(MSG_SIN_ACCESO_ACT);
+    if (a.ventana) return setVerPersonal(true);
     if (actividad === a.k) return setActividad(null);
     setActividad(a.k);
     // en planta 2D también se ven los contadores; el mapa de calor de anomalías se ve también en 2D Rack
@@ -334,7 +340,7 @@ export default function Almacen3D() {
             const bloqueada = a.lista && !a.libre && !verActividades;
             return (
               <button key={a.k} type="button" onClick={() => elegirActividad(a)}
-                className={`alm-act ${actividad === a.k ? 'activo' : ''} ${a.lista ? '' : 'pronto'}`}
+                className={`alm-act ${actividad === a.k || (a.ventana && verPersonal) ? 'activo' : ''} ${a.lista ? '' : 'pronto'}`}
                 title={!a.lista ? 'Próximamente' : bloqueada ? MSG_SIN_ACCESO_ACT : `Ver ${a.t} en el almacén`}>
                 <Icono className="alm-act-icono" />
                 <span>{a.t}</span>
@@ -346,6 +352,12 @@ export default function Almacen3D() {
         </div>
         <button type="button" className="alm-act-flecha" onClick={() => moverCarrusel(1)} aria-label="Siguiente"><FaChevronRight /></button>
       </div>
+
+      {verPersonal && (
+        <Suspense fallback={null}>
+          <GaleriaPersonal onCerrar={cerrarPersonal} />
+        </Suspense>
+      )}
 
       <div className="alm-cuerpo">
         <main className="alm-lienzo">

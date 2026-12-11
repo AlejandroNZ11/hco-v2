@@ -548,3 +548,8 @@ body.alm-sin-scroll { overflow: hidden; }
 .alm-pv-acciones button:disabled { opacity: 0.4; cursor: not-allowed; }
 .alm-pv-tabla .chk { width: 30px; text-align: center; }
 .alm-pv-tabla tr.sel td { background: #dbeafe !important; }
+.alm-stock-plegar { width: 100%; margin-top: 8px; display: flex; align-items: center; gap: 6px; justify-content: center; font-size: 12px; font-weight: 600; color: #1e3a8a; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 6px; cursor: pointer; }
+.alm-stock-bajando { font-size: 11.5px; color: #1d4ed8; background: #eff6ff; border-radius: 8px; padding: 5px 8px; margin: 6px 0 0; display: flex; gap: 6px; align-items: center; }
+.alm-girar { animation: alm-girar 1s linear infinite; }
+@keyframes alm-girar { to { transform: rotate(360deg); } }
+.alm-stock-filtrando { opacity: 0.6; transition: opacity 0.15s; }

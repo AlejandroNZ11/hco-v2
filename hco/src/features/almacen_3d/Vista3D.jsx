@@ -2049,7 +2049,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     const bloques = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
       esStock
-        ? new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 })
+        // en celular un material más simple (menos cálculo de luz por píxel)
+        ? (ES_MOVIL ? new THREE.MeshLambertMaterial() : new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 }))
         : new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
       lista.length,
     );
@@ -2074,6 +2075,12 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     bloques.frustumCulled = false;
     bloques.renderOrder = 5;
     grupo.add(bloques);
+    if (esStock && ES_MOVIL) {
+      // en celular sin bordes: miles de líneas extra pesan en la GPU del teléfono
+      m.scene.add(grupo);
+      m.grupoCalor = grupo;
+      return;
+    }
     if (esStock) {
       // borde oscuro de cada caja para distinguir cajas vecinas del mismo color
       const geoCubo = new THREE.BoxGeometry(1, 1, 1);

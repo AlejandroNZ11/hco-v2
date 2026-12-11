@@ -168,5 +168,20 @@ $$;
 revoke all on function public.stock_almacen_cargar(jsonb, text, integer) from public, anon;
 grant execute on function public.stock_almacen_cargar(jsonb, text, integer) to authenticated;
 
+-- 4 ------------------------------------------------------------------------------
+-- Tiempo real: SOLO la tabla de cargas (1 fila por CSV). Cuando alguien sube un CSV, cada equipo
+-- recibe ese evento pequeño y recién ahí descarga el stock nuevo una vez (lo guarda en el equipo).
+-- La tabla grande stock_almacen NO va en tiempo real (serían miles de eventos y mucho egress).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'stock_almacen_cargas'
+  ) then
+    alter publication supabase_realtime add table public.stock_almacen_cargas;
+  end if;
+end;
+$$;
+
 -- Para que la web vea la función nueva sin esperar
 notify pgrst, 'reload schema';

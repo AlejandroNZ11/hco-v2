@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  FaBoxes, FaTimes, FaSyncAlt, FaFileUpload, FaMapMarkerAlt, FaCheckCircle, FaExclamationTriangle, FaLock, FaSearch,
+  FaBoxes, FaTimes, FaSyncAlt, FaFilter, FaFileUpload, FaMapMarkerAlt, FaCheckCircle, FaExclamationTriangle, FaLock, FaSearch,
 } from 'react-icons/fa';
-import { listarStock, ultimaCargaStock, cargarStock } from '../../services/stockAlmacenService';
+import { cargarStock, stockAlDia, stockLocal } from '../../services/stockAlmacenService';
+import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
 import { localDb } from '../../services/localDb';
 import { claveProf, normalizarUbicacion, separarCodigo } from './almacenModelo';
 import { colorSku, diasHasta, fechaDelNombre, filaParaSubir, leerTextoArchivo, procesarCsvStock } from './stockCsv';
@@ -41,7 +42,11 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
   const [previa, setPrevia] = useState(null); // { archivo, filas, resumen, avisos, fuera, sinMaestro }
   const [subiendo, setSubiendo] = useState(false);
   const [okMsg, setOkMsg] = useState('');
+  const [bajando, setBajando] = useState(false); // descargando una carga nueva del servidor
+  // en celular los filtros empiezan plegados para que el mapa tenga espacio
+  const [verFiltros, setVerFiltros] = useState(() => !window.matchMedia?.('(max-width: 700px)').matches);
   const archivoRef = useRef(null);
+  const cargaIdRef = useRef(null);
 
   const preparar = (lista) => (lista || []).map((s) => ({
     ...s,
@@ -51,16 +56,33 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
     _dias: diasHasta(s.expiry_date),
   }));
 
+  // Stock al día: primero la copia del equipo (al instante, sin egress); luego se pregunta al
+  // servidor por la versión (1 fila) y solo se descarga si hay una carga nueva.
   const cargar = () => {
-    Promise.all([listarStock(), ultimaCargaStock().catch(() => null)])
-      .then(([lista, c]) => {
+    const t = setTimeout(() => setBajando(true), 400); // "Actualizando…" solo si de verdad descarga
+    stockAlDia()
+      .then(({ filas, carga: c, descargado }) => {
         setError('');
-        setDatos(preparar(lista));
+        if (descargado || cargaIdRef.current !== c?.id || !c) setDatos(preparar(filas));
+        cargaIdRef.current = c?.id ?? null;
         setCarga(c ? { ...c, dias: Math.floor((Date.now() - new Date(c.cargado_en)) / DIA) } : null);
       })
-      .catch((e) => { setError(e.message || 'No se pudo leer el stock.'); setDatos((d) => d ?? []); });
+      .catch((e) => { setError(e.message || 'No se pudo leer el stock.'); setDatos((d) => d ?? []); })
+      .finally(() => { clearTimeout(t); setBajando(false); });
   };
-  useEffect(() => { cargar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let vivo = true;
+    stockLocal().then((l) => {
+      if (vivo && l && cargaIdRef.current == null) { cargaIdRef.current = l.cargaId; setDatos(preparar(l.filas)); }
+    }).finally(() => vivo && cargar());
+    return () => { vivo = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Evento en tiempo real: cuando alguien termina de subir un CSV, este equipo se actualiza solo
+  useSupabaseRealtime('stock_almacen_cargas', (cambio) => {
+    const n = cambio?.nuevo;
+    if (n?.filas != null && n.id !== cargaIdRef.current) cargar();
+  });
 
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
   const lista = useMemo(() => (datos || []).map((s) => ({ ...s, _enMapa: !!s._ubic && validas.has(s._ubic) })), [datos, validas]);
@@ -74,7 +96,11 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
     skus: [...new Map(lista.map((s) => [s.sku, s.descripcion])).entries()].slice(0, 3000),
   }), [lista]);
 
+  // los filtros se aplican en segundo plano: escribir no se traba aunque haya miles de líneas
+  const fd = useDeferredValue(f);
+  const filtrando = fd !== f;
   const filtradas = useMemo(() => {
+    const f = fd;
     const qSku = f.sku.trim().toUpperCase();
     const qBatch = f.batch.trim().toUpperCase();
     const qLoc = f.location.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -102,7 +128,7 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
         default: return true;
       }
     });
-  }, [lista, f]);
+  }, [lista, fd]);
 
   const resumen = useMemo(() => {
     const porUbic = {};
@@ -232,7 +258,7 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
   return (
     <aside className="alm-panel alm-anomalias alm-stock">
       <div className="alm-panel-cab">
-        <h3><FaBoxes /> Stock · {filtradas.length.toLocaleString()}</h3>
+        <h3 className={filtrando ? 'alm-stock-filtrando' : undefined}><FaBoxes /> Stock · {filtradas.length.toLocaleString()}</h3>
         <span>
           {puedeCargar ? (
             <button type="button" onClick={() => archivoRef.current?.click()} title="Cargar CSV de inventario"><FaFileUpload /></button>
@@ -252,6 +278,7 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
         </p>
       )}
       {datos === null && !error && <p className="alm-ayuda">Cargando stock…</p>}
+      {bajando && datos !== null && <p className="alm-stock-bajando"><FaSyncAlt className="alm-girar" /> Hay una carga nueva: descargando…</p>}
       {error && <p className="alm-sin-acceso">{error}<button type="button" className="alm-stock-x" onClick={() => setError('')}><FaTimes /></button></p>}
       {okMsg && <p className="alm-stock-ok"><FaCheckCircle /> {okMsg}</p>}
       {datos?.length === 0 && !error && !previa && (
@@ -263,7 +290,10 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
           onCancelar={() => { setPrevia(null); setError(''); }} onSubir={subir} />
       )}
 
-      <div className="alm-anom-filtros">
+      <button type="button" className="alm-stock-plegar" onClick={() => setVerFiltros((v) => !v)}>
+        <FaFilter /> {verFiltros ? 'Ocultar filtros' : 'Mostrar filtros'}{hayFiltros ? ' · hay filtros activos' : ''}
+      </button>
+      {verFiltros && <div className="alm-anom-filtros">
         <label className="alm-col2">SKU o descripción
           <span className="alm-stock-buscar"><FaSearch />
             <input list="alm-stock-skus" value={f.sku} onChange={(e) => set('sku', e.target.value)} placeholder="Ej. 2610035829 o TORNILLO" />
@@ -304,7 +334,7 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
           <input type="checkbox" checked={f.soloMapa} onChange={(e) => set('soloMapa', e.target.checked)} /> Solo ubicaciones del mapa (sin pisos ni bodegas)
         </label>
         {hayFiltros && <button type="button" className="alm-btn alm-btn-sec" onClick={() => setF(FILTROS_VACIOS)}>Limpiar filtros</button>}
-      </div>
+      </div>}
 
       <div className="alm-anom-kpis">
         <span><b>{resumen.skus.toLocaleString()}</b> SKU</span>

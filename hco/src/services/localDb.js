@@ -94,3 +94,11 @@ localDb.version(13).stores({
   retail_reporte: 'id, client_id',
   retail_maestra: 'id, stock_number'
 });
+
+// v14: Stock del almacén (Almacén 3D → Stock). Copia local de stock_almacen para no volver a
+//   descargarlo (egress) cada vez que se abre: solo se baja de nuevo cuando hay una carga nueva.
+//   stock_almacen → filas del stock · stock_meta → { k: 'carga', id } versión guardada
+localDb.version(14).stores({
+  stock_almacen: 'id',
+  stock_meta: 'k'
+});

@@ -4,9 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  UNIFORMES, animarTrabajadores, atenuarTrabajador, cargarModeloTrabajador, crearTrabajador, montarModeloGlb,
+  UNIFORMES, animarAvatar, animarTrabajadores, atenuarTrabajador, cargarModeloTrabajador, crearTrabajador, montarModeloGlb,
   precargarModelosTrabajador, resaltarTrabajador,
 } from './trabajador3d';
+import { camaraTerceraPersona, crearGrilla, nuevoEstado, pasoPersonaje, poseRemota, puntoLibre, recibirPose } from './encuentro3d';
+import { crearSala, perfilSesion } from './salaEncuentro';
 import {
   alturaMaxima, codProf, codRack, colorCalor, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
   columnasDeRack, filaDe, geometriaRackbay, infoProfundidad, puentesSoloVigas, inicioColumna, ladoDe, listaRacks, rangoProfundidades, zonaDe,
@@ -67,6 +69,19 @@ const TECLAS = {
   ArrowRight: 'der', KeyD: 'der',
   KeyE: 'subir', KeyQ: 'bajar',
 };
+
+// Modo Encuentro: WASD (o flechas) moverse, Shift correr, Ctrl o C agacharse, Espacio saltar, G saludar
+const TECLAS_ENC = {
+  ArrowUp: 'adelante', KeyW: 'adelante',
+  ArrowDown: 'atras', KeyS: 'atras',
+  ArrowLeft: 'izq', KeyA: 'izq',
+  ArrowRight: 'der', KeyD: 'der',
+  ShiftLeft: 'correr', ShiftRight: 'correr',
+  ControlLeft: 'agachar', ControlRight: 'agachar', KeyC: 'agachar',
+  Space: 'saltar',
+};
+const COLOR_YO = '#3b82f6';
+const COLOR_OTRO = '#f59e0b';
 
 const etiqueta = (texto, { escala = 1, fondo = 'rgba(15,23,42,0.85)' } = {}) => {
   const c = document.createElement('canvas');
@@ -326,6 +341,10 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
   const contRef = useRef(null);
   const motor = useRef(null);
   const [caminando, setCaminando] = useState(false);
+  // Encuentro: personaje propio en tiempo real con los demás que estén en el almacén
+  const [encuentro, setEncuentro] = useState(false);
+  const [salaEstado, setSalaEstado] = useState('conectando');
+  const [gente, setGente] = useState([]);
   // "Solo almacén": el 3D ocupa toda la pantalla (sin cabecera, pestañas ni paneles)
   const marcoRef = useRef(null);
   const [completo, setCompleto] = useState(false);
@@ -406,6 +425,10 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       trabajadores: [], personaHover: null,
       // estado del recorrido a pie
       walk: { activo: false, yaw: 0, pitch: 0, teclas: new Set(), tiempo: 0, limites: null },
+      // modo Encuentro (personaje propio y los demás)
+      enc: nuevoEstado(),
+      columnas3d: [],
+      muros3d: [],
     };
     motor.current = m;
 
@@ -419,9 +442,30 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       reloj.update();
       const dt = Math.min(reloj.getDelta(), 0.05);
       const w = m.walk;
+      const e = m.enc;
       let dibujar = m.sucio;
       m.sucio = false;
-      if (w.activo) {
+      if (e.activo) {
+        pasoPersonaje(e, dt);
+        if (e.avatar) {
+          e.avatar.position.copy(e.pos);
+          e.avatar.rotation.y = e.yaw;
+          animarAvatar(e.avatar, { vel: e.vel, agachado: e.ag, enAire: e.aire, saludo: e.saludo }, dt);
+        }
+        camaraTerceraPersona(e, camera, dt);
+        const ahora = performance.now();
+        e.remotos.forEach((r) => {
+          const p = poseRemota(r);
+          // sin noticias por 3 min (sin señal): se oculta hasta que vuelva; si sale de la sala se borra
+          r.objeto.visible = !!p && ahora - r.ultima < 180000;
+          if (!p) return;
+          r.objeto.position.set(p.x, p.y, p.z);
+          r.objeto.rotation.y = p.yaw;
+          animarAvatar(r.objeto, { vel: p.vel, agachado: p.ag, enAire: p.aire, saludo: r.saludoHasta > ahora ? 1 : 0 }, dt);
+        });
+        m.salaEnc?.enviar({ x: e.pos.x, y: e.pos.y, z: e.pos.z, yaw: e.yaw, vel: e.vel, ag: e.ag, aire: e.aire });
+        dibujar = true;
+      } else if (w.activo) {
         if (w.teclas.size) dibujar = true;
         const t = w.teclas;
         if (t.has('izq')) w.yaw += 1.7 * dt;
@@ -524,6 +568,12 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     };
     let pendiente = false;
     const onMove = (e) => {
+      // Encuentro: arrastrar = girar la cámara alrededor del personaje
+      if (m.enc.activo && abajo && ultimo) {
+        m.enc.camYaw -= (e.clientX - ultimo.x) * 0.006;
+        m.enc.camPitch = THREE.MathUtils.clamp(m.enc.camPitch + (e.clientY - ultimo.y) * 0.004, -0.35, 1.2);
+        ultimo = { x: e.clientX, y: e.clientY };
+      }
       // Caminando: arrastrar = mirar (la imagen sigue al dedo / mouse)
       if (m.walk.activo && abajo && ultimo) {
         m.walk.yaw += (e.clientX - ultimo.x) * 0.004;
@@ -553,18 +603,44 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     };
     const enCampo = (e) => /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName);
     const onKeyDown = (e) => {
-      if (!m.walk.activo || enCampo(e) || !TECLAS[e.code]) return;
+      if (enCampo(e)) return;
+      if (m.enc.activo) {
+        if (e.code === 'KeyG' && !e.repeat) {
+          m.enc.saludo = 2.5;
+          m.salaEnc?.saludar();
+          return;
+        }
+        const a = TECLAS_ENC[e.code];
+        if (!a) return;
+        e.preventDefault();
+        m.enc.teclas.add(a);
+        return;
+      }
+      if (!m.walk.activo || !TECLAS[e.code]) return;
       e.preventDefault();
       m.walk.teclas.add(TECLAS[e.code]);
     };
-    const onKeyUp = (e) => TECLAS[e.code] && m.walk.teclas.delete(TECLAS[e.code]);
-    const onBlur = () => m.walk.teclas.clear();
+    const onKeyUp = (e) => {
+      if (TECLAS_ENC[e.code]) m.enc.teclas.delete(TECLAS_ENC[e.code]);
+      if (TECLAS[e.code]) m.walk.teclas.delete(TECLAS[e.code]);
+    };
+    const onBlur = () => {
+      m.walk.teclas.clear();
+      m.enc.teclas.clear();
+    };
+    // rueda en Encuentro: acercar o alejar la cámara del personaje
+    const onWheel = (e) => {
+      if (!m.enc.activo) return;
+      e.preventDefault();
+      m.enc.dist = THREE.MathUtils.clamp(m.enc.dist * (e.deltaY > 0 ? 1.12 : 0.89), 1.6, 14);
+    };
 
     const el = renderer.domElement;
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerleave', onLeave);
+    el.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', onBlur);
@@ -576,6 +652,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerleave', onLeave);
+      el.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -609,6 +686,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       liberar(m.grupo);
     }
     const grupo = new THREE.Group();
+    m.columnas3d = []; // columnas del edificio (para chocar en el modo Encuentro)
+    m.muros3d = []; // tramos de muro de Médicos y Peligrosos (sin las puertas)
     const { anchoPosicion: A, altoNivel: H, fondoRack: F } = cfg.medidas;
     const dist = distribucion(cfg);
     const catalogo = generarCatalogo(cfg);
@@ -1129,6 +1208,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
           const m3 = new THREE.Mesh(new THREE.BoxGeometry(eje === 'x' ? largo : 0.2, alto, eje === 'x' ? 0.2 : largo), mat);
           m3.position.set(eje === 'x' ? (c0 + c1) / 2 : fijo, alto / 2, eje === 'x' ? fijo : (c0 + c1) / 2);
           grupo.add(m3);
+          m.muros3d.push(eje === 'x' ? { x0: c0, x1: c1, z0: fijo - 0.1, z1: fijo + 0.1 } : { x0: fijo - 0.1, x1: fijo + 0.1, z0: c0, z1: c1 });
           const borde = new THREE.LineSegments(new THREE.EdgesGeometry(m3.geometry), matBorde);
           borde.position.copy(m3.position);
           grupo.add(borde);
@@ -1202,6 +1282,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
           const m3 = new THREE.Mesh(new THREE.BoxGeometry(eje === 'x' ? c1 - c0 : 0.2, alto, eje === 'x' ? 0.2 : c1 - c0), matM);
           m3.position.set(eje === 'x' ? (c0 + c1) / 2 : fijo, alto / 2, eje === 'x' ? fijo : (c0 + c1) / 2);
           grupo.add(m3);
+          m.muros3d.push(eje === 'x' ? { x0: c0, x1: c1, z0: fijo - 0.1, z1: fijo + 0.1 } : { x0: fijo - 0.1, x1: fijo + 0.1, z0: c0, z1: c1 });
           const borde = new THREE.LineSegments(new THREE.EdgesGeometry(m3.geometry), bordeM);
           borde.position.copy(m3.position);
           grupo.add(borde);
@@ -1686,6 +1767,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         const col3 = new THREE.Mesh(new THREE.BoxGeometry(Math.min(F * 0.6, 0.7), altoTecho, Math.min(lz * 0.6, 0.8)), matColumna);
         col3.position.set(xRack[r] + F / 2, altoTecho / 2, z0 + lz / 2);
         grupo.add(col3);
+        m.columnas3d.push({ x0: col3.position.x - col3.geometry.parameters.width / 2, x1: col3.position.x + col3.geometry.parameters.width / 2, z0: col3.position.z - col3.geometry.parameters.depth / 2, z1: col3.position.z + col3.geometry.parameters.depth / 2 });
         // base naranja como en la foto
         grupo.add(caja(Math.min(F * 0.6, 0.7) + 0.12, 0.5, Math.min(lz * 0.6, 0.7) + 0.12, '#f97316', xRack[r] + F / 2, 0.25, z0 + lz / 2));
       });
@@ -1770,6 +1852,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     m.indice = Object.fromEntries(catalogo.map((u, i) => [u.codigo, i]));
     m.dims = { F, H, A, xRack, cajas, dist };
     m.walk.limites = { x0: dist.xMin - 4, x1: dist.xMax + 4, z0: dist.zMin - 4, z1: dist.zMax + 4 };
+    if (m.enc.activo) m.enc.grilla = crearGrilla(m.dims, [...m.columnas3d, ...m.muros3d], m.walk.limites); // cambió el almacén
 
     // Cámara inicial: desde el frente (lado del stage), mirando hacia el fondo
     const centro = new THREE.Vector3((dist.xMin + dist.xMax) / 2, 0, (dist.zMin + dist.zMax) / 2);
@@ -2030,6 +2113,137 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [caminando]);
 
+  // ---- Encuentro: mi personaje + los demás en tiempo real ----
+  useEffect(() => {
+    const m = motor.current;
+    if (!encuentro || !m || !m.dims) return undefined;
+    const e = m.enc;
+    const perfil = perfilSesion();
+    e.activo = true;
+    e.teclas.clear();
+    e.remotos.clear();
+    m.controls.enabled = false;
+    m.scene.fog = new THREE.Fog('#eef2f7', 30, 120);
+    e.grilla = crearGrilla(m.dims, [...m.columnas3d, ...m.muros3d], m.walk.limites);
+
+    // aparece en la entrada del primer pasillo (desde el stage), un poco al azar para no encimarse
+    const p0 = m.dims.dist.pasillos[0];
+    const inicio = puntoLibre(e.grilla, (p0.x0 + p0.x1) / 2 + (Math.random() - 0.5) * 1.2, -3 + (Math.random() - 0.5) * 2);
+    e.pos.set(inicio.x, 0, inicio.z);
+    e.vy = 0;
+    e.aire = false;
+    e.ag = 0;
+    e.yaw = 0;
+    e.camYaw = 0;
+    e.camPitch = 0.32;
+
+    const conNombre = (o, p, color, sub) => {
+      const cartel = cartelPersona(p.nombre, sub, color, p.etiqueta, UNIFORMES[p.uniforme]?.etiqueta);
+      cartel.position.y = 2.15;
+      o.add(cartel);
+    };
+    const yo = crearTrabajador({ mujer: perfil.mujer, uniforme: perfil.uniforme, env: m.envTrab, articulado: true });
+    conNombre(yo, perfil, COLOR_YO, 'Tú');
+    m.scene.add(yo);
+    e.avatar = yo;
+    camaraTerceraPersona(e, m.camera, 0, true);
+
+    const grupoOtros = new THREE.Group();
+    m.scene.add(grupoOtros);
+    const pendientes = new Map(); // posiciones que llegaron antes que su presencia
+    const sincronizar = (lista) => {
+      const ids = new Set(lista.map((p) => p.id));
+      e.remotos.forEach((r, id) => {
+        if (ids.has(id)) return;
+        grupoOtros.remove(r.objeto);
+        liberar(r.objeto);
+        e.remotos.delete(id);
+      });
+      lista.forEach((p) => {
+        if (e.remotos.has(p.id)) return;
+        const o = crearTrabajador({ mujer: p.mujer, uniforme: p.uniforme, env: m.envTrab, articulado: true });
+        conNombre(o, p, COLOR_OTRO, 'En el almacén');
+        o.visible = false; // hasta que llegue su primera posición
+        grupoOtros.add(o);
+        const r = { objeto: o, poses: [], ultima: 0, saludoHasta: 0 };
+        e.remotos.set(p.id, r);
+        if (pendientes.has(p.id)) {
+          recibirPose(r, pendientes.get(p.id));
+          pendientes.delete(p.id);
+        }
+      });
+      setGente(lista);
+    };
+    const sala = crearSala({
+      perfil,
+      onEstado: setSalaEstado,
+      onPresencia: sincronizar,
+      onPosicion: (id, pose) => {
+        const r = e.remotos.get(id);
+        if (r) recibirPose(r, pose);
+        else pendientes.set(id, pose);
+      },
+      onSaludo: (id) => {
+        const r = e.remotos.get(id);
+        if (r) r.saludoHasta = performance.now() + 2500;
+      },
+    });
+    m.salaEnc = sala;
+    // posición de partida: se manda al conectar aunque la pestaña no esté dibujando
+    sala.enviar({ x: e.pos.x, y: 0, z: e.pos.z, yaw: e.yaw, vel: 0, ag: 0, aire: false });
+
+    // Ctrl + W cierra la pestaña en el navegador: se pide confirmar antes de salir
+    const antesDeSalir = (ev) => {
+      ev.preventDefault();
+      ev.returnValue = '';
+    };
+    window.addEventListener('beforeunload', antesDeSalir);
+    // en pantalla completa el navegador deja capturar Ctrl + W (Keyboard Lock, Chrome/Edge)
+    navigator.keyboard?.lock?.(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyC', 'Space', 'ControlLeft', 'ControlRight', 'ShiftLeft', 'ShiftRight']).catch(() => {});
+
+    return () => {
+      window.removeEventListener('beforeunload', antesDeSalir);
+      navigator.keyboard?.unlock?.();
+      sala.salir();
+      m.salaEnc = null;
+      e.activo = false;
+      e.teclas.clear();
+      e.avatar = null;
+      e.remotos.clear();
+      m.scene.remove(yo, grupoOtros);
+      liberar(yo);
+      liberar(grupoOtros);
+      m.scene.fog = null;
+      m.controls.enabled = true;
+      // la vista aérea sigue mirando donde estaba el personaje
+      m.controls.target.set(e.pos.x, 0, e.pos.z);
+      m.controls.update();
+      m.sucio = true;
+      setGente([]);
+      setSalaEstado('conectando');
+    };
+  }, [encuentro]);
+
+  const alternarEncuentro = () => {
+    setCaminando(false);
+    setEncuentro((v) => !v);
+  };
+
+  // Botones táctiles del Encuentro: mantener apretado = mantener la tecla
+  const botonEnc = (accion, texto, titulo) => (
+    <button type="button" title={titulo}
+      onPointerDown={(ev) => { ev.preventDefault(); motor.current?.enc.teclas.add(accion); }}
+      onPointerUp={() => motor.current?.enc.teclas.delete(accion)}
+      onPointerLeave={() => motor.current?.enc.teclas.delete(accion)}
+      onPointerCancel={() => motor.current?.enc.teclas.delete(accion)}>{texto}</button>
+  );
+  const saludarTactil = () => {
+    const m = motor.current;
+    if (!m?.enc.activo) return;
+    m.enc.saludo = 2.5;
+    m.salaEnc?.saludar();
+  };
+
   // Botones táctiles: mantener apretado = mantener la tecla
   const boton = (accion, texto, titulo) => (
     <button type="button" title={titulo}
@@ -2045,15 +2259,49 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         <button type="button" className="alm-3d-salir" onClick={alternarCompleto} aria-label="Salir de solo almacén" title="Salir">✕</button>
       )}
       <div className="alm-3d-barra">
-        <button type="button" className={`alm-btn ${caminando ? '' : 'alm-btn-sec'}`} onClick={() => setCaminando((v) => !v)}>
-          {caminando ? '🛩 Vista aérea' : '🚶 Caminar'}
+        {!encuentro && (
+          <button type="button" className={`alm-btn ${caminando ? '' : 'alm-btn-sec'}`} onClick={() => setCaminando((v) => !v)}>
+            {caminando ? '🛩 Vista aérea' : '🚶 Caminar'}
+          </button>
+        )}
+        <button type="button" className={`alm-btn ${encuentro ? '' : 'alm-btn-sec'}`} onClick={alternarEncuentro}
+          title={encuentro ? 'Salir del encuentro' : 'Entrar al almacén con tu personaje y encontrarte con los demás'}>
+          {encuentro ? '✕ Salir del encuentro' : '🎮 Encuentro'}
         </button>
         <button type="button" className={`alm-btn ${completo ? '' : 'alm-btn-sec'}`} onClick={alternarCompleto}
           title={completo ? 'Volver a la página' : 'Ver solo el almacén, a pantalla completa'}>
           {completo ? '✕ Salir' : '⛶ Solo almacén'}
         </button>
       </div>
-      {caminando ? (
+      {encuentro && (
+        <div className="alm-enc-sala">
+          <div className={`alm-enc-estado alm-enc-${salaEstado}`}>
+            {salaEstado === 'conectado' ? '● En línea' : salaEstado === 'reconectando' ? '● Reconectando…' : '● Conectando…'}
+          </div>
+          <div className="alm-enc-titulo">En el almacén · {gente.length + 1}</div>
+          <ul>
+            <li className="yo">Tú</li>
+            {gente.map((p) => <li key={p.id} title={p.etiqueta}>{p.nombre}</li>)}
+          </ul>
+        </div>
+      )}
+      {encuentro ? (
+        <>
+          <div className="alm-3d-pad">
+            <span />{botonEnc('adelante', '▲', 'Avanzar (W)')}<span />
+            {botonEnc('izq', '◀', 'Izquierda (A)')}{botonEnc('atras', '▼', 'Atrás (S)')}{botonEnc('der', '▶', 'Derecha (D)')}
+          </div>
+          <div className="alm-3d-pad alm-3d-pad-alt alm-enc-acciones">
+            {botonEnc('correr', '🏃', 'Correr (Shift)')}{botonEnc('saltar', '⤒', 'Saltar (Espacio)')}
+            {botonEnc('agachar', '⤓', 'Agacharse (Ctrl o C)')}
+            <button type="button" title="Saludar (G)" onClick={saludarTactil}>👋</button>
+          </div>
+          <div className="alm-3d-ayuda">
+            <span className="alm-solo-mouse">WASD moverse · Shift correr · Ctrl o C agacharse · Espacio saltar · G saludar · arrastra para girar la cámara · rueda acercar/alejar</span>
+            <span className="alm-solo-tactil">▲▼◀▶ moverse · 🏃 correr · ⤒ saltar · ⤓ agacharse · arrastra para girar la cámara</span>
+          </div>
+        </>
+      ) : caminando ? (
         <>
           <div className="alm-3d-pad">
             <span />{boton('adelante', '▲', 'Avanzar (↑ / W)')}<span />

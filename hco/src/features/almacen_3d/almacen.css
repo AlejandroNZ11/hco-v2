@@ -140,6 +140,18 @@
 .alm-3d-pad button { width: 44px; height: 44px; border-radius: 10px; border: 0; background: rgba(15, 23, 42, 0.72); color: #fff; font-size: 1.1rem; cursor: pointer; touch-action: none; }
 .alm-3d-pad button:active { background: #0e7490; }
 
+/* Encuentro: quién está en la sala y botones de acción */
+.alm-enc-sala { position: absolute; top: 56px; left: 10px; min-width: 170px; max-width: 240px; max-height: 45%; overflow: auto; padding: 8px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.78); color: #e2e8f0; font-size: 0.82rem; pointer-events: auto; }
+.alm-enc-sala ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.alm-enc-sala li { padding: 2px 0 2px 14px; position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alm-enc-sala li::before { content: ''; position: absolute; left: 0; top: 50%; width: 8px; height: 8px; margin-top: -4px; border-radius: 50%; background: #f59e0b; }
+.alm-enc-sala li.yo::before { background: #3b82f6; }
+.alm-enc-titulo { font-weight: 700; color: #fff; }
+.alm-enc-estado { font-size: 0.75rem; margin-bottom: 2px; }
+.alm-enc-conectado { color: #4ade80; }
+.alm-enc-conectando, .alm-enc-reconectando { color: #fbbf24; }
+.alm-enc-acciones { grid-template-columns: repeat(2, 44px); }
+
 .alm-subtitulo { margin: 14px 0 6px; font-size: 0.9rem; }
 .alm-btn-orden { color: #475569; }
 .alm-btn-orden:disabled { opacity: 0.25; cursor: default; }
@@ -327,6 +339,8 @@ body.alm-sin-scroll { overflow: hidden; }
   .alm-3d-pad { right: 10px; bottom: 36px; grid-template-columns: repeat(3, 52px); gap: 6px; }
   .alm-3d-pad button { width: 52px; height: 52px; font-size: 1.25rem; border-radius: 12px; }
   .alm-3d-pad-alt { right: auto; left: 10px; grid-template-columns: 52px; }
+  .alm-enc-acciones { grid-template-columns: repeat(2, 52px); }
+  .alm-enc-sala { top: 96px; left: 8px; font-size: 0.75rem; min-width: 140px; max-height: 30%; }
 
   /* Paneles debajo del lienzo, a todo el ancho */
   .alm-cuerpo { gap: 8px; }

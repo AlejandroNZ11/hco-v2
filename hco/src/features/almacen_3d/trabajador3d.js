@@ -27,7 +27,9 @@ export const UNIFORMES = {
 };
 
 const PIVOTE = 0.95; // cintura: de aquí para arriba se mueve con la respiración
-const PZ = 0.62; // el torso es un cilindro aplastado en Z (de frente es más ancho que de costado)
+const PZ = 0.62;
+const CADERA_Y = 0.94; // pivote de las piernas (avatar articulado)
+const HOMBRO_Y = 1.45; // pivote de los brazos // el torso es un cilindro aplastado en Z (de frente es más ancho que de costado)
 
 // campana suave: 1 en d=0, 0 desde |d| >= w
 const suave = (d, w) => (Math.abs(d) < w ? 0.5 * (1 + Math.cos((Math.PI * d) / w)) : 0);
@@ -62,7 +64,8 @@ const sombraContacto = () => {
  * @param {{ mujer?: boolean, uniforme?: keyof UNIFORMES, env?: THREE.Texture|null }} op
  *   env = mapa de entorno (PMREM) para que casco y cintas reflectivas tengan brillo real.
  */
-export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = null } = {}) => {
+// articulado: piernas y brazos en grupos propios (para caminar, correr, agacharse y saltar en el modo Encuentro)
+export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = null, articulado = false } = {}) => {
   const u = UNIFORMES[uniforme] || UNIFORMES.operario;
   const materiales = [];
   const mat = (color, extra = {}, intensidadEnv = 0.35) => {
@@ -96,6 +99,8 @@ export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = nu
 
   const base = []; // pies, piernas y cadera (quietos)
   const sup = []; // torso, brazos y cabeza (respiran)
+  const piernas = { '-1': [], 1: [] }; // solo si articulado
+  const brazos = { '-1': [], 1: [] };
   let destino = base;
   const pieza = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => {
     const o = new THREE.Mesh(geo, m);
@@ -130,6 +135,7 @@ export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = nu
 
   // ---------------- piernas y pies ----------------
   [-xPierna, xPierna].forEach((x) => {
+    if (articulado) destino = piernas[Math.sign(x)];
     pieza(new THREE.BoxGeometry(0.135, 0.025, 0.285), suela, x, 0.0125, 0.035);
     pieza(new THREE.BoxGeometry(0.128, u.botin ? 0.1 : 0.075, 0.25), zapato, x, u.botin ? 0.075 : 0.06, 0.03);
     pieza(new THREE.SphereGeometry(0.066, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), zapato, x, 0.06, 0.12).scale.set(1, 0.8, 1.05);
@@ -143,6 +149,7 @@ export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = nu
       cinta(rPierna - 0.005, 0.11, 0.025, x, 0, 1, 1, costura); // basta del jean
     }
   });
+  destino = base;
   pieza(new THREE.CylinderGeometry(cadera, cadera - 0.004, 0.14, 24), pantalon, 0, 0.94, 0).scale.set(1, 1, 0.68);
 
   // ---------------- torso ----------------
@@ -170,6 +177,7 @@ export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = nu
 
   // ---------------- brazos ----------------
   [-1, 1].forEach((s) => {
+    if (articulado) destino = brazos[s];
     const xh = s * (hombro + 0.012);
     pieza(new THREE.CylinderGeometry(0.07, 0.066, 0.21, 20), polo, xh + s * 0.012, 1.4, 0, 0, 0, s * 0.12);
     pieza(new THREE.TorusGeometry(0.065, 0.008, 6, 20), poloOsc, xh + s * 0.025, 1.295, 0, Math.PI / 2, s * 0.12, 0);
@@ -178,6 +186,7 @@ export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = nu
     pieza(new THREE.SphereGeometry(0.046, 14, 12), piel, xh + s * 0.047, 0.8, 0.03).scale.set(0.72, 1.3, 0.55); // mano
     pieza(new THREE.CapsuleGeometry(0.013, 0.035, 4, 8), piel, xh + s * 0.035, 0.81, 0.057, 0.3, 0, -s * 0.3); // pulgar
   });
+  destino = sup;
 
   // ---------------- cabeza ----------------
   pieza(new THREE.CylinderGeometry(0.052, 0.06, 0.09, 16), piel, 0, 1.575, 0);
@@ -230,9 +239,28 @@ export const crearTrabajador = ({ mujer = false, uniforme = 'operario', env = nu
   const gBase = juntar(base);
   const gSup = juntar(sup, -PIVOTE);
   gSup.position.y = PIVOTE;
-  f.add(gBase, gSup, sombraContacto());
-  if (mujer) f.scale.setScalar(0.95);
   f.userData = { esTrabajador: true, base: gBase, superior: gSup, materiales, fase: Math.random() * Math.PI * 2 };
+  if (articulado) {
+    // piernas con pivote en la cadera y brazos con pivote en el hombro; todo dentro de "cuerpo"
+    // (agacharse lo baja; la sombra queda en el piso)
+    const cuerpo = new THREE.Group();
+    const art = (lista, y) => {
+      const g = juntar(lista, -y);
+      g.position.y = y;
+      return g;
+    };
+    const pI = art(piernas[-1], CADERA_Y);
+    const pD = art(piernas[1], CADERA_Y);
+    const bI = art(brazos[-1], HOMBRO_Y);
+    const bD = art(brazos[1], HOMBRO_Y);
+    bI.position.y -= PIVOTE;
+    bD.position.y -= PIVOTE;
+    gSup.add(bI, bD);
+    cuerpo.add(gBase, pI, pD, gSup);
+    f.add(cuerpo, sombraContacto());
+    Object.assign(f.userData, { cuerpo, piernas: [pI, pD], brazos: [bI, bD], paso: 0 });
+  } else f.add(gBase, gSup, sombraContacto());
+  if (mujer) f.scale.setScalar(0.95);
   return f;
 
   // Chaleco como en la foto: sin mangas, abierto en V corta arriba del pecho (se ve la polera
@@ -371,6 +399,40 @@ export const animarTrabajadores = (lista, t, dt) => {
     s.rotation.z = 0.012 * Math.sin(t * 0.55 + d.fase);
     s.rotation.x = 0.008 * Math.sin(t * 0.4 + d.fase * 1.3);
   });
+};
+
+/**
+ * Pose del avatar articulado (modo Encuentro).
+ * vel: m/s sobre el piso · agachado: 0..1 · enAire: true mientras salta · dt: segundos.
+ */
+export const animarAvatar = (o, { vel = 0, agachado = 0, enAire = false, saludo = 0 }, dt) => {
+  const d = o.userData;
+  if (!d.cuerpo) return;
+  const corre = vel > 3.2;
+  // la zancada avanza con la distancia recorrida
+  d.paso += vel * dt * (corre ? 2.3 : 2.9);
+  const amp = enAire ? 0 : Math.min(vel / (corre ? 5 : 2.2), 1) * (corre ? 0.85 : 0.5);
+  const k = Math.sin(d.paso);
+  // agacharse: piernas dobladas (más cortas) y el cuerpo más abajo
+  const alto = 1 - 0.38 * agachado;
+  d.piernas.forEach((p, i) => {
+    const sgn = i ? -1 : 1;
+    p.rotation.x = enAire ? (i ? -0.5 : 0.35) : sgn * k * amp;
+    p.scale.y = alto;
+  });
+  d.brazos.forEach((b, i) => {
+    const sgn = i ? 1 : -1;
+    b.rotation.x = enAire ? -0.9 : sgn * k * amp * 0.9 - agachado * 0.5;
+    b.rotation.z = 0;
+  });
+  // saludo con el brazo derecho (del que lo viste)
+  if (saludo > 0) {
+    const b = d.brazos[1];
+    b.rotation.x = -2.6;
+    b.rotation.z = 0.35 * Math.sin(performance.now() / 110);
+  }
+  d.cuerpo.position.y = -CADERA_Y * (1 - alto) + (amp ? Math.abs(Math.cos(d.paso)) * 0.04 * amp : 0);
+  if (d.superior) d.superior.rotation.x = 0.12 * agachado + (corre && !enAire ? 0.18 : 0);
 };
 
 const materialesDe = (o) => {

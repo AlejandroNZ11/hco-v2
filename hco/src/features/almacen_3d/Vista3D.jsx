@@ -2026,7 +2026,13 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         const ac = cu.cargas.instanceMatrix.array;
         const ap = cu.pallets.instanceMatrix.array;
         const cero = new THREE.Matrix4().makeScale(0, 0, 0).elements;
+        const esStock = calor.modo === 'stock';
         Object.entries(cu.rangos).forEach(([cod, r]) => {
+          // en stock la caja de color reemplaza a la carga (queda el pallet debajo)
+          if (esStock && calor.ubic[cod]) {
+            for (let k = r.c0; k < r.c1; k++) ac.set(cero, k * 16);
+            return;
+          }
           if (calor.ubic[cod]) return;
           for (let k = r.c0; k < r.c1; k++) ac.set(cero, k * 16);
           for (let k = r.p0; k < r.p1; k++) ap.set(cero, k * 16);
@@ -2038,24 +2044,62 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     const lista = calor ? Object.entries(calor.ubic).filter(([cod]) => m.dims.cajas[cod]) : [];
     if (!lista.length) return;
     const grupo = new THREE.Group();
+    const esStock = calor.modo === 'stock';
+    // stock: caja sólida del color del SKU sobre el pallet (con sombreado para que se vea el volumen)
     const bloques = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
+      esStock
+        ? new THREE.MeshStandardMaterial({ roughness: 0.55, metalness: 0.05 })
+        : new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.55, depthWrite: false }),
       lista.length,
     );
     const tmp = new THREE.Object3D();
     const col = new THREE.Color();
     lista.forEach(([cod, n], i) => {
       const c = m.dims.cajas[cod];
-      tmp.position.set(c.x, c.y0 + c.h / 2, c.z);
-      tmp.scale.set(c.f + 0.1, Math.max(c.h - 0.04, 0.1), (c.l ?? m.dims.A) + 0.04);
+      if (esStock) {
+        // la caja apoya sobre el pallet y deja aire arriba (como una carga real)
+        const base = c.y0 < 0.01 ? 0.16 : 0.22;
+        const alto = Math.max(Math.min(c.h - base - 0.18, c.h * 0.8), 0.15);
+        tmp.position.set(c.x, c.y0 + base + alto / 2, c.z);
+        tmp.scale.set(c.f * 0.86, alto, (c.l ?? m.dims.A) * 0.86);
+      } else {
+        tmp.position.set(c.x, c.y0 + c.h / 2, c.z);
+        tmp.scale.set(c.f + 0.1, Math.max(c.h - 0.04, 0.1), (c.l ?? m.dims.A) + 0.04);
+      }
       tmp.updateMatrix();
       bloques.setMatrixAt(i, tmp.matrix);
-      bloques.setColorAt(i, col.set(colorCalor(n, calor.max)));
+      bloques.setColorAt(i, col.set(calor.colores?.[cod] || colorCalor(n, calor.max)));
     });
     bloques.frustumCulled = false;
     bloques.renderOrder = 5;
     grupo.add(bloques);
+    if (esStock) {
+      // borde oscuro de cada caja para distinguir cajas vecinas del mismo color
+      const geoCubo = new THREE.BoxGeometry(1, 1, 1);
+      const geoBordes = new THREE.EdgesGeometry(geoCubo);
+      const pos = geoBordes.attributes.position.array;
+      const todo = new Float32Array(pos.length * lista.length);
+      const v = new THREE.Vector3();
+      const mat = new THREE.Matrix4();
+      lista.forEach((_, i) => {
+        bloques.getMatrixAt(i, mat);
+        for (let k = 0; k < pos.length; k += 3) {
+          v.set(pos[k], pos[k + 1], pos[k + 2]).applyMatrix4(mat);
+          todo.set([v.x, v.y, v.z], i * pos.length + k);
+        }
+      });
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(todo, 3));
+      geoBordes.dispose();
+      geoCubo.dispose();
+      const lineas = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: '#0f172a', transparent: true, opacity: 0.45 }));
+      lineas.frustumCulled = false;
+      grupo.add(lineas);
+      m.scene.add(grupo);
+      m.grupoCalor = grupo;
+      return;
+    }
     // las que más tienen llevan su número flotando encima
     lista.sort((a, b) => b[1] - a[1]).slice(0, 25).forEach(([cod, n]) => {
       const c = m.dims.cajas[cod];

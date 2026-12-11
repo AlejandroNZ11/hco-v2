@@ -254,8 +254,8 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
       if (info.inactiva) fill = '#f1f5f9';
       else if (calor) {
         // mapa de calor de anomalías: suma de todas las ubicaciones (niveles) de la profundidad
-        fill = nAnom ? colorCalor(nAnom, calor.maxProf) : '#eef2f7';
-        titulo += ` · ${nAnom} anomalía${nAnom === 1 ? '' : 's'}`;
+        fill = nAnom ? (calor.coloresProf?.[clave] || colorCalor(nAnom, calor.maxProf)) : '#eef2f7';
+        titulo += calor.modo === 'stock' ? ` · ${nAnom} ubicaci${nAnom === 1 ? 'ón' : 'ones'} con stock` : ` · ${nAnom} anomalía${nAnom === 1 ? '' : 's'}`;
       } else if (hayOcupacion) {
         const o = ocupacionProfundidad(cfg, ocupacion, r, p);
         fill = colorOcupacion(o.total ? o.ocupadas / o.total : null);
@@ -281,7 +281,7 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
           {info.cambiada && !info.inactiva && <circle cx={rc.x + rc.width - 4} cy={rc.y + 5} r={2.2} fill="#db2777" pointerEvents="none" />}
           {calor && nAnom > 0 && !info.inactiva && (
             <text x={rc.x + rc.width / 2} y={rc.y + rc.height / 2 + 3.5} textAnchor="middle" className="alm-txt-n"
-              style={{ fill: nAnom / Math.max(calor.maxProf, 1) > 0.45 ? '#fff' : '#422006' }}>{nAnom}</text>
+              style={{ fill: calor.modo === 'stock' || nAnom / Math.max(calor.maxProf, 1) > 0.45 ? '#fff' : '#422006' }}>{nAnom}</text>
           )}
           {!calor && !hayOcupacion && !info.inactiva && (
             <text x={rc.x + rc.width / 2} y={rc.y + rc.height / 2 + 3.5} textAnchor="middle" className="alm-txt-n">{info.sinArriba ? '—' : pel ? codProf(p) : info.niveles}</text>
@@ -734,11 +734,13 @@ export const AlzadoRack = memo(function AlzadoRack({ cfg, rack, ocupacion, clien
       const dato = ocupacion[cod];
       let fill = '#dbeafe';
       const nAnom = calor ? calor.ubic[cod] || 0 : 0;
-      if (calor) fill = nAnom ? colorCalor(nAnom, calor.max) : '#f8fafc';
+      if (calor) fill = nAnom ? (calor.colores?.[cod] || colorCalor(nAnom, calor.max)) : '#f8fafc';
       else if (hayOcupacion) fill = dato ? colorCliente(clientes, dato.cliente) : '#ffffff';
       const sel = seleccion === cod;
       const titulo = (info.pallets > 1 ? `[${info.pallets} pallets] ` : '') + (dato ? `${cod} · ${dato.cliente || 'Sin cliente'} · ${dato.skus.length} SKU · ${dato.unidades} und` : `${cod}${hayOcupacion ? ' · vacía' : ''}`)
-        + (calor ? ` · ${nAnom} anomalía${nAnom === 1 ? '' : 's'}` : '');
+        + (calor?.modo === 'stock'
+          ? (calor.lineas[cod] ? ` · ${calor.lineas[cod].map((l) => `${l.sku} (${l.qty_on_hand.toLocaleString()} ${l.um || ''})`).slice(0, 4).join(', ')}` : ' · sin stock')
+          : calor ? ` · ${nAnom} anomalía${nAnom === 1 ? '' : 's'}` : '');
       cols.push(
         <g key={cod} className="alm-celda" onClick={() => onSeleccionar(cod)}
           onMouseMove={(e) => onHover?.(titulo, e.clientX, e.clientY)} onMouseLeave={() => onHover?.(null)}>
@@ -749,7 +751,7 @@ export const AlzadoRack = memo(function AlzadoRack({ cfg, rack, ocupacion, clien
               stroke="#64748b" strokeWidth="0.8" strokeDasharray="2 2" pointerEvents="none" />
           ))}
           {h >= 16 && <text x={xU + wU / 2} y={y + h / 2 + 3.5} textAnchor="middle" className="alm-txt-n"
-            style={calor && nAnom / Math.max(calor.max, 1) > 0.45 ? { fill: '#fff' } : undefined}>{calor && nAnom ? `${n} · ${nAnom}⚠` : n}</text>}
+            style={calor && (calor.modo === 'stock' ? nAnom : nAnom / Math.max(calor.max, 1) > 0.45) ? { fill: '#fff' } : undefined}>{calor && nAnom ? (calor.modo === 'stock' ? (nAnom > 1 ? `${n} · ${nAnom}` : n) : `${n} · ${nAnom}⚠`) : n}</text>}
         </g>,
       );
     }

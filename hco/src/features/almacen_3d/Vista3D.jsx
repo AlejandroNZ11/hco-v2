@@ -1193,8 +1193,9 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       const matM = new THREE.MeshStandardMaterial({ color: '#0284c7', transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
       const bordeM = new THREE.LineBasicMaterial({ color: '#0369a1' });
       const PUERTA = 2.4;
+      // cada hueco: [desde, hasta, alto de la puerta (2.6 por defecto)]
       const muroM = (eje, fijo, a, b, huecos = []) => {
-        const cortes = [a, ...huecos.flat(), b];
+        const cortes = [a, ...huecos.flatMap(([h0, h1]) => [h0, h1]), b];
         for (let i = 0; i < cortes.length; i += 2) {
           const [c0, c1] = [cortes[i], cortes[i + 1]];
           if (c1 - c0 < 0.05) continue;
@@ -1205,11 +1206,54 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
           borde.position.copy(m3.position);
           grupo.add(borde);
         }
-        huecos.forEach(([h0, h1]) => {
-          const dintel = new THREE.Mesh(new THREE.BoxGeometry(eje === 'x' ? h1 - h0 : 0.2, alto - 2.6, eje === 'x' ? 0.2 : h1 - h0), matM);
-          dintel.position.set(eje === 'x' ? (h0 + h1) / 2 : fijo, 2.6 + (alto - 2.6) / 2, eje === 'x' ? fijo : (h0 + h1) / 2);
+        huecos.forEach(([h0, h1, hP = 2.6]) => {
+          const dintel = new THREE.Mesh(new THREE.BoxGeometry(eje === 'x' ? h1 - h0 : 0.2, alto - hP, eje === 'x' ? 0.2 : h1 - h0), matM);
+          dintel.position.set(eje === 'x' ? (h0 + h1) / 2 : fijo, hP + (alto - hP) / 2, eje === 'x' ? fijo : (h0 + h1) / 2);
           grupo.add(dintel);
         });
+      };
+      // Puerta rápida de máquinas: lona azul enrollable con dos visores, guías y tambor negros,
+      // y bolardos amarillos a cada lado (del lado del almacén).
+      const ALTO_MAQ = 3.6;
+      const puertaMaquinas = (xc, z, ancho) => {
+        const lona = caja(ancho, ALTO_MAQ - 0.1, 0.06, '#1e88e5', xc, (ALTO_MAQ - 0.1) / 2, z, { transparent: true, opacity: 0.85, roughness: 0.5 });
+        grupo.add(lona);
+        // franja inferior oscura de la lona
+        grupo.add(caja(ancho, 0.12, 0.08, '#0f172a', xc, 0.06, z));
+        // visores
+        [-1, 1].forEach((l) => {
+          grupo.add(caja(ancho * 0.28, 0.55, 0.08, '#cbd5e1', xc + (l * ancho) / 4.2, 1.55, z, { transparent: true, opacity: 0.6, metalness: 0.3 }));
+          grupo.add(caja(ancho * 0.28 + 0.06, 0.61, 0.07, '#0f172a', xc + (l * ancho) / 4.2, 1.55, z));
+        });
+        // guías laterales y tambor superior
+        [-1, 1].forEach((l) => grupo.add(caja(0.14, ALTO_MAQ, 0.22, '#111827', xc + (l * (ancho / 2 + 0.07)), ALTO_MAQ / 2, z)));
+        const tambor = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, ancho + 0.5, 20), new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.5 }));
+        tambor.rotation.z = Math.PI / 2;
+        tambor.position.set(xc, ALTO_MAQ + 0.2, z - 0.15);
+        grupo.add(tambor);
+        // bolardos amarillos del lado del almacén
+        [-1, 1].forEach((l) => {
+          const bol = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 14), new THREE.MeshStandardMaterial({ color: '#facc15', roughness: 0.5 }));
+          bol.position.set(xc + l * (ancho / 2 + 0.35), 0.7, z - 0.35);
+          grupo.add(bol);
+        });
+        const t = etiqueta('Ingreso a médicos · Máquinas', { escala: 0.7, fondo: 'rgba(30,41,59,0.9)' });
+        t.position.set(xc, ALTO_MAQ + 0.9, z);
+        grupo.add(t);
+      };
+      // Puerta de personas: hoja gris con marco, manija y letrero de salida verde
+      const ALTO_PER = 2.15;
+      const puertaPersonas = (xc, z, ancho) => {
+        grupo.add(caja(ancho - 0.06, ALTO_PER - 0.04, 0.05, '#9ca3af', xc, (ALTO_PER - 0.04) / 2, z, { roughness: 0.6, metalness: 0.2 }));
+        [-1, 1].forEach((l) => grupo.add(caja(0.06, ALTO_PER, 0.14, '#4b5563', xc + (l * ancho) / 2, ALTO_PER / 2, z)));
+        grupo.add(caja(ancho + 0.06, 0.06, 0.14, '#4b5563', xc, ALTO_PER, z));
+        // manija (del lado del almacén)
+        grupo.add(caja(0.14, 0.04, 0.05, '#e5e7eb', xc - ancho / 2 + 0.18, 1.05, z - 0.06, { metalness: 0.7 }));
+        // marca amarilla en el piso, delante de la puerta
+        grupo.add(plano(ancho + 0.4, 0.9, '#facc15', xc, z - 0.5, 0.009));
+        const t = etiqueta('Personas', { escala: 0.55, fondo: 'rgba(21,128,61,0.92)' });
+        t.position.set(xc, ALTO_PER + 0.45, z);
+        grupo.add(t);
       };
       const marcoX = (xc, z, texto) => {
         [-1, 1].forEach((l) => grupo.add(caja(0.12, 2.6, 0.25, '#facc15', xc + (l * PUERTA) / 2, 1.3, z)));
@@ -1221,11 +1265,20 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       const hueco = (xc) => [xc - PUERTA / 2, xc + PUERTA / 2];
       const c = md.cuarto;
       // muro de adelante con la puerta de ingreso y la "Puerta 1" del cuarto
-      muroM('x', md.z0, md.x0, md.x1, [hueco(md.xPuerta), ...(c ? [hueco(c.xPuerta)] : [])].sort((a, b) => a[0] - b[0]));
+      // ingreso: puerta de máquinas y puerta de personas
+      const aM = md.anchoPuerta || PUERTA;
+      const aP = md.anchoPuertaPersonas || 1;
+      const huecosFrente = [
+        [md.xPuerta - aM / 2, md.xPuerta + aM / 2, ALTO_MAQ],
+        ...(md.xPuertaPersonas != null ? [[md.xPuertaPersonas - aP / 2, md.xPuertaPersonas + aP / 2, ALTO_PER]] : []),
+        ...(c ? [hueco(c.xPuerta)] : []),
+      ].sort((a, b) => a[0] - b[0]);
+      muroM('x', md.z0, md.x0, md.x1, huecosFrente);
       muroM('x', md.z1, md.x0, md.x1);
       muroM('z', md.x0, md.z0, md.z1);
       muroM('z', md.x1, md.z0, md.z1);
-      marcoX(md.xPuerta, md.z0, 'Ingreso a médicos');
+      puertaMaquinas(md.xPuerta, md.z0, aM);
+      if (md.xPuertaPersonas != null) puertaPersonas(md.xPuertaPersonas, md.z0, aP);
       if (c) {
         // cuarto de los racks 36 y 37: muro del lado de M1 y muro del fondo con puerta
         if (c.x0 > md.x0 + 0.3) muroM('z', c.x0, c.z0, c.z1);
@@ -1359,6 +1412,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     parantes.count = ip;
     vigas.count = iv;
     grupo.add(parantes, vigas);
+    // materiales de la estructura: con el mapa de anomalías se vuelven translúcidos (como los muros)
+    m.matsEstructura = [parantes.material, vigas.material];
 
     // ---------- Cargas + cajas invisibles de clic ----------
     // Cada ubicación lleva 1 a 4 pallets, uno al lado del otro a lo largo de la profundidad.
@@ -1384,6 +1439,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     const rangos = {}; // código → { c0, c1, p0, p1 } índices de sus cargas y pallets
     const geoBays = new Map(); // geometría de cada rackbay (una vez)
     const matRb = new THREE.MeshStandardMaterial({ color: '#7c3aed', roughness: 0.6, metalness: 0.2 });
+    m.matsEstructura.push(matRb);
     // Altura de la bandeja de rodillos de un nivel del rackbay. Va por encima de la viga naranja
     // del rack (cara superior a +0.06): su viga gris del frente (0.1 de alto, 0.12 bajo la bandeja)
     // queda arriba de la naranja, así se ven las dos con sus etiquetas.
@@ -1408,15 +1464,20 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
             bandeja.position.set(g.x0 + w / 2, y, zc);
             bandeja.rotation.z = inclin;
             const rodillos = caja(w, 0.03, l - 0.06, '#c4b5fd', 0, 0, 0);
+            m.matsEstructura.push(rodillos.material);
             bandeja.add(rodillos);
             // separadores de carril
             for (let k = 0; k <= bay.profundidades; k++) {
-              bandeja.add(caja(w, 0.06, 0.025, '#475569', 0, 0.03, -l / 2 + k * lane + (k === 0 ? 0.03 : k === bay.profundidades ? -0.03 : 0)));
+              const sep = caja(w, 0.06, 0.025, '#475569', 0, 0.03, -l / 2 + k * lane + (k === 0 ? 0.03 : k === bay.profundidades ? -0.03 : 0));
+              m.matsEstructura.push(sep.material);
+              bandeja.add(sep);
             }
             grupo.add(bandeja);
             // viga del frente (donde van las etiquetas) del lado del pasillo
             const xFrente = g.dir > 0 ? g.x0 + 0.03 : g.x1 - 0.03;
-            grupo.add(caja(0.06, 0.1, l, '#94a3b8', xFrente, y - 0.06 * 1 - 0.06, zc));
+            const vigaRb = caja(0.06, 0.1, l, '#94a3b8', xFrente, y - 0.06 * 1 - 0.06, zc);
+            m.matsEstructura.push(vigaRb.material);
+            grupo.add(vigaRb);
           }
           [g.x0 + 0.03, g.x1 - 0.03].forEach((x) => [g.z0 * A + 0.05, g.z1 * A - 0.05].forEach((z) => {
             const poste = new THREE.Mesh(geoCaja, matRb);
@@ -1609,6 +1670,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
 
     // ---------- Columnas del edificio (cortan el rack) ----------
     const matColumna = new THREE.MeshStandardMaterial({ color: '#6b7280', metalness: 0.5, roughness: 0.5 });
+    m.matsEstructura.push(matColumna);
     const altoTecho = Math.max(altoMax + 2, 7);
     racks.forEach((r) => {
       const [pD, pH] = rangoProfundidades(cfg, r);
@@ -1865,6 +1927,13 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       liberar(m.grupoCalor);
       m.grupoCalor = null;
     }
+    // con el mapa de calor activo los parantes y vigas pasan a ser translúcidos para ver los bloques
+    (m.matsEstructura || []).forEach((mat) => {
+      mat.transparent = !!calor;
+      mat.opacity = calor ? 0.4 : 1;
+      mat.depthWrite = !calor;
+      mat.needsUpdate = true;
+    });
     // con el mapa de calor activo solo quedan la carga y el pallet de las ubicaciones con anomalías
     const cu = m.cargasUbic;
     if (cu) {

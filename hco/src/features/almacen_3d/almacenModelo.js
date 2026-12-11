@@ -51,7 +51,8 @@ const MEDICOS_INICIAL = {
   activo: true,
   x: 0, // metros desde el borde del almacén (lado del rack 01) donde empieza M1
   separacion: 0.3, // metros entre el pasillo de atrás y el muro de médicos
-  puertaIngreso: 5.5, // metros desde el borde izquierdo del muro de médicos al centro de la puerta de ingreso
+  puertaIngreso: 3.7, // metros desde el borde izquierdo del muro de médicos al centro de la puerta de máquinas (pasillo M1·M2)
+  puertaPersonas: 8.5, // metros desde el borde izquierdo del muro de médicos al centro de la puerta de personas (pasillo M3·M4)
   nivelesPorDefecto: 6,
   // cuarto cerrado con puerta adelante (Puerta 1) y atrás (Puerta)
   cuarto: { activo: true, racks: ['36', '37'], hastaFila: 14 },
@@ -73,7 +74,7 @@ export const pad = (n, largo) => String(n).padStart(largo, '0');
 const RACKS_LARGOS = Array.from({ length: 10 }, (_, i) => 23 + i);
 
 export const CONFIG_INICIAL = {
-  version: 6,
+  version: 8,
   racks: 35,
   // Pasillo por la parte de atrás de los racks (m, 0 = sin pasillo) y túneles (paso por los puentes).
   anchoPasilloAtras: 3.2,
@@ -323,6 +324,8 @@ export const completarConfig = (c) => {
   pel.racks = (pel.racks || []).map((x) => normRack(x, 'P1'));
   const med = { ...MEDICOS_INICIAL, ...(c?.medicos || {}) };
   med.cuarto = { ...MEDICOS_INICIAL.cuarto, ...(c?.medicos?.cuarto || {}) };
+  // v8: el ingreso tiene dos puertas; la de máquinas pasa al pasillo de M1·M2 (antes 5.5, luego 2.9)
+  if (!!c && (c.version ?? 1) < 8 && [5.5, 2.9].includes(+med.puertaIngreso)) med.puertaIngreso = MEDICOS_INICIAL.puertaIngreso;
   med.cuarto.racks = (med.cuarto.racks || []).map((x) => String(x).toUpperCase());
   med.racks = (med.racks || []).map((x) => normRack(x, 'M1'));
   let enrejadosGuardados = viejo || !Array.isArray(c?.enrejados) ? CONFIG_INICIAL.enrejados : c.enrejados;
@@ -346,7 +349,7 @@ export const completarConfig = (c) => {
   }));
   const out = {
     ...base,
-    version: 6,
+    version: 8,
     rackbays,
     anchoPasilloAtras: Math.max(0, +(base.anchoPasilloAtras ?? 3.2) || 0),
     tuneles: base.tuneles !== false,
@@ -1077,9 +1080,23 @@ export const distribucion = (cfg) => {
       const xPuerta = orden.length > 1 ? (orden[0].x1 + orden[1].x0) / 2 : (cx0 + cx1) / 2;
       cuarto = { x0: Math.max(cx0, xm0), x1: Math.min(cx1, xm1), z0, z1: z0 + (M.cuarto.hastaFila || 14) * A + 0.1, xPuerta };
     }
+    // Ingreso: puerta rápida de máquinas (centrada en puertaIngreso) y, a su lado, la puerta de personas
+    const xPuerta = xm0 + (+M.puertaIngreso || 0);
+    const ANCHO_MAQ = 3;
+    const ANCHO_PER = 1;
+    // la de personas va donde diga la configuración, salvo que choque con otra puerta o se salga del muro
+    const xPer = xm0 + (+M.puertaPersonas || 0);
+    const choca = (x, xc, ancho) => Math.abs(x - xc) < ancho / 2 + ANCHO_PER / 2 + 0.3;
+    const xPuertaPersonas = M.puertaPersonas != null
+      && xPer - ANCHO_PER / 2 > xm0 + 0.3 && xPer + ANCHO_PER / 2 < xm1 - 0.3
+      && !choca(xPer, xPuerta, ANCHO_MAQ) && !(cuarto && choca(xPer, cuarto.xPuerta, 2.4))
+      ? xPer : null;
     medicos = {
       x0: xm0, x1: xm1, z0, z1,
-      xPuerta: xm0 + (+M.puertaIngreso || 0),
+      xPuerta,
+      anchoPuerta: ANCHO_MAQ,
+      xPuertaPersonas,
+      anchoPuertaPersonas: ANCHO_PER,
       racks: lay.racks,
       pasillos: lay.pasillos.map((p) => ({ ...p, z0: z0 + 0.2, z1: z1 - 0.2 })),
       cuarto,

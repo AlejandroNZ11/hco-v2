@@ -433,7 +433,8 @@ export default function EditorConfig({ cfg, setCfg }) {
         <div className="alm-grid-form">
           <label>Empieza en X (m desde el borde del rack 01)<input type="number" step="0.5" value={cfg.medicos.x} onChange={(e) => { const v = parseFloat(e.target.value); if (Number.isFinite(v)) setMed('x', v); }} /></label>
           <label>Separación del pasillo de atrás (m)<input type="number" min="0" step="0.1" value={cfg.medicos.separacion} onChange={(e) => { const v = parseFloat(e.target.value); if (v >= 0) setMed('separacion', v); }} /></label>
-          <label>Puerta de ingreso (m desde el borde)<input type="number" min="0" step="0.5" value={cfg.medicos.puertaIngreso} onChange={(e) => { const v = parseFloat(e.target.value); if (v >= 0) setMed('puertaIngreso', v); }} /></label>
+          <label>Puerta de máquinas (m desde el borde)<input type="number" min="0" step="0.5" value={cfg.medicos.puertaIngreso} onChange={(e) => { const v = parseFloat(e.target.value); if (v >= 0) setMed('puertaIngreso', v); }} /></label>
+          <label>Puerta de personas (m desde el borde)<input type="number" min="0" step="0.5" value={cfg.medicos.puertaPersonas ?? ''} onChange={(e) => { const v = parseFloat(e.target.value); if (v >= 0) setMed('puertaPersonas', v); }} /></label>
           <label>Niveles para racks nuevos
             <select value={cfg.medicos.nivelesPorDefecto} onChange={(e) => setMed('nivelesPorDefecto', +e.target.value)}>
               {[4, 5, 6, 7].map((n) => <option key={n} value={n}>{n}</option>)}

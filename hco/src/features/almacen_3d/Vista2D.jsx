@@ -403,11 +403,11 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
           {dist.medicos && (() => {
             const md = dist.medicos;
             const c = md.cuarto;
-            const puerta = (xc, z, t, abajo) => {
-              const rc = R(xc - 1.2, xc + 1.2, z - 0.25, z + 0.25);
+            const puerta = (xc, z, t, abajo, ancho = 2.4, color = '#facc15', borde = '#854d0e') => {
+              const rc = R(xc - ancho / 2, xc + ancho / 2, z - 0.25, z + 0.25);
               return (
                 <g key={t}>
-                  <rect {...rc} fill="#facc15" stroke="#854d0e" />
+                  <rect {...rc} fill={color} stroke={borde} />
                   <text x={rc.x + rc.width / 2} y={abajo ? rc.y + rc.height + 9 : rc.y - 3} textAnchor="middle" className="alm-txt-mini alm-txt-eje">{t}</text>
                 </g>
               );
@@ -417,7 +417,8 @@ export const Planta = memo(function Planta({ cfg, ocupacion, seleccionProf, onSe
                 <rect {...R(md.x0, md.x1, md.z0, md.z1)} fill="#f0f9ff" stroke="#0284c7" strokeWidth="2" />
                 {md.pasillos.map((p, i) => <rect key={i} {...R(p.x0, p.x1, p.z0, p.z1)} fill="#e0f2fe" />)}
                 {c && <rect {...R(c.x0, c.x1, c.z0, c.z1)} fill="none" stroke="#0284c7" strokeWidth="2" />}
-                {puerta(md.xPuerta, md.z0, 'Ingreso a médicos', !comoPlano)}
+                {puerta(md.xPuerta, md.z0, 'Ingreso a médicos', !comoPlano, md.anchoPuerta, '#1e88e5', '#0c4a6e')}
+                {md.xPuertaPersonas != null && puerta(md.xPuertaPersonas, md.z0, 'Personas', comoPlano, md.anchoPuertaPersonas, '#9ca3af', '#374151')}
                 {c && puerta(c.xPuerta, md.z0, 'Puerta 1', !comoPlano)}
                 {c && puerta(c.xPuerta, c.z1, 'Puerta', comoPlano)}
                 <text x={X((md.x0 + md.x1) / 2)} y={Math.min(Y(md.z0), Y(md.z1)) - 22} textAnchor="middle" className="alm-txt-zona" fill="#0369a1">MÉDICOS</text>

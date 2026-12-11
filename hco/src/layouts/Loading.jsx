@@ -1,7 +1,8 @@
 import React from 'react';
 import './Loading.css';
 
-const Loading = () => {
+// texto opcional: <Loading texto="Procesando auditoría..." /> (por defecto "Cargando datos...")
+const Loading = ({ texto = 'Cargando datos...' }) => {
   return (
     <div className="loading-overlay">
       <div className="loading-card">
@@ -16,7 +17,7 @@ const Loading = () => {
           </div>
         </div>
 
-        <p>Cargando datos...</p>
+        <p>{texto}</p>
       </div>
     </div>
   );

@@ -81,3 +81,16 @@ localDb.version(12).stores({
   ciclico_conteo: 'uuid, load_code, [load_code+conteo], _estado',
   ciclico_maestro: 'sku_code'
 });
+
+// v13: Auditoría Retail (migrada desde el módulo propio de Auditoria Retail).
+//   retail_clientes → tarjetas de clientes + estado (abre al instante y sin internet)
+//   retail_conteo   → líneas que escanea el auditor (_estado: 'pendiente' | 'cola' | 'ok').
+//                     Clave = uuid generado en el celular: reintentar nunca duplica.
+//   retail_reporte  → último reporte descargado por cliente (para verlo sin internet)
+//   retail_maestra  → maestra de SKU (búsqueda local)
+localDb.version(13).stores({
+  retail_clientes: 'id, codigo',
+  retail_conteo: 'uuid, client_id, [client_id+auditor_id], _estado',
+  retail_reporte: 'id, client_id',
+  retail_maestra: 'id, stock_number'
+});

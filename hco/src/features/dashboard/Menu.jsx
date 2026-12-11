@@ -449,13 +449,13 @@ function MenuContenido() {
           },
           {
             title: "Auditoría Retail",
-            description: "Registrar auditorías de Retail.",
+            description: "Carga de QUERY, conteo y reporte de auditoría retail por cliente.",
             Icon: FaBoxOpen,
             accent: "accent-violet",
             buttonText: "Entrar",
-            image: "/img/auditoria-despachos.jpg",
-            url: "#",
-            estado: "Inactivo",
+            image: "/img/auditoria_retail.jpg",
+            url: "/retail",
+            estado: "Activo",
           },
           {
             title: "Auditoría de Costos",

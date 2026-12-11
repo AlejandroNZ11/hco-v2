@@ -405,7 +405,7 @@ export const animarTrabajadores = (lista, t, dt) => {
  * Pose del avatar articulado (modo Encuentro).
  * vel: m/s sobre el piso · agachado: 0..1 · enAire: true mientras salta · dt: segundos.
  */
-export const animarAvatar = (o, { vel = 0, agachado = 0, enAire = false, saludo = 0 }, dt) => {
+export const animarAvatar = (o, { vel = 0, agachado = 0, enAire = false, saludo = 0, golpe = 0, mano = 1, golpeado = 0 }, dt) => {
   const d = o.userData;
   if (!d.cuerpo) return;
   const corre = vel > 3.2;
@@ -431,8 +431,24 @@ export const animarAvatar = (o, { vel = 0, agachado = 0, enAire = false, saludo 
     b.rotation.x = -2.6;
     b.rotation.z = 0.35 * Math.sin(performance.now() / 110);
   }
+  // puñete (golpe: avance 0..1): el brazo sale rápido al frente y vuelve más lento;
+  // la otra mano queda arriba, en guardia
+  let estira = 0;
+  if (golpe > 0) {
+    estira = golpe < 0.3 ? Math.sin((golpe / 0.3) * (Math.PI / 2)) : 1 - (golpe - 0.3) / 0.7;
+    estira = Math.max(0, estira);
+    const b = d.brazos[mano ? 1 : 0];
+    b.rotation.x = -1.55 * estira;
+    b.rotation.z = (mano ? -1 : 1) * 0.12 * estira; // un poco hacia el centro
+    const guardia = d.brazos[mano ? 0 : 1];
+    guardia.rotation.x = Math.min(guardia.rotation.x, -0.9);
+  }
   d.cuerpo.position.y = -CADERA_Y * (1 - alto) + (amp ? Math.abs(Math.cos(d.paso)) * 0.04 * amp : 0);
-  if (d.superior) d.superior.rotation.x = 0.12 * agachado + (corre && !enAire ? 0.18 : 0);
+  if (d.superior) {
+    // torso: adelante y girando hacia la mano que pega; para atrás al recibir un golpe
+    d.superior.rotation.x = 0.12 * agachado + (corre && !enAire ? 0.18 : 0) + 0.1 * estira - 0.35 * Math.min(1, golpeado / 0.2);
+    d.superior.rotation.y = (mano ? -1 : 1) * 0.3 * estira;
+  }
 };
 
 const materialesDe = (o) => {

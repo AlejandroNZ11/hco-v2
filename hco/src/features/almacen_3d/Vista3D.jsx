@@ -7,7 +7,9 @@ import {
   UNIFORMES, animarAvatar, animarTrabajadores, atenuarTrabajador, cargarModeloTrabajador, crearTrabajador, montarModeloGlb,
   precargarModelosTrabajador, resaltarTrabajador,
 } from './trabajador3d';
-import { camaraTerceraPersona, crearGrilla, nuevoEstado, pasoPersonaje, poseRemota, puntoLibre, recibirPose } from './encuentro3d';
+import {
+  camaraTerceraPersona, crearGrilla, golpear, GOLPE_S, nuevoEstado, pasoPersonaje, poseRemota, puntoLibre, recibirGolpe, recibirPose,
+} from './encuentro3d';
 import { crearSala, perfilSesion } from './salaEncuentro';
 import {
   alturaMaxima, codProf, codRack, colorCalor, colorCliente, distribucion, esRackPeligrosos, generarCatalogo,
@@ -306,7 +308,7 @@ const cartelPersona = (titulo, sub, color, etiqueta = '', colorEtiqueta = '#cbd5
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  const alto = 0.75 * (c.height / 112);
+  const alto = 0.59 * (c.height / 112);
   s.scale.set(alto * (w / c.height), alto, 1);
   s.center.set(0.5, 0);
   s.renderOrder = 12;
@@ -450,7 +452,10 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         if (e.avatar) {
           e.avatar.position.copy(e.pos);
           e.avatar.rotation.y = e.yaw;
-          animarAvatar(e.avatar, { vel: e.vel, agachado: e.ag, enAire: e.aire, saludo: e.saludo }, dt);
+          animarAvatar(e.avatar, {
+            vel: e.vel, agachado: e.ag, enAire: e.aire, saludo: e.saludo,
+            golpe: e.golpe > 0 ? 1 - e.golpe / GOLPE_S : 0, mano: e.mano, golpeado: e.golpeado,
+          }, dt);
         }
         camaraTerceraPersona(e, camera, dt);
         const ahora = performance.now();
@@ -461,7 +466,11 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
           if (!p) return;
           r.objeto.position.set(p.x, p.y, p.z);
           r.objeto.rotation.y = p.yaw;
-          animarAvatar(r.objeto, { vel: p.vel, agachado: p.ag, enAire: p.aire, saludo: r.saludoHasta > ahora ? 1 : 0 }, dt);
+          const kGolpe = (ahora - r.golpeT0) / (GOLPE_S * 1000);
+          animarAvatar(r.objeto, {
+            vel: p.vel, agachado: p.ag, enAire: p.aire, saludo: r.saludoHasta > ahora ? 1 : 0,
+            golpe: kGolpe > 0 && kGolpe < 1 ? kGolpe : 0, mano: r.mano, golpeado: Math.max(0, (r.golpeadoHasta - ahora) / 1000),
+          }, dt);
         });
         m.salaEnc?.enviar({ x: e.pos.x, y: e.pos.y, z: e.pos.z, yaw: e.yaw, vel: e.vel, ag: e.ag, aire: e.aire });
         dibujar = true;
@@ -550,9 +559,25 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       abajo = { x: e.clientX, y: e.clientY, t: Date.now() };
       ultimo = { x: e.clientX, y: e.clientY };
     };
+    // Encuentro: puñete (alterna la mano); si alcanza a alguien, le llega el golpe
+    m.golpearYo = () => {
+      const e = m.enc;
+      if (!e.activo) return;
+      const blanco = golpear(e);
+      if (blanco === undefined) return; // el brazo todavía está estirado
+      const r = blanco && e.remotos.get(blanco);
+      if (r) r.golpeadoHasta = performance.now() + 400;
+      m.salaEnc?.golpear(e.mano, blanco);
+    };
     const onUp = (e) => {
       if (!abajo) return;
       const mov = Math.hypot(e.clientX - abajo.x, e.clientY - abajo.y);
+      // Encuentro: clic sin arrastrar = puñete (arrastrar sigue girando la cámara)
+      if (m.enc.activo) {
+        if (mov < 6 && Date.now() - abajo.t < 600 && e.button === 0) m.golpearYo();
+        abajo = null;
+        return;
+      }
       if (mov < 6 && Date.now() - abajo.t < 600) {
         // Tocar a un trabajador lo resalta (en el celular no hay "pasar el mouse")
         const p = acertarPersona(e);
@@ -608,6 +633,10 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         if (e.code === 'KeyG' && !e.repeat) {
           m.enc.saludo = 2.5;
           m.salaEnc?.saludar();
+          return;
+        }
+        if (e.code === 'KeyF' && !e.repeat) {
+          m.golpearYo();
           return;
         }
         const a = TECLAS_ENC[e.code];
@@ -2195,6 +2224,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     };
     const yo = crearTrabajador({ mujer: perfil.mujer, uniforme: perfil.uniforme, env: m.envTrab, articulado: true });
     conNombre(yo, perfil, COLOR_YO, 'Tú');
+    // El cartel propio queda pegado a la cámara: más chico para que no tape la vista.
+    yo.children[yo.children.length - 1].scale.multiplyScalar(0.45);
     m.scene.add(yo);
     e.avatar = yo;
     camaraTerceraPersona(e, m.camera, 0, true);
@@ -2216,7 +2247,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         conNombre(o, p, COLOR_OTRO, 'En el almacén');
         o.visible = false; // hasta que llegue su primera posición
         grupoOtros.add(o);
-        const r = { objeto: o, poses: [], ultima: 0, saludoHasta: 0 };
+        const r = { objeto: o, poses: [], ultima: 0, saludoHasta: 0, golpeT0: 0, mano: 1, golpeadoHasta: 0 };
         e.remotos.set(p.id, r);
         if (pendientes.has(p.id)) {
           recibirPose(r, pendientes.get(p.id));
@@ -2237,6 +2268,14 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       onSaludo: (id) => {
         const r = e.remotos.get(id);
         if (r) r.saludoHasta = performance.now() + 2500;
+      },
+      onGolpe: (id, { mano, a, aMi }) => {
+        const r = e.remotos.get(id);
+        if (!r) return;
+        r.golpeT0 = performance.now();
+        r.mano = mano;
+        if (aMi) recibirGolpe(e, r.objeto.position.x, r.objeto.position.z);
+        else if (a && e.remotos.has(a)) e.remotos.get(a).golpeadoHasta = performance.now() + 400;
       },
     });
     m.salaEnc = sala;
@@ -2346,10 +2385,11 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
             {botonEnc('correr', '🏃', 'Correr (Shift)')}{botonEnc('saltar', '⤒', 'Saltar (Espacio)')}
             {botonEnc('agachar', '⤓', 'Agacharse (Ctrl o C)')}
             <button type="button" title="Saludar (G)" onClick={saludarTactil}>👋</button>
+            <button type="button" title="Puñete (clic o F)" onClick={() => motor.current?.golpearYo?.()}>👊</button>
           </div>
           <div className="alm-3d-ayuda">
-            <span className="alm-solo-mouse">WASD moverse · Shift correr · Ctrl o C agacharse · Espacio saltar · G saludar · arrastra para girar la cámara · rueda acercar/alejar</span>
-            <span className="alm-solo-tactil">▲▼◀▶ moverse · 🏃 correr · ⤒ saltar · ⤓ agacharse · arrastra para girar la cámara</span>
+            <span className="alm-solo-mouse">WASD moverse · Shift correr · Ctrl o C agacharse · Espacio saltar · G saludar · clic o F puñete · arrastra para girar la cámara · rueda acercar/alejar</span>
+            <span className="alm-solo-tactil">▲▼◀▶ moverse · 🏃 correr · ⤒ saltar · ⤓ agacharse · 👊 puñete · arrastra para girar la cámara</span>
           </div>
         </>
       ) : caminando ? (

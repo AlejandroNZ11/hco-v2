@@ -10,6 +10,10 @@ const VEL_AGACHADO = 1.1;
 const GRAVEDAD = 22;
 const SALTO = 6.2; // velocidad inicial del salto (~0.9 m)
 const RETRASO_MS = 140; // los demás se dibujan un poco en el pasado para moverse sin saltos
+const ENTRE_PERSONAS = 0.6; // distancia mínima entre dos personajes (se chocan, no se atraviesan)
+export const GOLPE_S = 0.35; // duración del puñete
+const ALCANCE_GOLPE = 1.0; // hasta dónde llega el puñete (m)
+const EMPUJON = 2.6; // velocidad con la que sale empujado el que recibe el golpe (m/s)
 
 /**
  * Grilla de obstáculos a la altura del cuerpo: el pie de los racks (ubicaciones que empiezan por
@@ -80,12 +84,86 @@ export const nuevoEstado = () => ({
   aire: false,
   vel: 0,
   saludo: 0, // segundos que le quedan al saludo
+  golpe: 0, // segundos que le quedan al puñete
+  mano: 1, // mano del puñete (se alterna)
+  empuje: new THREE.Vector3(), // empujón recibido (m/s en x/z), se apaga solo
+  golpeado: 0, // segundos de la reacción al golpe
   avatar: null,
   grilla: null,
   remotos: new Map(),
 });
 
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// Los demás personajes visibles (en el piso, no por encima de su cabeza)
+const otrosCerca = (e, fn) => {
+  e.remotos.forEach((r, id) => {
+    const o = r.objeto;
+    if (o.visible && Math.abs(o.position.y - e.pos.y) < 1.4) fn(o.position, id, r);
+  });
+};
+
+// ¿Se puede pasar a (x, z) sin meterse dentro de otra persona? Si ya están encimados
+// (por ejemplo al aparecer) se deja moverse siempre que sea para separarse.
+const sinPersonas = (e, x, z) => {
+  let ok = true;
+  otrosCerca(e, (p) => {
+    const d = Math.hypot(x - p.x, z - p.z);
+    if (d < ENTRE_PERSONAS && d < Math.hypot(e.pos.x - p.x, e.pos.z - p.z)) ok = false;
+  });
+  return ok;
+};
+
+// Mueve al personaje (dx, dz) eje por eje, chocando con racks, columnas y personas.
+const mover = (e, dx, dz) => {
+  const g = e.grilla;
+  const dentro = g && !g.cabe(e.pos.x, e.pos.z); // si quedó dentro de algo, que pueda salir
+  let movio = 0;
+  const px = e.pos.x + dx;
+  if ((!g || dentro || g.cabe(px, e.pos.z)) && sinPersonas(e, px, e.pos.z)) {
+    movio += Math.abs(dx);
+    e.pos.x = px;
+  }
+  const pz = e.pos.z + dz;
+  if ((!g || dentro || g.cabe(e.pos.x, pz)) && sinPersonas(e, e.pos.x, pz)) {
+    movio += Math.abs(dz);
+    e.pos.z = pz;
+  }
+  return movio;
+};
+
+/**
+ * Empieza un puñete (alternando la mano). Devuelve el id de la persona alcanzada (la más cercana
+ * delante, a menos de ALCANCE_GOLPE) o null.
+ */
+export const golpear = (e) => {
+  if (e.golpe > GOLPE_S * 0.45) return undefined; // todavía con el brazo estirado
+  e.golpe = GOLPE_S;
+  e.mano = e.mano ? 0 : 1;
+  let blanco = null;
+  let mejor = Infinity;
+  otrosCerca(e, (p, id) => {
+    const dx = p.x - e.pos.x;
+    const dz = p.z - e.pos.z;
+    const d = Math.hypot(dx, dz);
+    if (d > ALCANCE_GOLPE || d >= mejor) return;
+    if (Math.abs(ang(Math.atan2(dx, dz) - e.yaw)) > 1.0) return; // tiene que estar delante
+    mejor = d;
+    blanco = id;
+  });
+  return blanco;
+};
+
+/** Me pegaron desde (x, z): salgo empujado hacia atrás y me echo para atrás un momento. */
+export const recibirGolpe = (e, x, z) => {
+  let dx = e.pos.x - x;
+  let dz = e.pos.z - z;
+  const n = Math.hypot(dx, dz) || 1;
+  dx /= n;
+  dz /= n;
+  e.empuje.set(dx * EMPUJON, 0, dz * EMPUJON);
+  e.golpeado = 0.4;
+};
 
 /** Un paso de física: WASD relativo a la cámara, Shift corre, Ctrl/C se agacha, Espacio salta. */
 export const pasoPersonaje = (e, dt) => {
@@ -101,24 +179,19 @@ export const pasoPersonaje = (e, dt) => {
     const dx = (Math.sin(e.camYaw) * fz - Math.cos(e.camYaw) * fx) / n;
     const dz = (Math.cos(e.camYaw) * fz + Math.sin(e.camYaw) * fx) / n;
     vel = e.ag > 0.5 ? VEL_AGACHADO : t.has('correr') ? VEL_CORRER : VEL_CAMINAR;
-    const px = e.pos.x + dx * vel * dt;
-    const pz = e.pos.z + dz * vel * dt;
-    const g = e.grilla;
-    const dentro = g && !g.cabe(e.pos.x, e.pos.z); // si quedó dentro de algo, que pueda salir
-    let movio = 0;
-    if (!g || dentro || g.cabe(px, e.pos.z)) {
-      movio += Math.abs(px - e.pos.x);
-      e.pos.x = px;
-    }
-    if (!g || dentro || g.cabe(e.pos.x, pz)) {
-      movio += Math.abs(pz - e.pos.z);
-      e.pos.z = pz;
-    }
-    vel = movio / dt > 0.01 ? vel : 0; // contra la pared no "camina en el sitio"
+    const movio = mover(e, dx * vel * dt, dz * vel * dt);
+    vel = movio / dt > 0.01 ? vel : 0; // contra la pared (o contra alguien) no "camina en el sitio"
     // el personaje gira suave hacia donde camina
     const objetivo = Math.atan2(dx, dz);
     e.yaw += ang(objetivo - e.yaw) * Math.min(1, dt * 12);
   }
+  // empujón por un golpe: se frena rápido
+  if (e.empuje.lengthSq() > 0.0004) {
+    mover(e, e.empuje.x * dt, e.empuje.z * dt);
+    e.empuje.multiplyScalar(Math.exp(-dt * 7));
+  } else e.empuje.set(0, 0, 0);
+  e.golpe = Math.max(0, e.golpe - dt);
+  e.golpeado = Math.max(0, e.golpeado - dt);
   e.vel = vel;
   // salto y gravedad
   if (t.has('saltar') && !e.aire && e.ag < 0.5) {

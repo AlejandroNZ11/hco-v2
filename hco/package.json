@@ -15,7 +15,7 @@
     "@techstark/opencv-js": "^5.0.0-release.1",
     "@zxing/browser": "^0.2.1",
     "@zxing/library": "^0.23.0",
-    "bootstrap": "^5.3.8",
+    "bootstrap": "^5.3.9",
     "dexie": "^4.4.6",
     "dexie-react-hooks": "^4.4.0",
     "exceljs": "^4.4.0",

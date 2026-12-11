@@ -59,10 +59,10 @@ const soltar = (c) => {
  *  perfil: { nombre, uniforme, mujer, etiqueta }
  *  onEstado(estado): 'conectando' | 'conectado' | 'reconectando' | 'error'
  *  onPresencia(lista): [{ id, nombre, uniforme, mujer, etiqueta, desde }] (sin uno mismo)
- *  onPosicion(id, { x, y, z, yaw, vel, ag, aire }) · onSaludo(id)
- * Devuelve { id, enviar(pose), saludar(), salir() }.
+ *  onPosicion(id, { x, y, z, yaw, vel, ag, aire }) · onSaludo(id) · onGolpe(id, { mano, a, aMi })
+ * Devuelve { id, enviar(pose), saludar(), golpear(mano, a), salir() }.
  */
-export const crearSala = ({ perfil, onEstado, onPresencia, onPosicion, onSaludo }) => {
+export const crearSala = ({ perfil, onEstado, onPresencia, onPosicion, onSaludo, onGolpe }) => {
   const id = idPestana();
   const yo = { id, ...perfil, desde: Date.now() };
   let canal = null;
@@ -150,6 +150,10 @@ export const crearSala = ({ perfil, onEstado, onPresencia, onPosicion, onSaludo 
         if (c !== canal || !payload?.id || payload.id === id) return;
         onSaludo?.(payload.id);
       })
+      .on('broadcast', { event: 'golpe' }, ({ payload }) => {
+        if (c !== canal || !payload?.id || payload.id === id) return;
+        onGolpe?.(payload.id, { mano: payload.mano ? 1 : 0, a: payload.a || null, aMi: payload.a === id });
+      })
       .subscribe(async (status) => {
         if (c !== canal || cerrada) return;
         if (status === 'SUBSCRIBED') {
@@ -210,6 +214,8 @@ export const crearSala = ({ perfil, onEstado, onPresencia, onPosicion, onSaludo 
   };
 
   const saludar = () => canal?.send({ type: 'broadcast', event: 'saludo', payload: { id } }).catch(() => {});
+  // puñete: mano (0/1) y a quién alcanzó (id o null)
+  const golpear = (mano, a) => canal?.send({ type: 'broadcast', event: 'golpe', payload: { id, mano, a } }).catch(() => {});
 
   // Al volver a la pestaña o recuperar internet: reconectar ya si el canal no está bien
   const revisar = () => {
@@ -234,6 +240,7 @@ export const crearSala = ({ perfil, onEstado, onPresencia, onPosicion, onSaludo 
     id,
     enviar,
     saludar,
+    golpear,
     salir: () => {
       cerrada = true;
       clearInterval(latido);

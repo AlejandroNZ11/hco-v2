@@ -154,7 +154,9 @@ const nuevoUuid = () =>
  */
 export const esErrorSesion = (e) =>
   e?.code === '28000' || e?.code === 'PGRST301' || e?.code === 'PGRST302' || e?.status === 401 ||
-  /sesi[oó]n no v[aá]lida|jwt|not authenticated|refresh token/i.test(String(e?.message || ''));
+  // Sin token la llamada llega como "anon", que no puede ejecutar las funciones del cíclico:
+  // Postgres responde 42501 "permission denied for function ...". Es sesión perdida, NO un rechazo de la ficha.
+  /sesi[oó]n no v[aá]lida|jwt|not authenticated|refresh token|permission denied for function/i.test(String(e?.message || ''));
 const esErrorNegocio = (e) =>
   ['P0001', '22P02', '23514', '23503', '42501'].includes(e?.code) && !esErrorSesion(e) && !/abort|timeout/i.test(String(e?.message || ''));
 
@@ -177,7 +179,23 @@ const mensajeError = (e) => String(e?.message || e || 'Error desconocido').repla
 // Al vencer, el envío pasa a la cola offline (lo escrito ya está a salvo en el celular).
 const TIEMPO_MAX_MS = 12000;
 
+/** Hay sesión de Supabase (o se pudo renovar). Sin ella no se llama al servidor: iría como "anon". */
+async function haySesion() {
+  try {
+    // getSession puede intentar renovar el token: con señal débil no se espera más de 8 s
+    const r = await Promise.race([supabase.auth.getSession(), new Promise((ok) => setTimeout(() => ok(null), 8000))]);
+    // Sin respuesta o con error de red no se sabe: se deja pasar y la llamada decide (cola offline)
+    if (!r || r.error || r.data?.session) return true;
+  } catch {
+    return true;
+  }
+  return renovarSesion(); // sin sesión guardada: último intento antes de pedir volver a entrar
+}
+const errorSinSesion = () =>
+  Object.assign(new Error('Sesión no válida. Vuelve a iniciar sesión.'), { code: '28000' });
+
 async function rpc(nombre, params, { tiempoMax = TIEMPO_MAX_MS } = {}) {
+  if (!(await haySesion())) throw errorSinSesion();
   const llamar = () => supabase.rpc(nombre, params).abortSignal(AbortSignal.timeout(tiempoMax));
   let { data, error } = await llamar();
   // Sesión vencida: se renueva una vez y se reintenta antes de rendirse
@@ -1152,6 +1170,8 @@ let sincronizando = null;
 export function sincronizarCiclicoPendientes() {
   sincronizando ??= (async () => {
     if (!navigator.onLine) return { synced: 0, failed: 0 };
+    // Sin sesión no se envía nada: la cola queda intacta en el celular hasta volver a iniciar sesión
+    if (!(await haySesion())) return { synced: 0, failed: 0, sinSesion: true };
     let synced = 0;
     let failed = 0;
     const cola = await localDb.sync_queue.filter((i) => i.tabla === TABLA_COLA).sortBy('id');

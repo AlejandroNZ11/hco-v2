@@ -1245,6 +1245,32 @@ const accionAdmin = async (fn, loadCode, extra = {}) => {
 };
 export const liberarFicha = (code) => accionAdmin('ciclico_liberar_ficha', code);
 export const habilitarSiguienteConteo = (code) => accionAdmin('ciclico_habilitar_siguiente', code);
+/**
+ * Habilita el siguiente conteo (2do o 3er) de varias fichas No conforme a la vez. Va de a pocas
+ * en paralelo y refresca la lista una sola vez al final. Una ficha que falla no detiene al resto.
+ * Devuelve { ok: [{ load_code, conteo, lineas }], errores: [{ load_code, mensaje }] }.
+ */
+export async function habilitarSiguienteConteoVarios(loadCodes, onProgreso) {
+  const ok = [];
+  const errores = [];
+  let i = 0;
+  let hechas = 0;
+  const trabajador = async () => {
+    while (i < loadCodes.length) {
+      const code = loadCodes[i++];
+      try {
+        const res = await rpc('ciclico_habilitar_siguiente', { p_load_code: code });
+        ok.push({ load_code: code, conteo: res?.conteo, lineas: res?.lineas });
+      } catch (err) {
+        errores.push({ load_code: code, mensaje: mensajeError(err) });
+      }
+      onProgreso?.(++hechas, loadCodes.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, loadCodes.length) }, trabajador));
+  await refrescarFichas({ forzar: true }).catch(() => {});
+  return { ok, errores };
+}
 export const reiniciarFicha = (code) => accionAdmin('ciclico_reiniciar', code);
 export const eliminarFicha = async (code) => {
   const res = await accionAdmin('ciclico_eliminar', code);

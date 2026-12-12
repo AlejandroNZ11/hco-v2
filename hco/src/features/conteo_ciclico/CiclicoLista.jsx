@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle, FaBalanceScale } from 'react-icons/fa';
+import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle, FaBalanceScale, FaBinoculars } from 'react-icons/fa';
 import { localDb } from '../../services/localDb';
 import {
   ESTADOS,
@@ -15,6 +15,7 @@ import {
   EVENTO_RECHAZO_CICLICO,
   eliminarFicha,
   exportarFichas,
+  habilitarSiguienteConteoVarios,
   formatearFechaHora,
 } from '../../services/ciclicoService';
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
@@ -140,6 +141,7 @@ function Contenido() {
   const [rechazos, setRechazos] = useState(leerRechazos);
   const [actualizando, setActualizando] = useState(false);
   const [exportando, setExportando] = useState(false);
+  const [habilitando, setHabilitando] = useState(null); // { conteo, texto } mientras corre el habilitado masivo
   const [filtros, setFiltros] = useState({ estado: 'all', texto: '', ini: '', fin: '' });
   const [pagina, setPagina] = useState(1);
   const [aviso, setAviso] = useState(null);
@@ -231,6 +233,8 @@ function Contenido() {
     return { ...r, periodo, titulo, pct: porcentaje(r.hechas, r.total), pctCant: porcentaje(r.contadas, r.total) };
   }, [fichas, filtros.ini, filtros.fin]);
   const verAvanceCantidad = ['SUPERADMIN', 'SUPERVISOR'].includes(usuario.rol);
+  // Habilitar el 2do / 3er conteo de todas las filtradas a la vez: solo supervisores y superadmin
+  const puedeHabilitarMasivo = ['SUPERADMIN', 'SUPERVISOR'].includes(usuario.rol);
 
   const filtradas = useMemo(
     () => (filtros.estado === 'all' ? base : base.filter((f) => String(f.order_status) === filtros.estado)),
@@ -279,6 +283,44 @@ function Contenido() {
       alert(err.message || 'No se pudo exportar.');
     } finally {
       setExportando(false);
+    }
+  };
+
+  // Fichas filtradas que esperan el siguiente conteo (No conforme en 1er o 2do conteo), por conteo destino
+  const porHabilitar = useMemo(() => {
+    const r = { 2: [], 3: [] };
+    filtradas.filter(faltaRecontar).forEach((f) => r[Number(f.check_status) + 1]?.push(f));
+    return r;
+  }, [filtradas]);
+
+  // conteo: 2 → habilita el 2do conteo · 3 → habilita el 3er conteo
+  const habilitarFiltradas = async (conteo) => {
+    const lista = porHabilitar[conteo];
+    if (!lista?.length) return;
+    const nombreC = nombreConteo(conteo);
+    if (
+      !window.confirm(
+        `¿Habilitar el ${nombreC} de ${lista.length} ficha(s) No conforme (las de los filtros actuales)?\n\n` +
+          'En cada ficha, las líneas con faltante/sobrante pasarán a recontarse y la ficha volverá a Pendiente.',
+      )
+    ) return;
+    setHabilitando({ conteo, texto: `Habilitando 0 / ${lista.length}…` });
+    try {
+      const { ok, errores } = await habilitarSiguienteConteoVarios(
+        lista.map((f) => f.load_code),
+        (n, total) => setHabilitando({ conteo, texto: `Habilitando ${n} / ${total}…` }),
+      );
+      if (errores.length) {
+        const nombre = Object.fromEntries(lista.map((f) => [f.load_code, f.order_group]));
+        alert(
+          `Se habilitaron ${ok.length} ficha(s). Fallaron ${errores.length}:\n\n` +
+            errores.slice(0, 15).map((e) => `• ${nombre[e.load_code] || e.load_code}: ${e.mensaje}`).join('\n') +
+            (errores.length > 15 ? `\n… y ${errores.length - 15} más.` : ''),
+        );
+      }
+      if (ok.length) setAviso({ tipo: 'ok', texto: `${nombreC} habilitado en ${ok.length} ficha(s).` });
+    } finally {
+      setHabilitando(null);
     }
   };
 
@@ -426,12 +468,27 @@ function Contenido() {
             <FaPlus /> Agregar fichas
           </button>
           {usuario.esAdmin && (
-            <button type="button" className="cc-btn primario" onClick={() => navigate('/ciclico/conciliacion')} title="Conciliación de stock contra WMS y AS400 de todas las fichas">
+            <button type="button" className="cc-btn primario cc-solo-escritorio" onClick={() => navigate('/ciclico/conciliacion')} title="Conciliación de stock contra WMS y AS400 de todas las fichas">
               <FaBalanceScale /> Conciliación
             </button>
           )}
+          {puedeHabilitarMasivo &&
+            [2, 3].map((c) =>
+              porHabilitar[c].length > 0 ? (
+                <button
+                  key={c}
+                  type="button"
+                  className="cc-btn ambar"
+                  onClick={() => habilitarFiltradas(c)}
+                  disabled={!!habilitando || !online}
+                  title={`Habilita el ${nombreConteo(c)} de todas las fichas No conforme que se ven con los filtros actuales`}
+                >
+                  <FaBinoculars /> {habilitando?.conteo === c ? habilitando.texto : `Habilitar ${nombreConteo(c)} (${porHabilitar[c].length})`}
+                </button>
+              ) : null,
+            )}
           {usuario.esAdmin && (
-            <button type="button" className="cc-btn primario" onClick={exportar} disabled={exportando || !online}>
+            <button type="button" className="cc-btn primario cc-solo-escritorio" onClick={exportar} disabled={exportando || !online}>
               <FaFileExcel /> {exportando ? 'Exportando…' : 'Exportar filtradas'}
             </button>
           )}

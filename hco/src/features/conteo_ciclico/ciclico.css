@@ -482,17 +482,55 @@
   .cc-input-sistema { width: 90px; height: 30px; border-radius: 6px; border: 2px solid #f59e0b; background: #fffbeb; text-align: center; font-weight: 800; }
   .cc-input-sistema:disabled { border-color: transparent; background: transparent; color: #0f172a; }
 
-  /* Modal */
+  /* Modal
+     - z-index 10000: sobre la cabecera fija de la app (9999); la cámara del escáner (10500) queda encima.
+     - Alto: el área visible real. --cc-vv-alto / --cc-vv-top los pone el modal con visualViewport
+       (se achica cuando sale el teclado en pantalla); sin ellos, 100dvh (no 100vh: en Chrome Android
+       100vh mide como si la barra de direcciones estuviera oculta y el modal se cortaba).
+     - Encabezado y botones fijos; solo el cuerpo hace scroll. */
   .cc-modal-fondo {
-    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 1050; display: flex;
-    align-items: center; justify-content: center; padding: 12px;
+    position: fixed; left: 0; right: 0; top: var(--cc-vv-top, 0); height: var(--cc-vv-alto, 100dvh);
+    background: rgba(15, 23, 42, 0.55); z-index: 10000; display: flex;
+    align-items: center; justify-content: center; padding: 12px; box-sizing: border-box;
   }
-  .cc-modal { background: #fff; border-radius: 16px; width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
-  .cc-modal-head { background: #0d3a66; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; font-weight: 800; position: sticky; top: 0; z-index: 1; }
-  .cc-modal-head button { background: none; border: none; color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
-  .cc-modal-body { padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .cc-modal {
+    background: #fff; border-radius: 16px; width: 100%; max-width: 560px; max-height: 100%;
+    display: flex; flex-direction: column; overflow: auto; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+  }
+  .cc-modal-head { background: #0d3a66; color: #fff; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 800; position: sticky; top: 0; z-index: 1; flex: 0 0 auto; }
+  .cc-modal-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cc-modal-head button { background: none; border: none; color: #fff; font-size: 22px; line-height: 1; cursor: pointer; flex: 0 0 auto; padding: 2px 6px; }
+  .cc-modal-body {
+    padding: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start;
+    flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  }
   .cc-modal-body .full { grid-column: 1 / -1; }
-  .cc-modal-foot { padding: 12px 16px; border-top: 1px solid #e2e8f0; display: flex; gap: 8px; justify-content: flex-end; background: #f8fafc; }
+  /* Al enfocar un campo y hacerle scroll, que se vea también su etiqueta y su mensaje de error */
+  .cc-modal-body .cc-campo { scroll-margin: 28px 0 12px; }
+  /* El escáner trae su propio margen inferior: dentro del modal sobra */
+  .cc-modal-body .tl-input-group { margin-bottom: 0; }
+  .cc-modal-foot { padding: 12px 16px; border-top: 1px solid #e2e8f0; display: flex; gap: 8px; justify-content: flex-end; background: #f8fafc; flex: 0 0 auto; }
+
+  /* Pantallas chicas (pistola RF, celular): menos margen y relleno; escáneres a todo el ancho */
+  @media (max-width: 400px), (max-height: 700px) {
+    .cc-modal-fondo { padding: 6px; }
+    .cc-modal { border-radius: 12px; }
+    .cc-modal-head { padding: 8px 12px; font-size: 14px; }
+    .cc-modal-body { padding: 10px 12px; gap: 8px; }
+    .cc-modal-body .cc-campo { gap: 2px; }
+    .cc-modal-body .cc-campo input { height: 34px; }
+    .cc-modal-body .cc-input-qty { height: 40px; font-size: 18px; }
+    .cc-modal-foot { padding: 8px 12px; }
+    .cc-modal-foot .cc-btn { flex: 1 1 0; height: 40px; }
+  }
+  @media (max-width: 400px) {
+    /* Ubicación y Código llevan botón de cámara: en dos columnas no entra el código completo */
+    .cc-modal-body .cc-campo.escaner { grid-column: 1 / -1; }
+  }
+  @media (max-height: 520px) {
+    .cc-modal-fondo { padding: 0; }
+    .cc-modal { border-radius: 0; }
+  }
 
   /* Encabezado de la lista: título y etiquetas en una línea */
   .cc-hero-titulo { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 5px; }
@@ -617,7 +655,6 @@
     .cc-linea { grid-template-columns: 1fr 120px; padding: 9px 10px; }
     .cc-input-qty { height: 44px; font-size: 18px; }
     .cc-info-grid { grid-template-columns: 1fr 1fr; }
-    .cc-modal-body { grid-template-columns: 1fr 1fr; }
     .cc-acciones .cc-btn { flex: 1 1 auto; }
   }
 }

@@ -1,8 +1,39 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import CampoEscaner from '../../components/escaner/CampoEscaner';
 import { buscarSkuMaestro, normalizarVencimiento, validarCantidad, nombreConteo } from '../../services/ciclicoService';
 
 const VACIO = { ubicacion: '', codigo: '', descripcion: '', um: '', factor: '', lote: '-', fechaVencimiento: '', cantidad: '' };
+
+/**
+ * Solo presentación: ajusta el fondo del modal al área visible real (visualViewport), que se achica
+ * cuando sale el teclado en pantalla (Chrome Android no achica 100dvh por el teclado). Así el cuerpo
+ * hace scroll dentro de lo visible, y el campo enfocado se vuelve a mostrar si el teclado lo tapó.
+ */
+function useAjusteTeclado(ref) {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = ref.current;
+    if (!vv || !el) return undefined;
+    let raf = 0;
+    const ajustar = () => {
+      el.style.setProperty('--cc-vv-alto', `${vv.height}px`);
+      el.style.setProperty('--cc-vv-top', `${vv.offsetTop}px`);
+      const activo = document.activeElement;
+      if (activo && activo !== document.body && el.contains(activo)) {
+        cancelAnimationFrame(raf);
+        raf = requestAnimationFrame(() => activo.closest('.cc-campo')?.scrollIntoView({ block: 'nearest' }));
+      }
+    };
+    ajustar();
+    vv.addEventListener('resize', ajustar);
+    vv.addEventListener('scroll', ajustar);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv.removeEventListener('resize', ajustar);
+      vv.removeEventListener('scroll', ajustar);
+    };
+  }, [ref]);
+}
 
 /**
  * Agrega una línea que no estaba en la ficha (línea N). Poka-yokes:
@@ -15,6 +46,8 @@ export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
   const [skuOk, setSkuOk] = useState(null); // null: sin buscar · true · false
   const [errores, setErrores] = useState({});
   const [guardando, setGuardando] = useState(false);
+  const fondoRef = useRef(null);
+  useAjusteTeclado(fondoRef);
 
   const set = (campo, valor) => {
     setD((x) => ({ ...x, [campo]: valor }));
@@ -72,8 +105,8 @@ export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
     }
   };
 
-  const Campo = ({ nombre, label, children, full }) => (
-    <div className={`cc-campo ${errores[nombre] ? 'invalido' : ''} ${full ? 'full' : ''}`}>
+  const Campo = ({ nombre, label, children, full, escaner }) => (
+    <div className={`cc-campo ${errores[nombre] ? 'invalido' : ''} ${full ? 'full' : ''} ${escaner ? 'escaner' : ''}`}>
       <label>{label}</label>
       {children}
       {errores[nombre] && <small className="error">{errores[nombre]}</small>}
@@ -81,7 +114,7 @@ export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
   );
 
   return (
-    <div className="cc-modal-fondo" onMouseDown={(e) => e.target === e.currentTarget && !guardando && onCerrar()}>
+    <div ref={fondoRef} className="cc-modal-fondo" onMouseDown={(e) => e.target === e.currentTarget && !guardando && onCerrar()}>
       <form className="cc-modal" onSubmit={guardar}>
         <div className="cc-modal-head">
           <span>Agregar línea · {nombreConteo(conteo)}</span>
@@ -91,11 +124,13 @@ export default function ModalAgregarLinea({ conteo, onCerrar, onGuardar }) {
           {Campo({
             nombre: 'ubicacion',
             label: 'Ubicación',
+            escaner: true,
             children: <CampoEscaner value={d.ubicacion} onChange={(v) => set('ubicacion', v)} placeholder="Escanee o escriba" invalido={!!errores.ubicacion} />,
           })}
           {Campo({
             nombre: 'codigo',
             label: buscando ? 'Código (buscando…)' : 'Código SKU',
+            escaner: true,
             children: (
               <CampoEscaner
                 value={d.codigo}

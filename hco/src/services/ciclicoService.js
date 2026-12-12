@@ -1246,11 +1246,11 @@ const accionAdmin = async (fn, loadCode, extra = {}) => {
 export const liberarFicha = (code) => accionAdmin('ciclico_liberar_ficha', code);
 export const habilitarSiguienteConteo = (code) => accionAdmin('ciclico_habilitar_siguiente', code);
 /**
- * Habilita el siguiente conteo (2do o 3er) de varias fichas No conforme a la vez. Va de a pocas
- * en paralelo y refresca la lista una sola vez al final. Una ficha que falla no detiene al resto.
- * Devuelve { ok: [{ load_code, conteo, lineas }], errores: [{ load_code, mensaje }] }.
+ * Ejecuta una acción de administrador (RPC con p_load_code) en varias fichas a la vez. Va de a
+ * pocas en paralelo y refresca la lista una sola vez al final. Una ficha que falla no detiene al resto.
+ * Devuelve { ok: [{ load_code, ...respuesta }], errores: [{ load_code, mensaje }] }.
  */
-export async function habilitarSiguienteConteoVarios(loadCodes, onProgreso) {
+async function accionEnLote(fn, loadCodes, onProgreso) {
   const ok = [];
   const errores = [];
   let i = 0;
@@ -1259,8 +1259,8 @@ export async function habilitarSiguienteConteoVarios(loadCodes, onProgreso) {
     while (i < loadCodes.length) {
       const code = loadCodes[i++];
       try {
-        const res = await rpc('ciclico_habilitar_siguiente', { p_load_code: code });
-        ok.push({ load_code: code, conteo: res?.conteo, lineas: res?.lineas });
+        const res = await rpc(fn, { p_load_code: code });
+        ok.push({ ...(res || {}), load_code: code });
       } catch (err) {
         errores.push({ load_code: code, mensaje: mensajeError(err) });
       }
@@ -1271,11 +1271,18 @@ export async function habilitarSiguienteConteoVarios(loadCodes, onProgreso) {
   await refrescarFichas({ forzar: true }).catch(() => {});
   return { ok, errores };
 }
+/** Habilita el siguiente conteo (2do o 3er) de varias fichas No conforme a la vez. */
+export const habilitarSiguienteConteoVarios = (loadCodes, onProgreso) => accionEnLote('ciclico_habilitar_siguiente', loadCodes, onProgreso);
+/** Deshace "Habilitar 2do/3er conteo": fichas Pendientes vuelven al conteo anterior (No conforme). */
+export const revertirConteo = (code) => accionAdmin('ciclico_revertir_conteo', code);
+export const revertirConteoVarios = (loadCodes, onProgreso) => accionEnLote('ciclico_revertir_conteo', loadCodes, onProgreso);
 export const reiniciarFicha = (code) => accionAdmin('ciclico_reiniciar', code);
 /** Borra solo el conteo vigente (1, 2 o 3): la ficha queda Pendiente en ese mismo conteo. */
 export const borrarConteo = (code, conteo) => accionAdmin('ciclico_borrar_conteo', code, { p_conteo: conteo });
 /** Corrige cantidades del último conteo (solo SUPERADMIN, ficha cerrada). cambios: [{ id: uuid, qty }] */
 export const editarConteo = (code, conteo, cambios) => accionAdmin('ciclico_editar_conteo', code, { p_conteo: conteo, p_cambios: cambios });
+/** Elimina una línea N agregada por error (solo SUPERADMIN, ficha no En progreso). */
+export const eliminarLineaN = (code, uuid) => accionAdmin('ciclico_eliminar_linea', code, { p_uuid: uuid });
 export const eliminarFicha = async (code) => {
   const res = await accionAdmin('ciclico_eliminar', code);
   await localDb.ciclico_fichas.delete(code);

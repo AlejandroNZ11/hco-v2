@@ -11,6 +11,8 @@ import {
   reiniciarFicha,
   borrarConteo,
   editarConteo,
+  eliminarLineaN,
+  revertirConteo,
   eliminarFicha,
   actualizarSistema,
   exportarFichas,
@@ -62,6 +64,7 @@ function Contenido() {
     editandoRef.current = editando || editandoConteo;
   }, [editando, editandoConteo]);
   const esSuperadmin = usuario.rol === 'SUPERADMIN';
+  const esSupervisorOMas = esSuperadmin || usuario.rol === 'SUPERVISOR';
 
   const cargar = useCallback(async () => {
     try {
@@ -225,6 +228,37 @@ function Contenido() {
     }
   };
 
+  // Quitar una línea N agregada por error (solo SUPERADMIN, ficha no En progreso)
+  const quitarLineaN = (l) => {
+    const cants = [1, 2, 3].map((n) => (num(l[`check${n}_qty`]) === null ? null : `${nombreConteo(n)}: ${fmt(l[`check${n}_qty`])}`)).filter(Boolean);
+    const msg =
+      `¿Eliminar esta línea agregada en el conteo (N)?\n\n` +
+      `Ubicación: ${l.ubic_code}\nCódigo: ${l.sku_code} · ${l.sku_desc || ''}\nLote: ${l.sku_lote || '-'} · Venc.: ${l.sku_fech_vencimiento || '-'}\n` +
+      (cants.length ? `Contado → ${cants.join(' · ')}\n` : '') +
+      '\nSe borra la línea con sus cantidades. No se puede deshacer.';
+    if (!window.confirm(msg)) return;
+    ejecutar('Eliminando línea…', () => eliminarLineaN(loadCode, l.uuid), (r) =>
+      `Línea ${l.ubic_code} · ${l.sku_code} eliminada.${r?.estado && r.estado !== ficha.order_status ? ` La ficha quedó ${r.estado === 4 ? 'Conforme' : 'No conforme'}.` : ''}`,
+    );
+  };
+  const puedeQuitarN = esSuperadmin && ficha.order_status !== 2;
+
+  // Deshace "Habilitar 2do/3er conteo": la ficha Pendiente vuelve al conteo anterior (No conforme)
+  const puedeRevertir = esSupervisorOMas && ficha.order_status === 1 && Number(ficha.check_status) > 1;
+  const revertir = () => {
+    const actual = nombreConteo(ficha.check_status);
+    const anterior = nombreConteo(Number(ficha.check_status) - 1);
+    const contadas = lineasConteoUlt.filter((l) => num(l[`check${conteoUlt}_qty`]) !== null).length;
+    if (
+      !window.confirm(
+        `¿Revertir el ${actual}?\n\nLa ficha vuelve al ${anterior} como quedó al cerrarlo (No conforme), como si no se hubiera habilitado.\n` +
+          `${lineasConteoUlt.length} línea(s) dejan de estar para recontar.` +
+          (contadas ? `\n⚠ Se borrará lo ya contado en el ${actual} (${contadas} línea(s)).` : ''),
+      )
+    ) return;
+    ejecutar('Revirtiendo…', () => revertirConteo(loadCode), (r) => `Conteo revertido: la ficha volvió al ${nombreConteo(r?.conteo)}.`);
+  };
+
   const liberar = () =>
     window.confirm(`¿Liberar la ficha? Quedará Pendiente y otra persona podrá continuarla.\nSe conserva lo que ${ficha.order_by_nombre || 'el contador'} ya registró.\n\nSi esa persona sigue contando sin internet, sus envíos serán rechazados.`) &&
     ejecutar('Liberando…', () => liberarFicha(loadCode), 'Ficha liberada.');
@@ -319,6 +353,17 @@ function Contenido() {
           )}
           {editandoConteo && <button type="button" className="cc-btn verde" onClick={guardarConteo} disabled={b}><FaSave /> Guardar conteo</button>}
           {ficha.order_status === 2 && <button type="button" className="cc-btn borde-ambar" onClick={liberar} disabled={b}><FaUnlock /> Liberar ficha</button>}
+          {puedeRevertir && (
+            <button
+              type="button"
+              className="cc-btn borde-rojo"
+              onClick={revertir}
+              disabled={b || editando || editandoConteo}
+              title="Deshace el habilitado: la ficha vuelve al conteo anterior (No conforme)"
+            >
+              <FaUndo /> Revertir a {nombreConteo(Number(ficha.check_status) - 1)}
+            </button>
+          )}
           {ficha.order_status === 3 && ficha.check_status < 3 && (
             <button type="button" className="cc-btn ambar" onClick={habilitar} disabled={b}><FaBinoculars /> Habilitar {nombreConteo(ficha.check_status + 1)}</button>
           )}
@@ -362,6 +407,7 @@ function Contenido() {
               <tr>
                 <th>N°</th><th>Ubicación</th><th>Código</th><th>Descripción</th><th>Lote</th><th>F. Venc.</th><th>UM</th><th>Factor</th>
                 <th>Sistema</th><th>1er</th><th>2do</th><th>3er</th><th>Dif.</th><th>Est.</th><th>Comentario</th>
+                {esSuperadmin && lineasN.length > 0 && <th title="Eliminar líneas agregadas en el conteo (N)">Quitar</th>}
               </tr>
             </thead>
             <tbody>
@@ -415,6 +461,21 @@ function Contenido() {
                     </td>
                     <td><EstadoLinea estado={l.ubic_status} /></td>
                     <td className="izq" style={{ minWidth: 140, fontSize: 11 }}>{l.check_coment}</td>
+                    {esSuperadmin && lineasN.length > 0 && (
+                      <td>
+                        {esN && (
+                          <button
+                            type="button"
+                            className="cc-btn-icono"
+                            onClick={() => quitarLineaN(l)}
+                            disabled={b || editando || editandoConteo || !puedeQuitarN}
+                            title={puedeQuitarN ? 'Eliminar esta línea agregada en el conteo' : 'La ficha está En progreso: espere a que termine o libérela'}
+                          >
+                            <FaTrashAlt color={puedeQuitarN ? '#dc2626' : '#94a3b8'} />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}

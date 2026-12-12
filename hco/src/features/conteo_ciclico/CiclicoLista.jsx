@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle, FaBalanceScale, FaBinoculars } from 'react-icons/fa';
+import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle, FaBalanceScale, FaBinoculars, FaUndo } from 'react-icons/fa';
 import { localDb } from '../../services/localDb';
 import {
   ESTADOS,
@@ -16,6 +16,7 @@ import {
   eliminarFicha,
   exportarFichas,
   habilitarSiguienteConteoVarios,
+  revertirConteoVarios,
   formatearFechaHora,
 } from '../../services/ciclicoService';
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
@@ -48,6 +49,8 @@ const fechaDia = (f) => {
 const fichaCerrada = (f) => f.order_status === 4 || (f.order_status === 3 && Number(f.check_status) >= 3);
 /** No conforme en 1er/2do conteo: falta recontar sus faltantes/sobrantes en el siguiente conteo. */
 const faltaRecontar = (f) => f.order_status === 3 && Number(f.check_status) < 3;
+/** Pendiente en 2do/3er conteo: se puede deshacer el habilitado (vuelve al conteo anterior). */
+const esRevertible = (f) => f.order_status === 1 && Number(f.check_status) > 1;
 
 /**
  * Líneas hechas de la ficha según los conteos. Las líneas por recontar (No conforme en 1er o 2do
@@ -141,7 +144,8 @@ function Contenido() {
   const [rechazos, setRechazos] = useState(leerRechazos);
   const [actualizando, setActualizando] = useState(false);
   const [exportando, setExportando] = useState(false);
-  const [habilitando, setHabilitando] = useState(null); // { conteo, texto } mientras corre el habilitado masivo
+  const [habilitando, setHabilitando] = useState(null); // { conteo, texto } mientras corre el habilitado/revertido masivo
+  const [seleccion, setSeleccion] = useState(() => new Set()); // load_code de fichas marcadas para revertir
   const [filtros, setFiltros] = useState({ estado: 'all', texto: '', ini: '', fin: '' });
   const [pagina, setPagina] = useState(1);
   const [aviso, setAviso] = useState(null);
@@ -324,6 +328,59 @@ function Contenido() {
     }
   };
 
+  // Revertir el habilitado del 2do/3er conteo (fichas Pendientes en 2do o 3er conteo), elegidas una por una
+  const seleccionadas = useMemo(() => filtradas.filter((f) => seleccion.has(f.load_code) && esRevertible(f)), [filtradas, seleccion]);
+  const revertiblesPagina = visibles.filter(esRevertible);
+  const todasPaginaMarcadas = revertiblesPagina.length > 0 && revertiblesPagina.every((f) => seleccion.has(f.load_code));
+  const marcar = (code, si) =>
+    setSeleccion((s) => {
+      const n = new Set(s);
+      if (si) n.add(code);
+      else n.delete(code);
+      return n;
+    });
+  const marcarPagina = (si) =>
+    setSeleccion((s) => {
+      const n = new Set(s);
+      revertiblesPagina.forEach((f) => (si ? n.add(f.load_code) : n.delete(f.load_code)));
+      return n;
+    });
+
+  const revertirSeleccionadas = async () => {
+    const lista = seleccionadas;
+    if (!lista.length) return;
+    const detalle = lista
+      .slice(0, 15)
+      .map((f) => `• ${f.order_group}: ${nombreConteo(f.check_status)} → ${nombreConteo(Number(f.check_status) - 1)}`)
+      .join('\n');
+    if (
+      !window.confirm(
+        `¿Revertir el conteo de ${lista.length} ficha(s)?\n\n${detalle}${lista.length > 15 ? `\n… y ${lista.length - 15} más.` : ''}\n\n` +
+          'Cada ficha vuelve al conteo anterior como quedó al cerrarlo (No conforme), como si no se hubiera habilitado.\n' +
+          'Si ya se había contado algo en el conteo que se deshace (ficha liberada), se borra.',
+      )
+    ) return;
+    setHabilitando({ conteo: 'rev', texto: `Revirtiendo 0 / ${lista.length}…` });
+    try {
+      const { ok, errores } = await revertirConteoVarios(
+        lista.map((f) => f.load_code),
+        (n, total) => setHabilitando({ conteo: 'rev', texto: `Revirtiendo ${n} / ${total}…` }),
+      );
+      if (errores.length) {
+        const nombre = Object.fromEntries(lista.map((f) => [f.load_code, f.order_group]));
+        alert(
+          `Se revirtieron ${ok.length} ficha(s). Fallaron ${errores.length}:\n\n` +
+            errores.slice(0, 15).map((e) => `• ${nombre[e.load_code] || e.load_code}: ${e.mensaje}`).join('\n') +
+            (errores.length > 15 ? `\n… y ${errores.length - 15} más.` : ''),
+        );
+      }
+      if (ok.length) setAviso({ tipo: 'ok', texto: `Conteo revertido en ${ok.length} ficha(s): volvieron al conteo anterior.` });
+      setSeleccion(new Set(errores.map((e) => e.load_code)));
+    } finally {
+      setHabilitando(null);
+    }
+  };
+
   const kpiDef = [
     ['all', 'Todas', '#0f4c81', '#e0ecf8', 'Todas'],
     ['1', 'Pendiente', ESTADOS[1].color, ESTADOS[1].fondo, 'Pendiente'],
@@ -331,7 +388,7 @@ function Contenido() {
     ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo, 'No conf.'],
     ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo, 'Conforme'],
   ];
-  const columnas = (usuario.esAdmin ? 13 : 10) + (verAvanceCantidad ? 1 : 0);
+  const columnas = (usuario.esAdmin ? 13 : 10) + (verAvanceCantidad ? 1 : 0) + (puedeHabilitarMasivo ? 1 : 0);
 
   return (
     <div className="cc-page">
@@ -487,6 +544,22 @@ function Contenido() {
                 </button>
               ) : null,
             )}
+          {puedeHabilitarMasivo && seleccionadas.length > 0 && (
+            <>
+              <button
+                type="button"
+                className="cc-btn borde-rojo"
+                onClick={revertirSeleccionadas}
+                disabled={!!habilitando || !online}
+                title="Devuelve las fichas marcadas al conteo anterior, como si no se hubiera habilitado el 2do/3er conteo"
+              >
+                <FaUndo /> {habilitando?.conteo === 'rev' ? habilitando.texto : `Revertir conteo (${seleccionadas.length})`}
+              </button>
+              <button type="button" className="cc-btn borde-gris" onClick={() => setSeleccion(new Set())} disabled={!!habilitando}>
+                Quitar selección
+              </button>
+            </>
+          )}
           {usuario.esAdmin && (
             <button type="button" className="cc-btn primario cc-solo-escritorio" onClick={exportar} disabled={exportando || !online}>
               <FaFileExcel /> {exportando ? 'Exportando…' : 'Exportar filtradas'}
@@ -522,6 +595,18 @@ function Contenido() {
           <table className="cc-tabla">
             <thead>
               <tr>
+                {puedeHabilitarMasivo && (
+                  <th title="Marque fichas Pendientes en 2do/3er conteo para revertirlas al conteo anterior">
+                    <input
+                      type="checkbox"
+                      className="cc-check"
+                      checked={todasPaginaMarcadas}
+                      disabled={!revertiblesPagina.length || !!habilitando}
+                      onChange={(e) => marcarPagina(e.target.checked)}
+                      aria-label="Marcar todas las fichas revertibles de esta página"
+                    />
+                  </th>
+                )}
                 <th>N°</th>
                 <th>Estado</th>
                 <th>Ficha</th>
@@ -559,7 +644,21 @@ function Contenido() {
                 const cant = avanceCantidad(f);
                 const pctCant = cant === null ? null : porcentaje(cant, Number(f.lineas) || 0);
                 return (
-                  <tr key={f.load_code}>
+                  <tr key={f.load_code} className={seleccion.has(f.load_code) && esRevertible(f) ? 'cc-fila-marcada' : ''}>
+                    {puedeHabilitarMasivo && (
+                      <td>
+                        {esRevertible(f) && (
+                          <input
+                            type="checkbox"
+                            className="cc-check"
+                            checked={seleccion.has(f.load_code)}
+                            disabled={!!habilitando}
+                            onChange={(e) => marcar(f.load_code, e.target.checked)}
+                            title={`Marcar para revertir: ${nombreConteo(f.check_status)} → ${nombreConteo(Number(f.check_status) - 1)}`}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td><b>{(pag - 1) * POR_PAGINA + i + 1}</b></td>
                     <td>
                       <EstadoFicha

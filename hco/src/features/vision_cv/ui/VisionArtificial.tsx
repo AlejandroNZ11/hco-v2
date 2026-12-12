@@ -16,11 +16,12 @@ import {
   FaMobileAlt,
   FaRoad,
   FaSyncAlt,
+  FaTruck,
   FaTruckLoading,
   FaUsers,
   FaWalking,
 } from 'react-icons/fa';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useVisionConfig } from '../config/configService';
 import { defaultSiteConfig, newCamera } from '../config/schema';
 import { getDeviceId, requestPersistentStorage } from '../core/db';
@@ -63,6 +64,7 @@ const PHASE_LABEL: Record<string, string> = {
 
 export default function VisionArtificial() {
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const raw = params.get('modulo');
   const moduleId: ModuleId = isModuleId(raw) ? raw : 'epp';
   const def = MODULES[moduleId];
@@ -116,6 +118,11 @@ export default function VisionArtificial() {
             </button>
           );
         })}
+        {/* Pantalla propia (a pantalla completa, con alarma): no es un módulo del motor */}
+        <button type="button" onClick={() => navigate('/vision/conductor')}>
+          <FaTruck />
+          <span>Conductor</span>
+        </button>
       </nav>
 
       <div className="vcv-va-body">

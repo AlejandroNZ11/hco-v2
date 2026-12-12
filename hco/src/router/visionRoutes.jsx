@@ -13,10 +13,14 @@ const VisionCentro = lazy(() => import("../features/vision_cv/ui/VisionCentro.ts
 const VisionArtificial = lazy(() => import("../features/vision_cv/ui/VisionArtificial.tsx"));
 // eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas
 const ConfigVision = lazy(() => import("../features/vision_cv/ui/config/ConfigVision.tsx"));
+// Monitor de conductor (camión/tráiler): sueño y distracción con alarma, a pantalla completa
+// eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas
+const MonitorConductor = lazy(() => import("../features/vision_cv/conductor/MonitorConductor.tsx"));
 
 export const visionRoutes = [
   { path: "vision/ia", element: <LazyRoute><VisionIA /></LazyRoute> },
   { path: "vision/artificial", element: <LazyRoute><VisionArtificial /></LazyRoute> },
   { path: "vision/centro", element: <LazyRoute><VisionCentro /></LazyRoute> },
   { path: "vision/config", element: <LazyRoute><ConfigVision /></LazyRoute> },
+  { path: "vision/conductor", element: <LazyRoute><MonitorConductor /></LazyRoute> },
 ];

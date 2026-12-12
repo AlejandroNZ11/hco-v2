@@ -49,6 +49,8 @@ CameraManager ──► FrameSampler ──► InferenceBackend ──► Module
 | `celular` | ONNX + MediaPipe Hands/Face | `uso_celular` |
 | `fatiga` | MediaPipe Face | `microsueno`, `somnolencia` (PERCLOS), `bostezo`, `fatiga_bostezos`, `cabeceo`, `mirada_desviada`, `operador_ausente` |
 
+**Monitor de conductor** (`conductor/`, ruta `/vision/conductor`): pantalla aparte, no es un módulo del motor. FaceLandmarker con matriz de transformación + blendshapes → `MonitorConductor` (distracción: yaw/pitch + iris; sueño: ojos cerrados, cabeceo, PERCLOS, bostezos) → alarma Web Audio (`alarma.ts`). Umbrales en `localStorage` (`vision-conductor-config`); no registra eventos.
+
 Para agregar un módulo: crear `modules/<id>.ts` que exporte un `VisionModuleDef`, su esquema en `config/schema.ts` y registrarlo en `modules/index.ts`.
 
 ## Contrato FastAPI (futuro)

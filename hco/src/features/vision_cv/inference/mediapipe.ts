@@ -17,10 +17,11 @@ import { boxFromLandmarks } from '../geometry/geometry';
 import type { ModelCatalog } from './catalog';
 
 type Task = 'pose' | 'face' | 'hands';
-const fileset = { wasmLoaderPath, wasmBinaryPath };
+/** WASM servido desde la propia app (también lo usa el monitor de conductor). */
+export const fileset = { wasmLoaderPath, wasmBinaryPath };
 
 let lib: Promise<typeof import('@mediapipe/tasks-vision')> | null = null;
-const loadLib = () => (lib ??= import('@mediapipe/tasks-vision'));
+export const loadLib = () => (lib ??= import('@mediapipe/tasks-vision'));
 
 export class MediaPipeHub {
   private pose: PoseLandmarkerT | null = null;

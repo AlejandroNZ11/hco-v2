@@ -28,6 +28,7 @@ import {
   FaTruckLoading,
   FaBarcode,
   FaBed,
+  FaTruck,
 } from "react-icons/fa";
 
 import "./Menu.css";
@@ -636,6 +637,16 @@ function MenuContenido() {
             buttonText: "Entrar",
             image: "/img/fatiga_operador.png",
             url: "/vision/centro?modulo=fatiga",
+            estado: "Activo",
+          },
+          {
+            title: "Monitor de conductor",
+            description: "Camión o tráiler: alarma fuerte si el conductor se duerme o se distrae.",
+            Icon: FaTruck,
+            accent: "accent-cyan",
+            buttonText: "Entrar",
+            image: "/img/fatiga_operador.png",
+            url: "/vision/conductor",
             estado: "Activo",
           },
           {

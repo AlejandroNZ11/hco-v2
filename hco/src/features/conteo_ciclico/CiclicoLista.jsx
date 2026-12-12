@@ -567,6 +567,10 @@ function Contenido() {
                         onClick={() => abrirConteo(f)}
                         titulo={`${ESTADOS[f.order_status]?.texto || ''}${f.order_status === 2 ? ` · ${f.order_by_nombre || f.order_by}` : ''} — toque para contar`}
                       />
+                      {/* Conteo que toca hacer al tomar la ficha (Pendiente / En progreso) */}
+                      {(f.order_status === 1 || f.order_status === 2) && (
+                        <span className={`cc-estado-conteo c${Number(f.check_status) || 1}`}>{nombreConteo(f.check_status)}</span>
+                      )}
                       {f.order_status === 2 && (
                         <span className={`cc-sub cc-contador ${mia ? 'mia' : ''}`}>
                           <FaLock style={{ fontSize: 8 }} /> {f.order_by_nombre || f.order_by}

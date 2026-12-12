@@ -189,7 +189,7 @@ function Contenido() {
         if (filtros.fin && dia > filtros.fin) return false;
         return true;
       })
-      .sort((a, b) => String(b.registry_date || '').localeCompare(String(a.registry_date || '')) || String(a.order_group).localeCompare(String(b.order_group)));
+      .sort((a, b) => String(b.registry_date || '').localeCompare(String(a.registry_date || '')) || String(a.order_group).localeCompare(String(b.order_group), 'es', { numeric: true }));
   }, [fichas, filtros.texto, filtros.ini, filtros.fin]);
 
   const kpis = useMemo(() => {

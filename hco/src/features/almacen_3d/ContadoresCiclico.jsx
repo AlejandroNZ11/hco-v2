@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { FaHardHat, FaTimes, FaMapMarkerAlt } from 'react-icons/fa';
+import { FaHardHat, FaTimes, FaMapMarkerAlt, FaWindowMinimize, FaChevronLeft } from 'react-icons/fa';
 import { localDb } from '../../services/localDb';
 import { refrescarFichas, registrarCambioRemotoFicha } from '../../services/ciclicoService';
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
@@ -14,6 +14,7 @@ import { obtenerPerfilPorDni } from '../../services/empleadosService';
 // de las fichas sin abrir las líneas (que son solo para administradores).
 
 const MIN_INACTIVO = 10; // sin contar por más de esto → se ve "inactivo"
+const CLAVE_MIN = 'alm_contadores_minimizado';
 
 // Uniforme con el que se dibuja a cada persona en el 3D (empleados.tipo y empleados.rol):
 // blue (o rol USUARIO) → polo rojo · ADMIN → polo plomo · SUPERVISOR → chaleco azul marino ·
@@ -119,11 +120,34 @@ export default function ContadoresCiclico({ validas, onPersonas, onEnfocar, onCe
 
   useEffect(() => () => onPersonas(null), [onPersonas]);
 
+  // Minimizado: el panel queda como una tira angosta para ver el mapa completo (se recuerda)
+  const [minimizado, setMinimizado] = useState(() => localStorage.getItem(CLAVE_MIN) === '1');
+  const cambiarMinimizado = (v) => {
+    setMinimizado(v);
+    localStorage.setItem(CLAVE_MIN, v ? '1' : '0');
+  };
+
+  if (minimizado) {
+    return (
+      <aside className="alm-panel alm-contadores minimizado">
+        <button type="button" className="alm-contadores-abrir" onClick={() => cambiarMinimizado(false)} title="Mostrar quién está contando">
+          <FaChevronLeft />
+          <FaHardHat />
+          <b>{enMapa.length}</b>
+          <span>Contando ahora</span>
+        </button>
+      </aside>
+    );
+  }
+
   return (
     <aside className="alm-panel alm-contadores">
       <div className="alm-panel-cab">
         <h3><FaHardHat /> Contando ahora · {enMapa.length}</h3>
-        <button type="button" onClick={onCerrar} title="Cerrar actividad"><FaTimes /></button>
+        <span className="alm-panel-acciones">
+          <button type="button" onClick={() => cambiarMinimizado(true)} title="Minimizar para ver el mapa"><FaWindowMinimize /></button>
+          <button type="button" onClick={onCerrar} title="Cerrar actividad"><FaTimes /></button>
+        </span>
       </div>
       <div className="alm-contadores-estado">
         <IndicadorEnVivo estado={estadoRt} />

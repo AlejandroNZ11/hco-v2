@@ -97,7 +97,7 @@ export function lineaConciliacion(l, ficha) {
 }
 
 export const ordenarLineas = (lista) =>
-  lista.sort((a, b) => a.dia.localeCompare(b.dia) || String(a.order_group).localeCompare(String(b.order_group)) || a.id - b.id);
+  lista.sort((a, b) => a.dia.localeCompare(b.dia) || String(a.order_group).localeCompare(String(b.order_group), 'es', { numeric: true }) || a.id - b.id);
 
 /**
  * Fichas registradas entre ini y fin (AAAA-MM-DD, días locales) y todas sus líneas ya

@@ -219,6 +219,22 @@
 /* ---------- Panel de contadores ---------- */
 .alm-contadores h3 { display: flex; align-items: center; gap: 6px; }
 .alm-contadores h3 svg { color: #dc2626; }
+.alm-panel-acciones { display: flex; align-items: center; gap: 2px; }
+.alm-panel-acciones button { padding: 4px 6px; border-radius: 6px; }
+.alm-panel-acciones button:hover { background: #f1f5f9; color: var(--alm-text); }
+/* Panel minimizado: tira angosta vertical para dejar el mapa casi completo */
+.alm-contadores.minimizado { width: 44px; padding: 0; overflow: hidden; }
+.alm-contadores-abrir { width: 100%; height: 100%; min-height: 180px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 0; border: 0; background: transparent; cursor: pointer; color: var(--alm-text); font: inherit; }
+.alm-contadores-abrir:hover { background: #f0fdf4; }
+.alm-contadores-abrir > svg:nth-child(2) { color: #dc2626; font-size: 1.1rem; }
+.alm-contadores-abrir b { font-size: 0.9rem; }
+.alm-contadores-abrir span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 0.8rem; font-weight: 600; color: var(--alm-muted); white-space: nowrap; }
+@media (max-width: 900px) {
+  .alm-contadores.minimizado { width: 100%; }
+  .alm-contadores-abrir { min-height: 0; flex-direction: row; justify-content: center; padding: 8px 12px; }
+  .alm-contadores-abrir span { writing-mode: horizontal-tb; transform: none; }
+  .alm-contadores-abrir > svg:first-child { transform: rotate(-90deg); }
+}
 .alm-contadores-estado { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: #64748b; margin: 4px 0 10px; }
 .alm-contadores-sub { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: #64748b; }
 .alm-contadores-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

@@ -1272,6 +1272,8 @@ export async function habilitarSiguienteConteoVarios(loadCodes, onProgreso) {
   return { ok, errores };
 }
 export const reiniciarFicha = (code) => accionAdmin('ciclico_reiniciar', code);
+/** Borra solo el conteo vigente (1, 2 o 3): la ficha queda Pendiente en ese mismo conteo. */
+export const borrarConteo = (code, conteo) => accionAdmin('ciclico_borrar_conteo', code, { p_conteo: conteo });
 export const eliminarFicha = async (code) => {
   const res = await accionAdmin('ciclico_eliminar', code);
   await localDb.ciclico_fichas.delete(code);

@@ -9,6 +9,7 @@ import {
   liberarFicha,
   habilitarSiguienteConteo,
   reiniciarFicha,
+  borrarConteo,
   eliminarFicha,
   actualizarSistema,
   exportarFichas,
@@ -184,6 +185,24 @@ function Contenido() {
     ejecutar('Reiniciando…', () => reiniciarFicha(loadCode), 'Ficha reiniciada.');
   };
 
+  // Borra solo el conteo vigente: la ficha queda Pendiente en ese mismo conteo
+  const borrarConteoN = (n) => {
+    const nombre = nombreConteo(n);
+    const filas = lineas.filter((l) => l.check_status === n);
+    const contadas = filas.filter((l) => l[`check${n}_qty`] !== null && l[`check${n}_qty`] !== undefined).length;
+    const nuevas = filas.filter((l) => l.line_status === 'N' && (n === 1 || l[`check${n - 1}_qty`] === null || l[`check${n - 1}_qty`] === undefined)).length;
+    const msg =
+      `Se BORRARÁ lo contado en el ${nombre} (${contadas} línea(s) con cantidad` +
+      (nuevas ? ` y ${nuevas} línea(s) N agregadas en este conteo` : '') +
+      `).\nLa ficha queda Pendiente en el ${nombre} para contarla de nuevo.` +
+      (n > 1 ? `\nLos conteos anteriores no se tocan.` : '\nTambién se borran los comentarios.') +
+      (ficha.order_status === 2 ? `\n\n⚠ Está EN PROGRESO por ${ficha.order_by_nombre || ficha.order_by}: lo que envíe después será rechazado.` : '') +
+      '\n\nEscriba BORRAR para confirmar:';
+    const t = window.prompt(msg);
+    if (String(t || '').trim().toUpperCase() !== 'BORRAR') return;
+    ejecutar('Borrando conteo…', () => borrarConteo(loadCode, n), `${nombre} borrado. La ficha quedó Pendiente.`);
+  };
+
   const eliminar = async () => {
     const t = window.prompt(`Se ELIMINARÁ la ficha "${ficha.order_group}" con sus ${lineas.length} línea(s). No se puede deshacer.\n\nEscriba ELIMINAR para confirmar:`);
     if (String(t || '').trim().toUpperCase() !== 'ELIMINAR') return;
@@ -322,6 +341,22 @@ function Contenido() {
           <section className="cc-card" key={c.n} style={{ padding: 0, overflow: 'hidden' }}>
             <div className="cc-conteo-head">
               <span><FaBinoculars /> Conteo N° {c.n}</span>
+              {/* Solo se borra el conteo vigente; los anteriores quedan bloqueados */}
+              <button
+                type="button"
+                className={`cc-btn-borrar-conteo ${c.n === ficha.check_status ? 'activo' : ''}`}
+                onClick={() => borrarConteoN(c.n)}
+                disabled={b || c.n !== ficha.check_status}
+                title={
+                  c.n === ficha.check_status
+                    ? `Borra lo contado en el ${nombreConteo(c.n)} y deja la ficha Pendiente en ese conteo`
+                    : c.n < ficha.check_status
+                      ? `La ficha ya está en el ${nombreConteo(ficha.check_status)}: solo se puede borrar ese conteo`
+                      : 'Este conteo todavía no se habilitó'
+                }
+              >
+                Borrar {nombreConteo(c.n)}
+              </button>
               <span>{c.filas.length} línea(s)</span>
             </div>
             <div style={{ padding: '6px 12px 12px' }}>

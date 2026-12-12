@@ -822,6 +822,70 @@ begin
 end;
 $$;
 
+-- Corrige la cantidad del último conteo (solo SUPERADMIN, ficha cerrada). p_cambios: [{ id: uuid, qty: "12" }]
+create or replace function public.ciclico_editar_conteo(p_load_code text, p_conteo int, p_cambios jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  u        record;
+  f        public.ciclico_fichas%rowtype;
+  v_rol    text;
+  v_n      int;
+  v_estado smallint;
+begin
+  select * into u from public.ciclico_usuario();
+  select regexp_replace(upper(coalesce(e.rol, '')), '[\s_-]', '', 'g') into v_rol
+    from public.empleados e where e.id = auth.uid();
+  if v_rol is distinct from 'SUPERADMIN' then
+    raise exception 'Solo un SUPERADMIN puede editar las cantidades de un conteo.';
+  end if;
+
+  select * into f from public.ciclico_fichas where load_code = p_load_code for update;
+  if not found then raise exception 'Ficha no encontrada.'; end if;
+  if p_conteo is distinct from f.check_status::int then
+    raise exception 'Solo se puede editar el último conteo de la ficha (el conteo N° %).', f.check_status;
+  end if;
+  if f.order_status not in (3, 4) then
+    raise exception 'Solo se edita con la ficha cerrada (No conforme o Conforme). Ahora está Pendiente o En progreso.';
+  end if;
+
+  with c as (
+    select (x->>'id')::uuid as id, public.ciclico_num(x->>'qty') as qty
+    from jsonb_array_elements(coalesce(p_cambios, '[]'::jsonb)) x
+  )
+  update public.ciclico_lineas l set
+    check1_qty  = case when p_conteo = 1 then c.qty else l.check1_qty end,
+    date_time_1 = case when p_conteo = 1 then now() else l.date_time_1 end,
+    check2_qty  = case when p_conteo = 2 then c.qty else l.check2_qty end,
+    date_time_2 = case when p_conteo = 2 then now() else l.date_time_2 end,
+    check3_qty  = case when p_conteo = 3 then c.qty else l.check3_qty end,
+    date_time_3 = case when p_conteo = 3 then now() else l.date_time_3 end,
+    ubic_status = case
+                    when c.qty = coalesce(l.sku_qty, 0) then 'ok'
+                    when c.qty > coalesce(l.sku_qty, 0) then 'sob'
+                    else 'fal'
+                  end
+  from c
+  where l.uuid = c.id and l.load_code = p_load_code and l.check_status = p_conteo and c.qty is not null;
+  get diagnostics v_n = row_count;
+
+  -- Mismo criterio que al finalizar el conteo: diferencias en las líneas de ese conteo → No conforme
+  v_estado := case when exists (
+    select 1 from public.ciclico_lineas
+    where load_code = p_load_code and check_status = p_conteo and ubic_status in ('fal', 'sob')
+  ) then 3 else 4 end;
+  if v_estado <> f.order_status then
+    update public.ciclico_fichas set order_status = v_estado where load_code = p_load_code;
+    update public.ciclico_lineas set order_status = v_estado where load_code = p_load_code;
+  end if;
+
+  return jsonb_build_object('ok', true, 'actualizadas', v_n, 'estado', v_estado);
+end;
+$$;
+
 create or replace function public.ciclico_eliminar(p_load_code text)
 returns jsonb
 language plpgsql
@@ -901,7 +965,7 @@ begin
     'ciclico_cargar_maestro(jsonb)', 'ciclico_tomar_ficha(text)',
     'ciclico_guardar_avance(text, int, jsonb, boolean, text)', 'ciclico_agregar_linea(uuid, text, int, jsonb, text)',
     'ciclico_liberar_ficha(text)', 'ciclico_habilitar_siguiente(text)', 'ciclico_reiniciar(text)',
-    'ciclico_eliminar(text)', 'ciclico_actualizar_sistema(text, jsonb)', 'ciclico_borrar_conteo(text, int)'
+    'ciclico_eliminar(text)', 'ciclico_actualizar_sistema(text, jsonb)', 'ciclico_borrar_conteo(text, int)', 'ciclico_editar_conteo(text, int, jsonb)'
   ] loop
     execute format('revoke all on function public.%s from public, anon', fn);
     execute format('grant execute on function public.%s to authenticated', fn);

@@ -10,6 +10,7 @@ import {
   habilitarSiguienteConteo,
   reiniciarFicha,
   borrarConteo,
+  editarConteo,
   eliminarFicha,
   actualizarSistema,
   exportarFichas,
@@ -51,13 +52,16 @@ function Contenido() {
   const [error, setError] = useState('');
   const [editando, setEditando] = useState(false);
   const [sistemaEdit, setSistemaEdit] = useState({}); // uuid → texto
+  const [editandoConteo, setEditandoConteo] = useState(false); // SUPERADMIN corrige el último conteo
+  const [conteoEdit, setConteoEdit] = useState({}); // uuid → texto
   const [ocupado, setOcupado] = useState('');
   const [aviso, setAviso] = useState(null);
   const recarga = useRef(null);
   const editandoRef = useRef(false);
   useEffect(() => {
-    editandoRef.current = editando;
-  }, [editando]);
+    editandoRef.current = editando || editandoConteo;
+  }, [editando, editandoConteo]);
+  const esSuperadmin = usuario.rol === 'SUPERADMIN';
 
   const cargar = useCallback(async () => {
     try {
@@ -168,6 +172,59 @@ function Contenido() {
     }
   };
 
+  // Editar último conteo (solo SUPERADMIN): cantidades de las líneas del conteo vigente, con la ficha cerrada
+  const conteoUlt = Number(ficha.check_status) || 1;
+  const fichaCerradaEdit = ficha.order_status === 3 || ficha.order_status === 4;
+  const lineasConteoUlt = lineas.filter((l) => Number(l.check_status) === conteoUlt);
+
+  const iniciarEdicionConteo = () => {
+    if (editandoConteo) {
+      setEditandoConteo(false);
+      setConteoEdit({});
+      return;
+    }
+    const campo = `check${conteoUlt}_qty`;
+    setConteoEdit(Object.fromEntries(lineasConteoUlt.map((l) => [l.uuid, l[campo] === null || l[campo] === undefined ? '' : String(l[campo])])));
+    setEditandoConteo(true);
+  };
+
+  const guardarConteo = async () => {
+    const campo = `check${conteoUlt}_qty`;
+    const cambios = [];
+    for (const l of lineasConteoUlt) {
+      const v = validarCantidad(conteoEdit[l.uuid] ?? '');
+      if (!v.ok || v.valor === '') {
+        alert(`Línea ${l.ubic_code} · ${l.sku_code}: ${v.ok ? 'falta la cantidad contada' : v.mensaje}.`);
+        return;
+      }
+      if (num(v.valor) !== num(l[campo])) cambios.push({ id: l.uuid, qty: v.valor, antes: num(l[campo]), l });
+    }
+    if (!cambios.length) {
+      setEditandoConteo(false);
+      return;
+    }
+    const detalle = cambios
+      .slice(0, 10)
+      .map((c) => `• ${c.l.ubic_code} · ${c.l.sku_code}${c.l.sku_lote ? ` · ${c.l.sku_lote}` : ''}: ${fmt(c.antes)} → ${fmt(num(c.qty))}`)
+      .join('\n');
+    if (
+      !window.confirm(
+        `Se corregirá la cantidad del ${nombreConteo(conteoUlt)} en ${cambios.length} línea(s):\n\n${detalle}` +
+          (cambios.length > 10 ? `\n… y ${cambios.length - 10} más.` : '') +
+          '\n\nSe recalculará el estado de las líneas y de la ficha. ¿Continuar?',
+      )
+    ) return;
+    const r = await ejecutar(
+      'Guardando conteo…',
+      () => editarConteo(loadCode, conteoUlt, cambios.map(({ id, qty }) => ({ id, qty }))),
+      (x) => `${nombreConteo(conteoUlt)} corregido en ${x?.actualizadas ?? cambios.length} línea(s).`,
+    );
+    if (r) {
+      setEditandoConteo(false);
+      setConteoEdit({});
+    }
+  };
+
   const liberar = () =>
     window.confirm(`¿Liberar la ficha? Quedará Pendiente y otra persona podrá continuarla.\nSe conserva lo que ${ficha.order_by_nombre || 'el contador'} ya registró.\n\nSi esa persona sigue contando sin internet, sus envíos serán rechazados.`) &&
     ejecutar('Liberando…', () => liberarFicha(loadCode), 'Ficha liberada.');
@@ -240,11 +297,27 @@ function Contenido() {
         <div className="cc-acciones cc-hero-detalle-acciones">
           <button type="button" className="cc-btn secundario" onClick={cargar} disabled={b}><FaSyncAlt /> Actualizar</button>
           {lineasN.length > 0 && (
-            <button type="button" className={`cc-btn ${editando ? 'borde-gris' : 'primario'}`} onClick={iniciarEdicion} disabled={b}>
+            <button type="button" className={`cc-btn ${editando ? 'borde-gris' : 'primario'}`} onClick={iniciarEdicion} disabled={b || editandoConteo}>
               {editando ? <><FaLock /> Cancelar edición</> : <><FaPen /> Editar sistema (líneas N)</>}
             </button>
           )}
           {editando && <button type="button" className="cc-btn verde" onClick={guardarSistema} disabled={b}><FaSave /> Guardar cambios</button>}
+          {esSuperadmin && (
+            <button
+              type="button"
+              className={`cc-btn ${editandoConteo ? 'borde-gris' : 'morado'}`}
+              onClick={iniciarEdicionConteo}
+              disabled={b || editando || (!editandoConteo && (!fichaCerradaEdit || !lineasConteoUlt.length))}
+              title={
+                fichaCerradaEdit
+                  ? `Corregir las cantidades del ${nombreConteo(conteoUlt)} (último conteo de la ficha)`
+                  : 'Solo con la ficha cerrada (No conforme o Conforme): nadie debe estar contándola'
+              }
+            >
+              {editandoConteo ? <><FaLock /> Cancelar edición</> : <><FaPen /> Editar último conteo ({nombreConteo(conteoUlt)})</>}
+            </button>
+          )}
+          {editandoConteo && <button type="button" className="cc-btn verde" onClick={guardarConteo} disabled={b}><FaSave /> Guardar conteo</button>}
           {ficha.order_status === 2 && <button type="button" className="cc-btn borde-ambar" onClick={liberar} disabled={b}><FaUnlock /> Liberar ficha</button>}
           {ficha.order_status === 3 && ficha.check_status < 3 && (
             <button type="button" className="cc-btn ambar" onClick={habilitar} disabled={b}><FaBinoculars /> Habilitar {nombreConteo(ficha.check_status + 1)}</button>
@@ -257,6 +330,11 @@ function Contenido() {
 
       {aviso && <div className={`cc-aviso ${aviso.tipo}`}>{aviso.texto}</div>}
       {editando && <div className="cc-aviso info">Solo se edita la cantidad del sistema de las líneas agregadas en el conteo (N, en amarillo). El estado se recalcula al guardar.</div>}
+      {editandoConteo && (
+        <div className="cc-aviso info">
+          Editando el <b>{nombreConteo(conteoUlt)}</b>: corrija la cantidad en la columna {nombreConteo(conteoUlt).replace(' conteo', '')} (en morado). Los conteos anteriores no se tocan. El estado de las líneas y de la ficha se recalcula al guardar.
+        </div>
+      )}
 
       <section className="cc-card">
         <div className="cc-info-grid">
@@ -319,7 +397,16 @@ function Contenido() {
                       const q = num(l[`check${n}_qty`]);
                       return (
                         <td key={n} title={l[`date_time_${n}`] ? `${l[`check${n}_by`] || ''} · ${formatearFechaHora(l[`date_time_${n}`])}` : ''}>
-                          {q === null ? '' : <span className="cc-qty-cell" style={colorComparacion(sis, q)}>{fmt(q)}</span>}
+                          {editandoConteo && n === conteoUlt && Number(l.check_status) === conteoUlt ? (
+                            <input
+                              className="cc-input-sistema cc-input-conteo"
+                              inputMode="decimal"
+                              value={conteoEdit[l.uuid] ?? ''}
+                              onChange={(e) => setConteoEdit((s) => ({ ...s, [l.uuid]: e.target.value.replace(/[^0-9.,]/g, '') }))}
+                            />
+                          ) : q === null ? '' : (
+                            <span className="cc-qty-cell" style={colorComparacion(sis, q)}>{fmt(q)}</span>
+                          )}
                         </td>
                       );
                     })}
@@ -346,7 +433,7 @@ function Contenido() {
                 type="button"
                 className={`cc-btn-borrar-conteo ${c.n === ficha.check_status ? 'activo' : ''}`}
                 onClick={() => borrarConteoN(c.n)}
-                disabled={b || c.n !== ficha.check_status}
+                disabled={b || editandoConteo || c.n !== ficha.check_status}
                 title={
                   c.n === ficha.check_status
                     ? `Borra lo contado en el ${nombreConteo(c.n)} y deja la ficha Pendiente en ese conteo`

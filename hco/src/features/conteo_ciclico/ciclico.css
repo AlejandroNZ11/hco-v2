@@ -490,6 +490,10 @@
   .cc-qty-cell { font-weight: 800; border-radius: 6px; padding: 2px 8px; display: inline-block; min-width: 44px; }
   .cc-input-sistema { width: 90px; height: 30px; border-radius: 6px; border: 2px solid #f59e0b; background: #fffbeb; text-align: center; font-weight: 800; }
   .cc-input-sistema:disabled { border-color: transparent; background: transparent; color: #0f172a; }
+  /* Edición del último conteo (SUPERADMIN) */
+  .cc-input-sistema.cc-input-conteo { width: 74px; border-color: #7c3aed; background: #f5f3ff; }
+  .cc-btn.morado { background: #7c3aed; color: #fff; }
+  .cc-btn.morado:hover:not(:disabled) { background: #6d28d9; }
 
   /* Modal
      - z-index 10000: sobre la cabecera fija de la app (9999); la cámara del escáner (10500) queda encima.

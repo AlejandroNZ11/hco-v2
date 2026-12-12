@@ -26,6 +26,9 @@ import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import './ciclico.css';
 
 const POR_PAGINA = 50;
+const FILTROS_INICIALES = { estado: 'all', conteo: 'all', texto: '', ini: '', fin: '' };
+/** Minúsculas y sin tildes, para buscar "Angel" y encontrar "Ángel". */
+const normalizarTexto = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 // Respaldo de lo contado que el servidor no aceptó: CSV que abre en Excel
 function descargarRespaldo(r) {
@@ -146,7 +149,7 @@ function Contenido() {
   const [exportando, setExportando] = useState(false);
   const [habilitando, setHabilitando] = useState(null); // { conteo, texto } mientras corre el habilitado/revertido masivo
   const [seleccion, setSeleccion] = useState(() => new Set()); // load_code de fichas marcadas para revertir
-  const [filtros, setFiltros] = useState({ estado: 'all', texto: '', ini: '', fin: '' });
+  const [filtros, setFiltros] = useState(FILTROS_INICIALES);
   const [pagina, setPagina] = useState(1);
   const [aviso, setAviso] = useState(null);
 
@@ -184,19 +187,24 @@ function Contenido() {
     setPagina(1);
   };
 
-  // Filtro por texto y fechas (los KPI se calculan sobre esto, antes del filtro de estado)
+  // Filtro por texto, conteo y fechas (los KPI se calculan sobre esto, antes del filtro de estado).
+  // El texto busca en la ficha y en quien la cuenta ahora o la contó en el 1er, 2do o 3er conteo.
   const base = useMemo(() => {
-    const q = filtros.texto.trim().toLowerCase();
+    const q = normalizarTexto(filtros.texto.trim());
     return [...(fichas || [])]
       .filter((f) => {
-        if (q && !`${f.order_group} ${f.load_code} ${f.order_by_nombre || ''}`.toLowerCase().includes(q)) return false;
+        if (filtros.conteo !== 'all' && String(Number(f.check_status) || 1) !== filtros.conteo) return false;
+        if (q) {
+          const donde = [f.order_group, f.load_code, f.order_by_nombre, f.check1_fin_by, f.check2_fin_by, f.check3_fin_by].join(' ');
+          if (!normalizarTexto(donde).includes(q)) return false;
+        }
         const dia = fechaDia(f.registry_date);
         if (filtros.ini && dia < filtros.ini) return false;
         if (filtros.fin && dia > filtros.fin) return false;
         return true;
       })
       .sort((a, b) => String(b.registry_date || '').localeCompare(String(a.registry_date || '')) || String(a.order_group).localeCompare(String(b.order_group), 'es', { numeric: true }));
-  }, [fichas, filtros.texto, filtros.ini, filtros.fin]);
+  }, [fichas, filtros.texto, filtros.conteo, filtros.ini, filtros.fin]);
 
   const kpis = useMemo(() => {
     const c = { all: base.length, 1: 0, 2: 0, 3: 0, 4: 0 };
@@ -502,7 +510,7 @@ function Contenido() {
         <div className="cc-filtros">
           <div className="cc-campo">
             <label>Buscar</label>
-            <input type="text" placeholder="Nombre o código de ficha, contador…" value={filtros.texto} onChange={(e) => cambiar('texto', e.target.value)} />
+            <input type="text" placeholder="Ficha, código o contador (1er, 2do o 3er conteo)…" value={filtros.texto} onChange={(e) => cambiar('texto', e.target.value)} />
           </div>
           <div className="cc-campo cc-solo-escritorio">
             <label>Estado</label>
@@ -510,6 +518,15 @@ function Contenido() {
               <option value="all">Todos</option>
               {[1, 2, 3, 4].map((n) => (
                 <option key={n} value={String(n)}>{ESTADOS[n].texto}</option>
+              ))}
+            </select>
+          </div>
+          <div className="cc-campo">
+            <label>Conteo</label>
+            <select value={filtros.conteo} onChange={(e) => cambiar('conteo', e.target.value)} title="Conteo en el que está la ficha">
+              <option value="all">Todos los conteos</option>
+              {[1, 2, 3].map((n) => (
+                <option key={n} value={String(n)}>{nombreConteo(n)}</option>
               ))}
             </select>
           </div>
@@ -570,7 +587,7 @@ function Contenido() {
           <button type="button" className="cc-btn secundario cc-solo-escritorio" onClick={() => refrescar(true)} disabled={!online || actualizando}>
             <FaSyncAlt /> Actualizar
           </button>
-          <button type="button" className="cc-btn secundario" onClick={() => { setFiltros({ estado: 'all', texto: '', ini: '', fin: '' }); setPagina(1); }}>
+          <button type="button" className="cc-btn secundario" onClick={() => { setFiltros(FILTROS_INICIALES); setPagina(1); }}>
             Limpiar filtros
           </button>
         </div>

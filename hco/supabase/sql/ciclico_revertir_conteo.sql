@@ -4,6 +4,7 @@
 --
 -- ciclico_revertir_conteo(load_code): deshace "Habilitar 2do/3er conteo" hecho por error.
 -- La ficha vuelve al conteo anterior tal como quedó al cerrarlo (No conforme).
+--   · Solo SUPERADMIN (se valida aquí, en el servidor).
 --   · Solo con la ficha Pendiente en el 2do o 3er conteo (nadie la está contando).
 --   · Las líneas que se iban a recontar vuelven al conteo anterior con su estado (fal/sob).
 --   · Si ya se había contado algo en ese conteo (ficha liberada), se borra.
@@ -26,9 +27,14 @@ declare
   v_contadas int;
   v_quitadas int;
   v_estado   smallint;
+  v_rol      text;
 begin
   select * into u from public.ciclico_usuario();
-  if not u.admin then raise exception 'Solo un administrador puede revertir conteos.'; end if;
+  select regexp_replace(upper(coalesce(e.rol, '')), '[\s_-]', '', 'g') into v_rol
+    from public.empleados e where e.id = auth.uid();
+  if v_rol is distinct from 'SUPERADMIN' then
+    raise exception 'Solo un SUPERADMIN puede revertir conteos.';
+  end if;
   select * into f from public.ciclico_fichas where load_code = p_load_code for update;
   if not found then raise exception 'Ficha no encontrada.'; end if;
   if f.check_status <= 1 then

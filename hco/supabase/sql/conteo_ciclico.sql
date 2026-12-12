@@ -958,9 +958,14 @@ declare
   v_contadas int;
   v_quitadas int;
   v_estado   smallint;
+  v_rol      text;
 begin
   select * into u from public.ciclico_usuario();
-  if not u.admin then raise exception 'Solo un administrador puede revertir conteos.'; end if;
+  select regexp_replace(upper(coalesce(e.rol, '')), '[\s_-]', '', 'g') into v_rol
+    from public.empleados e where e.id = auth.uid();
+  if v_rol is distinct from 'SUPERADMIN' then
+    raise exception 'Solo un SUPERADMIN puede revertir conteos.';
+  end if;
   select * into f from public.ciclico_fichas where load_code = p_load_code for update;
   if not found then raise exception 'Ficha no encontrada.'; end if;
   if f.check_status <= 1 then

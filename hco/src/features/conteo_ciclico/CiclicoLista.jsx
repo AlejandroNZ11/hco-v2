@@ -239,6 +239,8 @@ function Contenido() {
   const verAvanceCantidad = ['SUPERADMIN', 'SUPERVISOR'].includes(usuario.rol);
   // Habilitar el 2do / 3er conteo de todas las filtradas a la vez: solo supervisores y superadmin
   const puedeHabilitarMasivo = ['SUPERADMIN', 'SUPERVISOR'].includes(usuario.rol);
+  // Revertir el habilitado del 2do/3er conteo: solo superadmin
+  const puedeRevertir = usuario.rol === 'SUPERADMIN';
 
   const filtradas = useMemo(
     () => (filtros.estado === 'all' ? base : base.filter((f) => String(f.order_status) === filtros.estado)),
@@ -388,7 +390,7 @@ function Contenido() {
     ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo, 'No conf.'],
     ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo, 'Conforme'],
   ];
-  const columnas = (usuario.esAdmin ? 13 : 10) + (verAvanceCantidad ? 1 : 0) + (puedeHabilitarMasivo ? 1 : 0);
+  const columnas = (usuario.esAdmin ? 13 : 10) + (verAvanceCantidad ? 1 : 0) + (puedeRevertir ? 1 : 0);
 
   return (
     <div className="cc-page">
@@ -544,7 +546,7 @@ function Contenido() {
                 </button>
               ) : null,
             )}
-          {puedeHabilitarMasivo && seleccionadas.length > 0 && (
+          {puedeRevertir && seleccionadas.length > 0 && (
             <>
               <button
                 type="button"
@@ -595,7 +597,7 @@ function Contenido() {
           <table className="cc-tabla">
             <thead>
               <tr>
-                {puedeHabilitarMasivo && (
+                {puedeRevertir && (
                   <th title="Marque fichas Pendientes en 2do/3er conteo para revertirlas al conteo anterior">
                     <input
                       type="checkbox"
@@ -645,7 +647,7 @@ function Contenido() {
                 const pctCant = cant === null ? null : porcentaje(cant, Number(f.lineas) || 0);
                 return (
                   <tr key={f.load_code} className={seleccion.has(f.load_code) && esRevertible(f) ? 'cc-fila-marcada' : ''}>
-                    {puedeHabilitarMasivo && (
+                    {puedeRevertir && (
                       <td>
                         {esRevertible(f) && (
                           <input

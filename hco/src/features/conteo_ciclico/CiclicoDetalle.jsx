@@ -64,7 +64,6 @@ function Contenido() {
     editandoRef.current = editando || editandoConteo;
   }, [editando, editandoConteo]);
   const esSuperadmin = usuario.rol === 'SUPERADMIN';
-  const esSupervisorOMas = esSuperadmin || usuario.rol === 'SUPERVISOR';
 
   const cargar = useCallback(async () => {
     try {
@@ -244,7 +243,7 @@ function Contenido() {
   const puedeQuitarN = esSuperadmin && ficha.order_status !== 2;
 
   // Deshace "Habilitar 2do/3er conteo": la ficha Pendiente vuelve al conteo anterior (No conforme)
-  const puedeRevertir = esSupervisorOMas && ficha.order_status === 1 && Number(ficha.check_status) > 1;
+  const puedeRevertir = esSuperadmin && ficha.order_status === 1 && Number(ficha.check_status) > 1;
   const revertir = () => {
     const actual = nombreConteo(ficha.check_status);
     const anterior = nombreConteo(Number(ficha.check_status) - 1);

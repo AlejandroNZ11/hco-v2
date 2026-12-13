@@ -1283,6 +1283,20 @@ export const borrarConteo = (code, conteo) => accionAdmin('ciclico_borrar_conteo
 export const editarConteo = (code, conteo, cambios) => accionAdmin('ciclico_editar_conteo', code, { p_conteo: conteo, p_cambios: cambios });
 /** Elimina una línea N agregada por error (solo SUPERADMIN, ficha no En progreso). */
 export const eliminarLineaN = (code, uuid) => accionAdmin('ciclico_eliminar_linea', code, { p_uuid: uuid });
+/** Agrega una línea N que no agregaron, en el último conteo (solo SUPERADMIN, ficha cerrada). */
+export const agregarLineaAdmin = (code, datos) =>
+  accionAdmin('ciclico_agregar_linea_admin', code, {
+    p_datos: {
+      ubicacion: texto(datos.ubicacion).toUpperCase(),
+      codigo: texto(datos.codigo).toUpperCase(),
+      descripcion: texto(datos.descripcion),
+      lote: texto(datos.lote).toUpperCase() || '-',
+      fecha_vencimiento: texto(datos.fechaVencimiento),
+      um: texto(datos.um).toUpperCase(),
+      factor: texto(datos.factor),
+      cantidad: texto(datos.cantidad),
+    },
+  });
 export const eliminarFicha = async (code) => {
   const res = await accionAdmin('ciclico_eliminar', code);
   await localDb.ciclico_fichas.delete(code);

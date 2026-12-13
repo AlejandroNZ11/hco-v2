@@ -106,7 +106,7 @@ async function paginado(consulta) {
 
 const COLUMNAS_LINEA =
   'uuid, id, load_code, order_group, line_status, ubic_code, sku_code, sku_desc, sku_lote, sku_fech_vencimiento, ' +
-  'sku_um, sku_fac, sku_qty, check1_qty, check2_qty, check3_qty';
+  'sku_um, sku_fac, sku_qty, check1_qty, check2_qty, check3_qty, check_coment';
 
 /** Línea de ficha → fila de la conciliación WMS (conteo vigente, diferencia y estado). */
 export function lineaConciliacion(l, ficha) {
@@ -126,6 +126,7 @@ export function lineaConciliacion(l, ficha) {
     sku_fech_vencimiento: l.sku_fech_vencimiento,
     sku_um: l.sku_um,
     sku_fac: l.sku_fac,
+    coment: l.check_coment || '',
     dia: diaLocal(ficha?.registry_date),
     sistema,
     conteo: cantidad,
@@ -617,13 +618,13 @@ const NOMBRE_CONTEO = { 1: '1er conteo', 2: '2do conteo', 3: '3er conteo' };
 export async function exportarConciliacionWms(filas, ini, fin) {
   const XLSX = await import('xlsx');
   const hoja = XLSX.utils.aoa_to_sheet([
-    ['N°', 'Fecha', 'Ficha', 'Ubicación', 'Código', 'Descripción', 'Lote', 'F. Venc.', 'UM', 'Factor', 'Sistema WMS', 'Conteo HCO', 'Conteo', 'Dif.', 'Est.'],
+    ['N°', 'Fecha', 'Ficha', 'Ubicación', 'Código', 'Descripción', 'Lote', 'F. Venc.', 'UM', 'Factor', 'Sistema WMS', 'Conteo HCO', 'Conteo', 'Dif.', 'Est.', 'Comentario'],
     ...filas.map((l, i) => [
       i + 1, diaCorto(l.dia), l.order_group, l.ubic_code, l.sku_code, l.sku_desc, l.sku_lote, l.sku_fech_vencimiento, l.sku_um, num(l.sku_fac),
-      l.sistema, l.conteo, NOMBRE_CONTEO[l.conteoN] || '', l.dif, ESTADO_CONCILIACION[l.estado].texto,
+      l.sistema, l.conteo, NOMBRE_CONTEO[l.conteoN] || '', l.dif, ESTADO_CONCILIACION[l.estado].texto, l.coment || '',
     ]),
   ]);
-  hoja['!cols'] = [6, 11, 26, 12, 14, 40, 12, 11, 7, 7, 12, 12, 12, 9, 11].map((wch) => ({ wch }));
+  hoja['!cols'] = [6, 11, 26, 12, 14, 40, 12, 11, 7, 7, 12, 12, 12, 9, 11, 40].map((wch) => ({ wch }));
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Conciliación WMS');
   XLSX.writeFile(libro, `Conciliacion_WMS_${ini}_${fin}.xlsx`);

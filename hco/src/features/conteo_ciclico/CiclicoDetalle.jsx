@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
-import { FaArrowLeft, FaPen, FaLock, FaSave, FaUnlock, FaBinoculars, FaUndo, FaTrashAlt, FaFileExcel, FaSyncAlt } from 'react-icons/fa';
+import { FaArrowLeft, FaPen, FaLock, FaSave, FaUnlock, FaBinoculars, FaUndo, FaTrashAlt, FaFileExcel, FaSyncAlt, FaPlusCircle } from 'react-icons/fa';
 import {
   ESTADO_LINEA,
   nombreConteo,
@@ -12,6 +12,7 @@ import {
   borrarConteo,
   editarConteo,
   eliminarLineaN,
+  agregarLineaAdmin,
   revertirConteo,
   eliminarFicha,
   actualizarSistema,
@@ -22,6 +23,7 @@ import {
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
 import { EstadoFicha } from './CiclicoLista';
+import ModalAgregarLinea from './ModalAgregarLinea';
 import './ciclico.css';
 
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -57,6 +59,7 @@ function Contenido() {
   const [editandoConteo, setEditandoConteo] = useState(false); // SUPERADMIN corrige el último conteo
   const [conteoEdit, setConteoEdit] = useState({}); // uuid → texto
   const [ocupado, setOcupado] = useState('');
+  const [agregando, setAgregando] = useState(false); // SUPERADMIN agrega una línea N que no agregaron
   const [aviso, setAviso] = useState(null);
   const recarga = useRef(null);
   const editandoRef = useRef(false);
@@ -242,6 +245,21 @@ function Contenido() {
   };
   const puedeQuitarN = esSuperadmin && ficha.order_status !== 2;
 
+  // Agregar una línea N que el contador no agregó (solo SUPERADMIN, ficha cerrada), en el último conteo
+  const guardarLineaAdmin = async (d) => {
+    if (
+      !window.confirm(
+        `¿Agregar esta línea al ${nombreConteo(conteoUlt)}?\n\n` +
+          `Ubicación: ${d.ubicacion.toUpperCase()}\nCódigo: ${d.codigo} · ${d.descripcion}\nLote: ${d.lote || '-'} · Venc.: ${d.fechaVencimiento || '-'}\n` +
+          `Cantidad: ${d.cantidad} ${d.um}\n\nQueda como línea N (sin sistema) contada por usted, y se recalcula el estado de la ficha.`,
+      )
+    ) return;
+    const r = await ejecutar('Agregando línea…', () => agregarLineaAdmin(loadCode, d), (x) =>
+      `Línea ${d.ubicacion.toUpperCase()} · ${d.codigo} agregada al ${nombreConteo(conteoUlt)}.${x?.estado && x.estado !== ficha.order_status ? ` La ficha quedó ${x.estado === 4 ? 'Conforme' : 'No conforme'}.` : ''}`,
+    );
+    if (r) setAgregando(false);
+  };
+
   // Deshace "Habilitar 2do/3er conteo": la ficha Pendiente vuelve al conteo anterior (No conforme)
   const puedeRevertir = esSuperadmin && ficha.order_status === 1 && Number(ficha.check_status) > 1;
   const revertir = () => {
@@ -351,6 +369,21 @@ function Contenido() {
             </button>
           )}
           {editandoConteo && <button type="button" className="cc-btn verde" onClick={guardarConteo} disabled={b}><FaSave /> Guardar conteo</button>}
+          {esSuperadmin && (
+            <button
+              type="button"
+              className="cc-btn verde"
+              onClick={() => setAgregando(true)}
+              disabled={b || editando || editandoConteo || !fichaCerradaEdit}
+              title={
+                fichaCerradaEdit
+                  ? `Agregar una línea que no agregaron, con su cantidad en el ${nombreConteo(conteoUlt)}`
+                  : 'Solo con la ficha cerrada (No conforme o Conforme): nadie debe estar contándola'
+              }
+            >
+              <FaPlusCircle /> Agregar línea
+            </button>
+          )}
           {ficha.order_status === 2 && <button type="button" className="cc-btn borde-ambar" onClick={liberar} disabled={b}><FaUnlock /> Liberar ficha</button>}
           {puedeRevertir && (
             <button
@@ -373,6 +406,7 @@ function Contenido() {
       </section>
 
       {aviso && <div className={`cc-aviso ${aviso.tipo}`}>{aviso.texto}</div>}
+      {agregando && <ModalAgregarLinea conteo={conteoUlt} onCerrar={() => setAgregando(false)} onGuardar={guardarLineaAdmin} />}
       {editando && <div className="cc-aviso info">Solo se edita la cantidad del sistema de las líneas agregadas en el conteo (N, en amarillo). El estado se recalcula al guardar.</div>}
       {editandoConteo && (
         <div className="cc-aviso info">

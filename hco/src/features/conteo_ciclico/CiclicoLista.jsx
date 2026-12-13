@@ -203,7 +203,12 @@ function Contenido() {
         if (filtros.fin && dia > filtros.fin) return false;
         return true;
       })
-      .sort((a, b) => String(b.registry_date || '').localeCompare(String(a.registry_date || '')) || String(a.order_group).localeCompare(String(b.order_group), 'es', { numeric: true }));
+      // Día más reciente primero (día Lima, no la hora: varias cargas del mismo día van juntas) y dentro del día de A a Z
+      .map((f) => ({ f, dia: f.registry_date ? fechaDia(f.registry_date) : '' }))
+      .sort((a, b) => b.dia.localeCompare(a.dia)
+        || String(a.f.order_group ?? '').localeCompare(String(b.f.order_group ?? ''), 'es', { numeric: true, sensitivity: 'base' })
+        || String(a.f.load_code ?? '').localeCompare(String(b.f.load_code ?? ''), 'es', { numeric: true }))
+      .map(({ f }) => f);
   }, [fichas, filtros.texto, filtros.conteo, filtros.ini, filtros.fin]);
 
   const kpis = useMemo(() => {

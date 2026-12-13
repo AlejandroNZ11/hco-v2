@@ -157,7 +157,7 @@ async function exportarDashboard(filas, ini, fin) {
     ['N°', 'Fecha descarga', 'SKU', 'Descripción', 'UM', 'Valor unitario', 'Fuente precio', 'Sistema AS400', 'Conteo HCO', 'Dif.', 'Valor inventario', 'Valor faltante', 'Valor sobrante', 'Valor no en AS400', 'Estado'],
     ...filas.map((f, i) => [
       i + 1, diaCorto(f.dia), f.sku_code, f.sku_desc, f.sku_um, f.valorUnit, FUENTE[f.fuentePrecio] || 'Sin precio', f.enAs400 ? f.stock : null, f.conteo, f.dif, f.valorInv,
-      f.vFal || null, f.vSob || null, f.vNas || null, EST[f.estado].texto,
+      f.vFal ? -f.vFal : null, f.vSob || null, f.vNas || null, EST[f.estado].texto,
     ]),
   ]);
   hoja['!cols'] = [6, 13, 14, 40, 7, 13, 13, 13, 12, 9, 15, 14, 14, 16, 11].map((wch) => ({ wch }));
@@ -235,11 +235,20 @@ function Contenido() {
   // aún sin contar todavía no es conforme. Los SKU solo N tienen sistema 0: con cantidad, no son conformes.
   const eriWms = useMemo(() => eriWmsDe(datos?.wms, sku), [datos, sku]);
 
-  const filtradas = useMemo(
+  // Orden de la tabla: por impacto (mayor primero); con el filtro Faltante, valor faltante de menor a
+  // mayor (se muestra en negativo: el más negativo primero); con Sobrante, valor sobrante de mayor a
+  // menor. El Top 5 siempre va por impacto.
+  const porImpacto = useMemo(
     () => (estado === 'all' ? base : base.filter((f) => f.estado === estado)).slice().sort((a, b) => b.impacto - a.impacto || a.sku_code.localeCompare(b.sku_code)),
     [base, estado],
   );
-  const top = useMemo(() => filtradas.filter((f) => f.impacto > 0).slice(0, 5), [filtradas]);
+  const filtradas = useMemo(() => {
+    if (estado === 'fal') return porImpacto.slice().sort((a, b) => -a.vFal - -b.vFal || a.sku_code.localeCompare(b.sku_code));
+    if (estado === 'sob') return porImpacto.slice().sort((a, b) => b.vSob - a.vSob || a.sku_code.localeCompare(b.sku_code));
+    return porImpacto;
+  }, [porImpacto, estado]);
+  const ordenTexto = estado === 'fal' ? 'valor faltante de menor a mayor' : estado === 'sob' ? 'valor sobrante de mayor a menor' : 'impacto';
+  const top = useMemo(() => porImpacto.filter((f) => f.impacto > 0).slice(0, 5), [porImpacto]);
   const totales = useMemo(
     () => filtradas.reduce((t, f) => ({ vInv: t.vInv + (f.valorInv || 0), vFal: t.vFal + f.vFal, vSob: t.vSob + f.vSob + f.vNas }), { vInv: 0, vFal: 0, vSob: 0 }),
     [filtradas],
@@ -547,7 +556,7 @@ function Contenido() {
       <section className="cc-card cc-tabla-card">
         <h2 className="cd-h2"><FaListUl /> Detalle por SKU</h2>
         <div className="cc-paginacion">
-          <span className="cc-contador">Mostrando <b>{visibles.length}</b> de <b>{filtradas.length}</b> SKU · ordenados por impacto</span>
+          <span className="cc-contador">Mostrando <b>{visibles.length}</b> de <b>{filtradas.length}</b> SKU · ordenados por {ordenTexto}</span>
           <label className="cd-por-pagina">
             Filas
             <select
@@ -618,7 +627,7 @@ function Contenido() {
                   <td className="der">{numero(f.conteo)}</td>
                   <td className="der" style={{ fontWeight: 800, color: f.estado === 'nas' ? EST.nas.tinta : f.dif < 0 ? EST.fal.tinta : f.dif > 0 ? EST.sob.tinta : EST.ok.tinta }}>{f.dif > 0 ? '+' : ''}{numero(f.dif)}</td>
                   <td className="der">{f.valorInv === null ? '—' : soles(f.valorInv).replace('S/ ', '')}</td>
-                  <td className="der" style={{ color: f.vFal ? EST.fal.tinta : undefined }}>{f.vFal ? soles(f.vFal).replace('S/ ', '') : '—'}</td>
+                  <td className="der" style={{ color: f.vFal ? EST.fal.tinta : undefined }}>{f.vFal ? soles(-f.vFal).replace('S/ ', '') : '—'}</td>
                   <td
                     className="der"
                     style={{ color: f.vNas ? EST.nas.tinta : f.vSob ? EST.sob.tinta : undefined }}
@@ -635,7 +644,7 @@ function Contenido() {
                 <tr>
                   <td colSpan={varios ? 8 : 7} className="izq"><b>Total ({filtradas.length} SKU)</b></td>
                   <td className="der"><b>{soles(totales.vInv).replace('S/ ', '')}</b></td>
-                  <td className="der" style={{ color: EST.fal.tinta }}><b>{soles(totales.vFal).replace('S/ ', '')}</b></td>
+                  <td className="der" style={{ color: EST.fal.tinta }}><b>{soles(totales.vFal ? -totales.vFal : 0).replace('S/ ', '')}</b></td>
                   <td className="der" style={{ color: EST.sob.tinta }}><b>{soles(totales.vSob).replace('S/ ', '')}</b></td>
                   <td />
                 </tr>

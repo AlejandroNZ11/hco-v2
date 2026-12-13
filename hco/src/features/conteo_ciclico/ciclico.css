@@ -177,7 +177,7 @@
   /* Dashboard valorizado */
   .cc-tabla td.der { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .cd-filtros { grid-template-columns: 2fr 1fr 1fr 1fr; }
-  .cd-tarjetas { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .cd-tarjetas { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
   /* Tarjeta estilo "small box": color sólido, número + título, ícono grande tenue a la derecha
      y franja inferior más oscura con el valor en soles */
   .cd-tarjeta {
@@ -198,6 +198,35 @@
   .cd-tarjeta.indicador:hover { transform: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15); }
   .cd-tarjeta.eri { background: #007bff; }
   .cd-tarjeta.eru { background: #3d9970; }
+  .cd-tarjeta.eri-wms { background: #0e7490; }
+  /* Ayuda de cada indicador: se abre al pasar el mouse o al tocar la tarjeta */
+  .cd-tarjeta.indicador { overflow: visible; }
+  .cd-tarjeta.indicador .cd-tarjeta-pie { border-radius: 0 0 6px 6px; }
+  .cd-tarjeta.indicador:focus { outline: 3px solid #0f172a; outline-offset: 2px; }
+  .cd-ayuda-icono { font-size: 11px; opacity: 0.75; vertical-align: -1px; }
+  .cd-ayuda {
+    display: none; position: absolute; top: calc(100% + 8px); right: 0; z-index: 30; width: 340px; max-width: 86vw;
+    background: #fff; color: #1e293b; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22); font-size: 12px; line-height: 1.4; text-align: left; cursor: default;
+  }
+  .cd-tarjeta.indicador:hover .cd-ayuda, .cd-tarjeta.indicador:focus-within .cd-ayuda { display: block; }
+  .cd-ayuda p { margin: 6px 0; color: #475569; }
+  .cd-ayuda-titulo { display: block; font-size: 13px; color: #0f172a; }
+  .cd-ayuda-formula { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #f1f5f9; font-weight: 800; color: #0f4c81; text-align: center; }
+  .cd-ayuda-lista { margin-top: 6px; }
+  .cd-ayuda-lista > b { font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px; }
+  .cd-ayuda-lista.si > b { color: #15803d; }
+  .cd-ayuda-lista.no > b { color: #b91c1c; }
+  .cd-ayuda-lista ul { margin: 2px 0 0; padding-left: 16px; }
+  .cd-ayuda-lista li { margin: 1px 0; }
+  .cd-ayuda-numeros { width: 100%; margin-top: 8px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .cd-ayuda-numeros td { padding: 2px 4px; border-bottom: 1px solid #f1f5f9; }
+  .cd-ayuda-numeros td:last-child { text-align: right; font-weight: 700; }
+  .cd-ayuda-numeros tr.total td { font-weight: 800; color: #0f172a; border-top: 1px solid #cbd5e1; }
+  .cd-ayuda-numeros tr.fuera td { color: #94a3b8; }
+  .cd-ayuda-numeros tr.sub td { color: #64748b; font-size: 11.5px; }
+  .cd-ayuda-numeros tr.sub td:first-child { padding-left: 16px; }
+  .cd-ayuda-nota { font-size: 11px; font-style: italic; }
   .cd-tarjeta-icono {
     position: absolute; top: 12px; right: 10px; font-size: 52px; color: rgba(0, 0, 0, 0.15); pointer-events: none;
   }
@@ -246,8 +275,11 @@
     position: absolute; transform: translate(12px, -110%); background: #0f172a; color: #fff; font-size: 12px; line-height: 1.35;
     padding: 6px 10px; border-radius: 8px; pointer-events: none; white-space: nowrap; z-index: 5; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   }
-  @media (max-width: 1280px) {
-    .cd-tarjetas { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 1500px) {
+    .cd-tarjetas { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  }
+  @media (max-width: 1100px) {
+    .cd-tarjetas { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
   @media (max-width: 1200px) {
     .cd-fila { grid-template-columns: 1fr 1fr; }

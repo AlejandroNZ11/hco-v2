@@ -193,13 +193,14 @@ function Contenido() {
   }, [todas, sku]);
 
   const resumen = useMemo(() => {
-    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, vNas: 0, sinValor: 0, deMaestro: 0, valorCero: 0, valorCeroCodigos: [] };
+    const r = { total: base.length, ok: 0, fal: 0, sob: 0, noc: 0, nas: 0, nasContados: 0, parciales: 0, vInv: 0, vOk: 0, vFal: 0, vSob: 0, vNoc: 0, vNas: 0, sinValor: 0, deMaestro: 0, valorCero: 0, valorCeroCodigos: [] };
     base.forEach((f) => {
       r[f.estado]++;
       r.vInv += f.valorInv || 0;
       if (f.estado === 'ok') r.vOk += f.valorInv || 0;
       if (f.estado === 'noc') r.vNoc += f.valorInv || 0;
       if (f.estado === 'nas' && f.conteo !== null) r.nasContados++;
+      if (f.estado !== 'noc' && f.conteo !== null && f.sinContar > 0) r.parciales++;
       r.vFal += f.vFal;
       r.vSob += f.vSob;
       r.vNas += f.vNas;
@@ -242,6 +243,37 @@ function Contenido() {
       if (!u.conDif) r.conformes++;
     });
     r.eru = r.contadas ? (r.conformes * 100) / r.contadas : null;
+    return r;
+  }, [lineas, sku]);
+
+  // ERI HCO vs WMS: SKU conformes ÷ total de SKU (los del WMS + los nuevos que solo están en
+  // líneas N), de las fichas registradas en el rango. Por día + SKU se suma lo del sistema WMS y lo
+  // contado en HCO en todas sus ubicaciones; es conforme si los totales coinciden. Un SKU con líneas
+  // aún sin contar todavía no es conforme. Los SKU solo N tienen sistema 0: con cantidad, no son conformes.
+  const eriWms = useMemo(() => {
+    const q = sku.trim().toLowerCase();
+    const m = new Map();
+    (lineas || []).forEach((l) => {
+      if (q && !`${l.sku_code} ${l.sku_desc || ''}`.toLowerCase().includes(q)) return;
+      const k = `${l.dia}|${String(l.sku_code).toUpperCase()}`;
+      const s = m.get(k) || { sistema: 0, conteo: 0, sinContar: 0, enWms: false, conN: false };
+      s.sistema += l.sistema ?? 0;
+      if (l.conteo === null) s.sinContar++;
+      else s.conteo += l.conteo;
+      if (l.line_status === 'N') s.conN = true;
+      else s.enWms = true;
+      m.set(k, s);
+    });
+    const r = { total: 0, conformes: 0, conDif: 0, enConteo: 0, soloN: 0, conN: 0 };
+    m.forEach((s) => {
+      r.total++;
+      if (!s.enWms) r.soloN++;
+      else if (s.conN) r.conN++;
+      if (s.sinContar) r.enConteo++;
+      else if (Math.abs(s.conteo - s.sistema) < 1e-9) r.conformes++;
+      else r.conDif++;
+    });
+    r.eri = r.total ? (r.conformes * 100) / r.total : null;
     return r;
   }, [lineas, sku]);
 
@@ -393,8 +425,56 @@ function Contenido() {
             nombre: 'SKU AS400',
             valor: resumen.eri,
             sub: `${resumen.ok} conformes / ${resumen.contados} SKU contados`,
-            formula: 'ERI = SKU conformes ÷ SKU contados (conformes + faltantes + sobrantes + contados que no están en el AS400). Los no contados no entran.',
             Icono: FaBullseye,
+            ayuda: {
+              formula: 'SKU conformes ÷ SKU contados',
+              compara: 'Por SKU: stock AS400 (suma de bodegas) contra lo contado en HCO (suma de todas sus ubicaciones y líneas, con el último conteo de cada una).',
+              entra: [
+                'SKU conformes, faltantes y sobrantes contra el AS400.',
+                'Líneas N: SÍ entran, se suman a lo contado de su SKU.',
+                'SKU contados que no están en el AS400 (por ejemplo, solo en líneas N): entran como no conformes.',
+              ],
+              noEntra: ['SKU del AS400 que no se contaron (No contado).'],
+              numeros: [
+                ['Conformes', resumen.ok],
+                ['Faltantes', resumen.fal],
+                ['Sobrantes', resumen.sob],
+                ['Contados no en AS400', resumen.nasContados],
+                ['= SKU contados', resumen.contados],
+                ['No contados (fuera)', resumen.noc],
+              ],
+              nota: resumen.parciales
+                ? `${resumen.parciales} SKU tienen líneas aún sin contar: se comparan con lo contado hasta ahora.`
+                : '',
+            },
+          },
+          {
+            k: 'eri-wms',
+            titulo: 'ERI',
+            nombre: 'HCO vs WMS',
+            valor: eriWms.eri,
+            sub: `${eriWms.conformes} conformes / ${eriWms.total} SKU` + (eriWms.soloN ? ` (${eriWms.soloN} N)` : '') + (eriWms.enConteo ? ` · ${eriWms.enConteo} en conteo` : ''),
+            Icono: FaBullseye,
+            ayuda: {
+              formula: 'SKU conformes ÷ total de SKU (WMS + nuevos N)',
+              compara: 'Por SKU: sistema WMS contra lo contado en HCO, ambos sumados en todas sus ubicaciones. Conforme = los totales coinciden.',
+              entra: [
+                'Todos los SKU que vienen en el WMS, aunque aún no se cuenten.',
+                'Líneas N de un SKU del WMS: se suman a lo contado de ese SKU (sistema 0).',
+                'SKU nuevos que solo están en líneas N: entran con sistema 0, así que con cantidad son no conformes.',
+              ],
+              noEntra: ['Nada: entran todos los SKU de las fichas del rango.'],
+              numeros: [
+                ['Conformes', eriWms.conformes],
+                ['Con diferencia', eriWms.conDif],
+                ['En conteo (aún no conformes)', eriWms.enConteo],
+                ['= Total SKU', eriWms.total],
+                ['  de ellos, SKU del WMS', eriWms.total - eriWms.soloN],
+                ['  de ellos, SKU nuevos solo N', eriWms.soloN],
+                ['SKU del WMS con líneas N sumadas', eriWms.conN],
+              ],
+              nota: 'Neto por SKU: si en una ubicación falta y en otra sobra lo mismo, se compensa.',
+            },
           },
           {
             k: 'eru',
@@ -402,20 +482,59 @@ function Contenido() {
             nombre: 'Ubicaciones WMS',
             valor: ubicaciones.eru,
             sub: `${ubicaciones.conformes} conformes / ${ubicaciones.contadas} ubic.` + (ubicaciones.enConteo ? ` · ${ubicaciones.enConteo} en conteo` : ''),
-            formula: 'ERU = ubicaciones conformes ÷ ubicaciones contadas (WMS). Una ubicación es conforme si ninguna de sus líneas tiene diferencia; las que aún se cuentan no entran.',
             Icono: FaBalanceScale,
+            ayuda: {
+              formula: 'Ubicaciones conformes ÷ ubicaciones contadas',
+              compara: 'Por ubicación: cada línea, sistema WMS contra lo contado en HCO. Conforme = ninguna línea de la ubicación tiene diferencia.',
+              entra: [
+                'Ubicaciones con todas sus líneas contadas.',
+                'Líneas N: SÍ entran; como su sistema es 0, dejan la ubicación con diferencia.',
+              ],
+              noEntra: ['Ubicaciones con líneas aún sin contar.'],
+              numeros: [
+                ['Conformes', ubicaciones.conformes],
+                ['Con diferencia', ubicaciones.contadas - ubicaciones.conformes],
+                ['= Ubicaciones contadas', ubicaciones.contadas],
+                ['En conteo (fuera)', ubicaciones.enConteo],
+              ],
+              nota: '',
+            },
           },
         ].map((t) => (
-          <div key={t.k} className={`cd-tarjeta indicador ${t.k}`} title={t.formula}>
+          <div key={t.k} className={`cd-tarjeta indicador ${t.k}`} tabIndex={0} aria-describedby={`cd-ayuda-${t.k}`}>
             <t.Icono className="cd-tarjeta-icono" aria-hidden="true" />
             <span className="cd-tarjeta-cuerpo">
               <span className="cd-tarjeta-num">{t.valor === null ? '—' : `${t.valor.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}</span>
-              <span className="cd-tarjeta-titulo">{t.titulo} <small>· {t.nombre}</small></span>
+              <span className="cd-tarjeta-titulo">{t.titulo} <small>· {t.nombre}</small> <FaQuestionCircle className="cd-ayuda-icono" aria-hidden="true" /></span>
               <span className="cd-tarjeta-avance">
                 <span className="cd-tarjeta-barra"><span style={{ width: `${Math.min(t.valor ?? 0, 100)}%` }} /></span>
               </span>
             </span>
-            <span className="cd-tarjeta-pie" title={t.sub}>{t.sub}</span>
+            <span className="cd-tarjeta-pie">{t.sub}</span>
+            <div className="cd-ayuda" role="tooltip" id={`cd-ayuda-${t.k}`}>
+              <b className="cd-ayuda-titulo">{t.titulo} · {t.nombre}</b>
+              <div className="cd-ayuda-formula">{t.ayuda.formula}</div>
+              <p>{t.ayuda.compara}</p>
+              <div className="cd-ayuda-lista si">
+                <b>Entra</b>
+                <ul>{t.ayuda.entra.map((x) => <li key={x}>{x}</li>)}</ul>
+              </div>
+              <div className="cd-ayuda-lista no">
+                <b>No entra</b>
+                <ul>{t.ayuda.noEntra.map((x) => <li key={x}>{x}</li>)}</ul>
+              </div>
+              <table className="cd-ayuda-numeros">
+                <tbody>
+                  {t.ayuda.numeros.map(([etq, n]) => (
+                    <tr key={etq} className={etq.startsWith('=') ? 'total' : etq.includes('(fuera)') ? 'fuera' : etq.startsWith('  ') ? 'sub' : ''}>
+                      <td>{etq}</td>
+                      <td>{Number(n || 0).toLocaleString('es-PE')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {t.ayuda.nota && <p className="cd-ayuda-nota">{t.ayuda.nota}</p>}
+            </div>
           </div>
         ))}
       </section>

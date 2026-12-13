@@ -5,10 +5,11 @@ import {
   FaChevronLeft, FaChevronRight, FaTrophy, FaBullseye, FaBalanceScale, FaMinusCircle, FaQuestionCircle,
 } from 'react-icons/fa';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
-import { diaLocal, diaCorto, conciliarAs400 } from '../../services/conciliacionService';
+import { diaLocal, diaCorto, conciliarResumen, eriWmsDe } from '../../services/conciliacionService';
 import { useNetwork } from '../../hooks/useNetwork';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
-import { useConciliacionEnVivo, usePreciosMaestro, horaCorta } from './useConciliacionEnVivo';
+import { usePreciosMaestro, horaCorta } from './useConciliacionEnVivo';
+import { useDashboardResumen } from './useDashboardResumen';
 import './ciclico.css';
 
 // Filas por página de la tabla "Detalle por SKU" (0 = todas). Se recuerda en este equipo.
@@ -176,7 +177,8 @@ function Contenido() {
   const [pagina, setPagina] = useState(1);
   const [porPagina, setPorPagina] = useState(leerPorPagina);
   const [aviso, setAviso] = useState(null);
-  const { lineas, stock, cargando, actualizado, recientes, estadoRt, cargar } = useConciliacionEnVivo(rango, { enabled: usuario.esAdmin, onAviso: setAviso });
+  // Resumen por día + SKU calculado en el servidor: no se descargan las líneas
+  const { datos, cargando, actualizado, recientes, estadoRt, cargar, modoLocal } = useDashboardResumen(rango, sku, { enabled: usuario.esAdmin, onAviso: setAviso });
   // Respaldo del valor unitario: precio del maestro, al día por eventos en vivo
   const { precios } = usePreciosMaestro({ enabled: usuario.esAdmin, onAviso: setAviso });
   useEffect(() => {
@@ -184,7 +186,7 @@ function Contenido() {
   }, [porPagina]);
 
   // Todos los SKU de los días con carga AS400: conciliados, no contados (solo AS400) y no en AS400 (solo HCO)
-  const todas = useMemo(() => (lineas && stock ? conciliarAs400(lineas, stock, precios) : []), [lineas, stock, precios]);
+  const todas = useMemo(() => (datos ? conciliarResumen(datos, precios) : []), [datos, precios]);
   const base = useMemo(() => {
     const q = sku.trim().toLowerCase();
     return todas
@@ -221,61 +223,17 @@ function Contenido() {
   // ERU: ubicaciones conformes ÷ ubicaciones contadas, del WMS (fichas registradas en el rango).
   // Una ubicación (día + ubicación) cuenta cuando TODAS sus líneas tienen conteo, y es conforme
   // si ninguna tiene diferencia. Las que aún se están contando no entran hasta completarse.
+  // Lo calcula el servidor (con el filtro del buscador de SKU).
   const ubicaciones = useMemo(() => {
-    const q = sku.trim().toLowerCase();
-    const m = new Map();
-    (lineas || []).forEach((l) => {
-      if (q && !`${l.sku_code} ${l.sku_desc || ''}`.toLowerCase().includes(q)) return;
-      const k = `${l.dia}|${l.ubic_code}`;
-      const u = m.get(k) || { lineas: 0, sinContar: 0, conDif: 0 };
-      u.lineas++;
-      if (l.conteo === null) u.sinContar++;
-      else if (l.dif !== 0) u.conDif++;
-      m.set(k, u);
-    });
-    const r = { total: m.size, contadas: 0, conformes: 0, enConteo: 0 };
-    m.forEach((u) => {
-      if (u.sinContar) {
-        r.enConteo++;
-        return;
-      }
-      r.contadas++;
-      if (!u.conDif) r.conformes++;
-    });
-    r.eru = r.contadas ? (r.conformes * 100) / r.contadas : null;
-    return r;
-  }, [lineas, sku]);
+    const e = datos?.eru || { total: 0, contadas: 0, conformes: 0, enConteo: 0 };
+    return { ...e, eru: e.contadas ? (e.conformes * 100) / e.contadas : null };
+  }, [datos]);
 
   // ERI HCO vs WMS: SKU conformes ÷ total de SKU (los del WMS + los nuevos que solo están en
   // líneas N), de las fichas registradas en el rango. Por día + SKU se suma lo del sistema WMS y lo
   // contado en HCO en todas sus ubicaciones; es conforme si los totales coinciden. Un SKU con líneas
   // aún sin contar todavía no es conforme. Los SKU solo N tienen sistema 0: con cantidad, no son conformes.
-  const eriWms = useMemo(() => {
-    const q = sku.trim().toLowerCase();
-    const m = new Map();
-    (lineas || []).forEach((l) => {
-      if (q && !`${l.sku_code} ${l.sku_desc || ''}`.toLowerCase().includes(q)) return;
-      const k = `${l.dia}|${String(l.sku_code).toUpperCase()}`;
-      const s = m.get(k) || { sistema: 0, conteo: 0, sinContar: 0, enWms: false, conN: false };
-      s.sistema += l.sistema ?? 0;
-      if (l.conteo === null) s.sinContar++;
-      else s.conteo += l.conteo;
-      if (l.line_status === 'N') s.conN = true;
-      else s.enWms = true;
-      m.set(k, s);
-    });
-    const r = { total: 0, conformes: 0, conDif: 0, enConteo: 0, soloN: 0, conN: 0 };
-    m.forEach((s) => {
-      r.total++;
-      if (!s.enWms) r.soloN++;
-      else if (s.conN) r.conN++;
-      if (s.sinContar) r.enConteo++;
-      else if (Math.abs(s.conteo - s.sistema) < 1e-9) r.conformes++;
-      else r.conDif++;
-    });
-    r.eri = r.total ? (r.conformes * 100) / r.total : null;
-    return r;
-  }, [lineas, sku]);
+  const eriWms = useMemo(() => eriWmsDe(datos?.wms, sku), [datos, sku]);
 
   const filtradas = useMemo(
     () => (estado === 'all' ? base : base.filter((f) => f.estado === estado)).slice().sort((a, b) => b.impacto - a.impacto || a.sku_code.localeCompare(b.sku_code)),
@@ -330,6 +288,7 @@ function Contenido() {
           {online ? <IndicadorEnVivo estado={estadoRt} /> : <span className="cc-pill warn">Sin internet</span>}
           {actualizado && <span className="cc-pill">Actualizado {horaCorta(actualizado)}</span>}
           {cargando && <span className="cc-pill warn">Consultando…</span>}
+          {modoLocal && <span className="cc-pill warn" title="Falta correr ciclico_dashboard_resumen.sql en Supabase">Modo lento</span>}
         </div>
         <h1>Dashboard valorizado</h1>
         <p>
@@ -371,7 +330,7 @@ function Contenido() {
       </section>
 
       {aviso && <div className={`cc-aviso ${aviso.tipo}`}>{aviso.texto}</div>}
-      {stock !== null && !stock.length && (
+      {datos !== null && !datos.as400.length && (
         <div className="cc-aviso warn">No hay stock AS400 cargado en este rango. Súbalo en <b>Conciliación → AS400</b> para ver el valorizado.</div>
       )}
       {resumen.sinValor > 0 && (
@@ -630,7 +589,7 @@ function Contenido() {
             </thead>
             <tbody>
               {!visibles.length && (
-                <tr><td colSpan={varios ? 12 : 11} className="vacio">{lineas === null ? 'Consultando…' : 'No hay SKU con estos filtros.'}</td></tr>
+                <tr><td colSpan={varios ? 12 : 11} className="vacio">{datos === null ? 'Consultando…' : 'No hay SKU con estos filtros.'}</td></tr>
               )}
               {visibles.map((f, i) => (
                 <tr key={f.clave} className={`${f.estado === 'noc' || f.estado === 'nas' ? `fila-${f.estado}` : ''} ${recientes.has(f.clave) ? 'cc-flash' : ''}`}>

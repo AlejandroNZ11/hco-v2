@@ -18,6 +18,20 @@ const PRECIOS_FRESCOS_MS = 5 * 60 * 1000;
 // vez (~7 000 SKU) y después solo se corrigen con los eventos en vivo.
 const cachePrecios = { mapa: null, en: 0 };
 
+// Última descarga de cada rango de días, compartida entre Conciliación y Dashboard: al volver a la
+// pantalla (o pasar de una a otra) los datos se ven al instante y se actualizan por detrás.
+// Solo en memoria: se borra al recargar o cerrar la app (las cantidades del sistema no quedan
+// guardadas en el equipo).
+const cacheDatos = new Map(); // 'ini|fin' → { fichas, lineas, stock, actualizado }
+const MAX_RANGOS = 4;
+const claveRango = (r) => `${r.ini}|${r.fin}`;
+function guardarCache(rango, datos) {
+  const k = claveRango(rango);
+  cacheDatos.delete(k);
+  cacheDatos.set(k, { ...cacheDatos.get(k), ...datos });
+  while (cacheDatos.size > MAX_RANGOS) cacheDatos.delete(cacheDatos.keys().next().value);
+}
+
 /**
  * Precios unitarios del maestro (Map SKU → precio), al día por eventos:
  * - Tiempo real de ciclico_maestro: cada cambio se encola y se aplica en lote cada ~0,5 s
@@ -117,14 +131,19 @@ export function usePreciosMaestro({ enabled = true, onAviso } = {}) {
  * `onAviso({ tipo, texto })`: errores de lectura.
  */
 export function useConciliacionEnVivo(rango, { enabled = true, onAviso } = {}) {
-  const [lineas, setLineas] = useState(null);
-  const [stock, setStock] = useState(null);
+  const enCache = cacheDatos.get(claveRango(rango));
+  const [lineas, setLineas] = useState(() => enCache?.lineas ?? null);
+  const [stock, setStock] = useState(() => enCache?.stock ?? null);
   const [cargando, setCargando] = useState(false);
-  const [actualizado, setActualizado] = useState(null);
+  const [actualizado, setActualizado] = useState(() => enCache?.actualizado ?? null);
   const [recientes, setRecientes] = useState(() => new Map());
   const consulta = useRef(0);
-  const fichasRef = useRef(new Map()); // load_code → ficha del rango (para filtrar eventos en vivo)
-  const lineasRef = useRef(null);
+  const fichasRef = useRef(enCache?.fichas ?? new Map()); // load_code → ficha del rango (para filtrar eventos en vivo)
+  const lineasRef = useRef(enCache?.lineas ?? null);
+  const rangoRef = useRef(rango);
+  useEffect(() => {
+    rangoRef.current = rango;
+  });
   const colaRef = useRef([]);
   const timerCola = useRef(null);
   const timerRecarga = useRef(null);
@@ -136,7 +155,17 @@ export function useConciliacionEnVivo(rango, { enabled = true, onAviso } = {}) {
   const cargar = useCallback(async ({ silencioso = false } = {}) => {
     if (!enabled || !navigator.onLine || !rango.ini || !rango.fin) return;
     const id = ++consulta.current;
-    if (!silencioso) setCargando(true);
+    const r = { ini: rango.ini, fin: rango.fin };
+    // Rango ya visto: se muestra al instante lo guardado y se actualiza en silencio
+    const previo = cacheDatos.get(claveRango(r));
+    if (previo) {
+      fichasRef.current = previo.fichas;
+      lineasRef.current = previo.lineas;
+      setLineas(previo.lineas);
+      setStock(previo.stock);
+      setActualizado(previo.actualizado);
+    }
+    if (!silencioso && !previo) setCargando(true);
     try {
       const [l, s] = await Promise.all([
         lineasConciliacionWms(rango.ini, rango.fin),
@@ -146,11 +175,13 @@ export function useConciliacionEnVivo(rango, { enabled = true, onAviso } = {}) {
         }),
       ]);
       if (id !== consulta.current) return; // llegó una consulta más nueva
+      const ahora = new Date();
       fichasRef.current = l.fichas;
       lineasRef.current = l.lineas; // los eventos en cola se aplican sobre la descarga nueva
       setLineas(l.lineas);
       setStock(s);
-      setActualizado(new Date());
+      setActualizado(ahora);
+      guardarCache(r, { fichas: l.fichas, lineas: l.lineas, stock: s, actualizado: ahora });
     } catch (err) {
       if (id === consulta.current) avisoRef.current?.({ tipo: 'error', texto: err.message || 'No se pudo leer la conciliación.' });
     } finally {
@@ -195,7 +226,10 @@ export function useConciliacionEnVivo(rango, { enabled = true, onAviso } = {}) {
     const final = nuevas ? ordenarLineas(lista) : lista;
     lineasRef.current = final;
     setLineas(final);
-    setActualizado(new Date());
+    const ahoraFecha = new Date();
+    setActualizado(ahoraFecha);
+    // La caché sigue al día con los conteos en vivo
+    if (cacheDatos.has(claveRango(rangoRef.current))) guardarCache(rangoRef.current, { lineas: final, actualizado: ahoraFecha });
     if (marcadas.length) {
       setRecientes((m) => {
         const r = new Map(m);

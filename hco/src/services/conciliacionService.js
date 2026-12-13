@@ -54,15 +54,54 @@ function limites(ini, fin) {
   return { desde: new Date(a, b - 1, c).toISOString(), hasta: new Date(x, y - 1, z + 1).toISOString() };
 }
 
+const PAGINA = 1000; // máximo de filas que devuelve Supabase por pedido
+const PARALELO = 6; // pedidos simultáneos
+
+/** Ejecuta las tareas (funciones async) de a `limite` a la vez, conservando el orden de los resultados. */
+async function enParalelo(tareas, limite = PARALELO) {
+  const res = new Array(tareas.length);
+  let i = 0;
+  const trabajador = async () => {
+    while (i < tareas.length) {
+      const k = i++;
+      res[k] = await tareas[k]();
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limite, tareas.length) }, trabajador));
+  return res;
+}
+
+/**
+ * Lee todas las filas de una consulta de a 1000. La 1ª página trae también el total, así las
+ * demás se piden EN PARALELO (antes iban una detrás de otra). `consulta(opciones)` debe armar la
+ * consulta con `.select(columnas, opciones)` y un orden fijo.
+ */
 async function paginado(consulta) {
-  const filas = [];
-  for (let desde = 0; ; desde += 1000) {
-    const { data, error } = await consulta().range(desde, desde + 999);
+  const pagina = async (desde) => {
+    const { data, error } = await consulta().range(desde, desde + PAGINA - 1);
     if (error) throw error;
-    filas.push(...(data || []));
-    if (!data || data.length < 1000) break;
+    return data || [];
+  };
+  const { data, error, count } = await consulta({ count: 'exact' }).range(0, PAGINA - 1);
+  if (error) throw error;
+  const filas = [...(data || [])];
+  if (filas.length < PAGINA) return filas;
+  let desde = PAGINA;
+  if (count > PAGINA) {
+    const desdes = [];
+    for (let d = PAGINA; d < count; d += PAGINA) desdes.push(d);
+    const paginas = await enParalelo(desdes.map((d) => () => pagina(d)));
+    paginas.forEach((p) => filas.push(...p));
+    desde = desdes[desdes.length - 1] + PAGINA;
+    if (paginas[paginas.length - 1].length < PAGINA) return filas;
   }
-  return filas;
+  // Sin total, o llegaron filas nuevas mientras se leía: sigue de a una página
+  for (;;) {
+    const p = await pagina(desde);
+    filas.push(...p);
+    if (p.length < PAGINA) return filas;
+    desde += PAGINA;
+  }
 }
 
 const COLUMNAS_LINEA =
@@ -106,16 +145,19 @@ export const ordenarLineas = (lista) =>
  */
 export async function lineasConciliacionWms(ini, fin) {
   const { desde, hasta } = limites(ini, fin);
-  const lista = await paginado(() =>
-    supabase.from('ciclico_fichas').select('load_code, order_group, registry_date').gte('registry_date', desde).lt('registry_date', hasta).order('registry_date'),
+  const lista = await paginado((op) =>
+    supabase.from('ciclico_fichas').select('load_code, order_group, registry_date', op).gte('registry_date', desde).lt('registry_date', hasta).order('registry_date').order('load_code'),
   );
   const fichas = new Map(lista.map((f) => [f.load_code, f]));
-  const lineas = [];
+  // Líneas de a 100 fichas; los tramos también van en paralelo (cada uno ya pide sus páginas en paralelo)
   const codigos = [...fichas.keys()];
-  for (let i = 0; i < codigos.length; i += 100) {
-    const tramo = codigos.slice(i, i + 100);
-    lineas.push(...(await paginado(() => supabase.from('ciclico_lineas').select(COLUMNAS_LINEA).in('load_code', tramo).order('id'))));
-  }
+  const tramos = [];
+  for (let i = 0; i < codigos.length; i += 100) tramos.push(codigos.slice(i, i + 100));
+  const partes = await enParalelo(
+    tramos.map((tramo) => () => paginado((op) => supabase.from('ciclico_lineas').select(COLUMNAS_LINEA, op).in('load_code', tramo).order('id'))),
+    3,
+  );
+  const lineas = partes.flat();
   return { fichas, lineas: ordenarLineas(lineas.map((l) => lineaConciliacion(l, fichas.get(l.load_code)))) };
 }
 
@@ -127,14 +169,15 @@ export const enRango = (fecha, ini, fin) => {
 
 /** Stock AS400 cargado entre ini y fin (fecha de descarga). */
 export async function stockAs400(ini, fin) {
-  return paginado(() =>
+  return paginado((op) =>
     supabase
       .from('ciclico_as400')
-      .select('id, fecha_descarga, sku_code, sku_desc, sku_um, sku_fac, stock, bodega, bodega_desc, valor_unit, valor_total, cargado_por_nombre, cargado_en')
+      .select('id, fecha_descarga, sku_code, sku_desc, sku_um, sku_fac, stock, bodega, bodega_desc, valor_unit, valor_total, cargado_por_nombre, cargado_en', op)
       .gte('fecha_descarga', ini)
       .lte('fecha_descarga', fin)
       .order('fecha_descarga')
-      .order('sku_code'),
+      .order('sku_code')
+      .order('id'), // desempate: con páginas en paralelo el orden debe ser único
   );
 }
 
@@ -145,8 +188,8 @@ export async function stockAs400(ini, fin) {
  */
 export async function preciosMaestro() {
   try {
-    const filas = await paginado(() =>
-      supabase.from('ciclico_maestro').select('sku_code, precio_unit').not('precio_unit', 'is', null).order('sku_code'),
+    const filas = await paginado((op) =>
+      supabase.from('ciclico_maestro').select('sku_code, precio_unit', op).not('precio_unit', 'is', null).order('sku_code'),
     );
     return new Map(filas.filter((f) => f.precio_unit !== null && Number(f.precio_unit) >= 0).map((f) => [String(f.sku_code).toUpperCase(), Number(f.precio_unit)]));
   } catch (err) {
@@ -208,6 +251,11 @@ export function conciliarAs400(lineasWms, stock, precios = null) {
     f.sku_um = f.sku_um || l.sku_um || '';
     f.sku_fac = f.sku_fac ?? num(l.sku_fac);
   });
+  return cerrarConciliacion(filas, precios);
+}
+
+/** Estado, precio (AS400 o maestro) y diferencia valorizada de cada fila día + SKU. */
+function cerrarConciliacion(filas, precios) {
   return [...filas.values()]
     .map((f) => {
       const dif = f.conteo === null ? null : redondear(f.conteo - f.stock);
@@ -224,6 +272,155 @@ export function conciliarAs400(lineasWms, stock, precios = null) {
       return { ...f, valorUnit, valorInv, fuentePrecio, valorCero: valorUnit === 0, dif, estado, difValor: dif !== null && valorUnit !== null ? redondear(dif * valorUnit) : null };
     })
     .sort((a, b) => a.dia.localeCompare(b.dia) || a.sku_code.localeCompare(b.sku_code));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dashboard: resumen calculado en el servidor
+// ---------------------------------------------------------------------------------------------
+const nOrNull = (v) => (v === null || v === undefined ? null : Number(v));
+
+/**
+ * Resumen del dashboard (ciclico_dashboard_resumen.sql): en lugar de todas las líneas, el servidor
+ * devuelve 1 fila por día + SKU del WMS, 1 por fecha + SKU del AS400 y los totales del ERU.
+ * `q` filtra el ERU por código o descripción (igual que el buscador). Si la función aún no existe
+ * lanza un error con `faltaSql = true`.
+ */
+export async function resumenDashboard(ini, fin, q) {
+  try {
+    const r = await rpc('ciclico_dashboard_resumen', { p_ini: ini, p_fin: fin, p_q: q?.trim() || null }, { tiempoMax: 120000 });
+    return {
+      wms: (r?.wms || []).map((w) => ({
+        dia: w.d, sku: w.s, desc: w.ds || '', um: w.um || '', fac: nOrNull(w.f), sistema: Number(w.si) || 0,
+        conteo: nOrNull(w.c), lineas: Number(w.l) || 0, sinContar: Number(w.sc) || 0, enWms: !!w.w, conN: !!w.n,
+      })),
+      as400: (r?.as400 || []).map((a) => ({
+        fecha: a.d, sku: a.s, desc: a.ds || '', um: a.um || '', fac: nOrNull(a.f), stock: redondear(Number(a.st) || 0),
+        valorUnit: nOrNull(a.vu), valorInv: a.vi === null || a.vi === undefined ? null : redondear(Number(a.vi)),
+      })),
+      eru: { total: Number(r?.eru?.total) || 0, contadas: Number(r?.eru?.contadas) || 0, conformes: Number(r?.eru?.conformes) || 0, enConteo: Number(r?.eru?.en_conteo) || 0 },
+    };
+  } catch (err) {
+    if (/could not find the function|does not exist|schema cache/i.test(err?.message || '')) {
+      const e = new Error('Falta correr supabase/sql/ciclico_dashboard_resumen.sql en Supabase: el dashboard usa el modo lento (descarga todas las líneas).');
+      e.faltaSql = true;
+      throw e;
+    }
+    throw err;
+  }
+}
+
+/**
+ * Mismo resumen que el servidor, armado en el navegador desde las líneas y el stock descargados.
+ * Respaldo mientras no se corra el SQL (y referencia para comprobar que el servidor da lo mismo).
+ */
+export function resumirLocal(lineasWms, stock, q) {
+  const qn = (q || '').trim().toLowerCase();
+  const wms = new Map();
+  const ubic = new Map();
+  lineasWms.forEach((l) => {
+    const sku = String(l.sku_code).toUpperCase();
+    const k = `${l.dia}|${sku}`;
+    const w = wms.get(k) || { dia: l.dia, sku, desc: '', um: '', fac: null, sistema: 0, conteo: null, lineas: 0, sinContar: 0, enWms: false, conN: false };
+    w.desc = w.desc || l.sku_desc || '';
+    w.um = w.um || l.sku_um || '';
+    w.fac = w.fac ?? num(l.sku_fac);
+    w.sistema = redondear(w.sistema + (l.sistema ?? 0));
+    w.lineas++;
+    if (l.conteo === null) w.sinContar++;
+    else w.conteo = redondear((w.conteo ?? 0) + l.conteo);
+    if (l.line_status === 'N') w.conN = true;
+    else w.enWms = true;
+    wms.set(k, w);
+    if (qn && !`${l.sku_code} ${l.sku_desc || ''}`.toLowerCase().includes(qn)) return;
+    const ku = `${l.dia}|${l.ubic_code}`;
+    const u = ubic.get(ku) || { sinContar: 0, conDif: 0 };
+    if (l.conteo === null) u.sinContar++;
+    else if (l.dif !== 0) u.conDif++;
+    ubic.set(ku, u);
+  });
+  const as400 = new Map();
+  stock.forEach((s) => {
+    const sku = String(s.sku_code).toUpperCase();
+    const k = `${s.fecha_descarga}|${sku}`;
+    const a = as400.get(k) || { fecha: s.fecha_descarga, sku, desc: '', um: '', fac: null, stock: 0, valorUnit: null, valorInv: null };
+    a.desc = a.desc || s.sku_desc || '';
+    a.um = a.um || s.sku_um || '';
+    a.fac = a.fac ?? num(s.sku_fac);
+    a.stock = redondear(a.stock + Number(s.stock || 0));
+    const vu = num(s.valor_unit);
+    const vt = num(s.valor_total);
+    a.valorUnit = a.valorUnit ?? (vu ?? (vt !== null && Number(s.stock) ? vt / Number(s.stock) : null));
+    const vInv = vt ?? (vu !== null ? vu * Number(s.stock || 0) : null);
+    if (vInv !== null) a.valorInv = redondear((a.valorInv ?? 0) + vInv);
+    as400.set(k, a);
+  });
+  const eru = { total: ubic.size, contadas: 0, conformes: 0, enConteo: 0 };
+  ubic.forEach((u) => {
+    if (u.sinContar) eru.enConteo++;
+    else {
+      eru.contadas++;
+      if (!u.conDif) eru.conformes++;
+    }
+  });
+  return { wms: [...wms.values()], as400: [...as400.values()], eru };
+}
+
+/** Conciliación AS400 (mismas filas que conciliarAs400) a partir del resumen día + SKU. */
+export function conciliarResumen(resumen, precios = null) {
+  const fechas = new Set(resumen.as400.map((a) => a.fecha));
+  const filas = new Map();
+  const fila = (dia, sku) => {
+    const k = `${dia}|${sku}`;
+    if (!filas.has(k)) {
+      filas.set(k, {
+        clave: k, dia, sku_code: sku, sku_desc: '', sku_um: '', sku_fac: null,
+        stock: 0, bodegas: [], valorUnit: null, valorInv: null, enAs400: false, conteo: null, lineas: 0, sinContar: 0,
+      });
+    }
+    return filas.get(k);
+  };
+  resumen.as400.forEach((a) => {
+    const f = fila(a.fecha, a.sku);
+    f.enAs400 = true;
+    f.stock = a.stock;
+    f.sku_desc = a.desc;
+    f.sku_um = a.um;
+    f.sku_fac = a.fac;
+    f.valorUnit = a.valorUnit;
+    f.valorInv = a.valorInv;
+  });
+  resumen.wms.forEach((w) => {
+    if (!fechas.has(w.dia)) return;
+    const f = fila(w.dia, w.sku);
+    f.lineas = w.lineas;
+    f.sinContar = w.sinContar;
+    f.conteo = w.conteo;
+    f.sku_desc = f.sku_desc || w.desc;
+    f.sku_um = f.sku_um || w.um;
+    f.sku_fac = f.sku_fac ?? w.fac;
+  });
+  return cerrarConciliacion(filas, precios);
+}
+
+/**
+ * ERI HCO vs WMS desde el resumen día + SKU: SKU conformes ÷ total de SKU (los del WMS + los
+ * nuevos que solo están en líneas N). Conforme = lo contado coincide con el sistema WMS y no le
+ * quedan líneas sin contar. `q` filtra por código o descripción.
+ */
+export function eriWmsDe(wms, q) {
+  const qn = (q || '').trim().toLowerCase();
+  const r = { total: 0, conformes: 0, conDif: 0, enConteo: 0, soloN: 0, conN: 0 };
+  (wms || []).forEach((s) => {
+    if (qn && !`${s.sku} ${s.desc || ''}`.toLowerCase().includes(qn)) return;
+    r.total++;
+    if (!s.enWms) r.soloN++;
+    else if (s.conN) r.conN++;
+    if (s.sinContar) r.enConteo++;
+    else if (Math.abs((s.conteo ?? 0) - s.sistema) < 1e-9) r.conformes++;
+    else r.conDif++;
+  });
+  r.eri = r.total ? (r.conformes * 100) / r.total : null;
+  return r;
 }
 
 // ---------------------------------------------------------------------------------------------

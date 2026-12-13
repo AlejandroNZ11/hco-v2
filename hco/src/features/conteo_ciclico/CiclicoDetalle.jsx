@@ -56,7 +56,15 @@ function Contenido() {
   const [error, setError] = useState('');
   const [editando, setEditando] = useState(false);
   const [sistemaEdit, setSistemaEdit] = useState({}); // uuid → texto
-  const [editandoConteo, setEditandoConteo] = useState(false); // SUPERADMIN corrige el último conteo
+  const [editandoConteo, setEditandoConteo] = useState(0); // SUPERADMIN corrige un conteo: 0 = no, 1-3 = cuál
+  const [eligiendoConteo, setEligiendoConteo] = useState(false);
+  // Cierra el menú «¿Qué conteo desea editar?» al hacer clic fuera
+  useEffect(() => {
+    if (!eligiendoConteo) return undefined;
+    const cerrar = (e) => !e.target.closest?.('.cc-menu-conteo') && setEligiendoConteo(false);
+    document.addEventListener('mousedown', cerrar);
+    return () => document.removeEventListener('mousedown', cerrar);
+  }, [eligiendoConteo]);
   const [conteoEdit, setConteoEdit] = useState({}); // uuid → texto
   const [ocupado, setOcupado] = useState('');
   const [agregando, setAgregando] = useState(false); // SUPERADMIN agrega una línea N que no agregaron
@@ -177,26 +185,39 @@ function Contenido() {
     }
   };
 
-  // Editar último conteo (solo SUPERADMIN): cantidades de las líneas del conteo vigente, con la ficha cerrada
+  // Editar un conteo (solo SUPERADMIN): cantidades del 1er, 2do o 3er conteo, con la ficha cerrada
   const conteoUlt = Number(ficha.check_status) || 1;
   const fichaCerradaEdit = ficha.order_status === 3 || ficha.order_status === 4;
   const lineasConteoUlt = lineas.filter((l) => Number(l.check_status) === conteoUlt);
+  // Líneas que tienen cantidad en el conteo n (las que se contaron en ese conteo)
+  const lineasDelConteo = (n) => lineas.filter((l) => Number(l.check_status) >= n && num(l[`check${n}_qty`]) !== null);
+  const conteosEditables = [1, 2, 3].filter((n) => n <= conteoUlt && lineasDelConteo(n).length > 0);
+  const lineasEdit = editandoConteo ? lineasDelConteo(editandoConteo) : [];
+  const idsEdit = new Set(lineasEdit.map((l) => l.uuid));
 
-  const iniciarEdicionConteo = () => {
-    if (editandoConteo) {
-      setEditandoConteo(false);
-      setConteoEdit({});
-      return;
-    }
-    const campo = `check${conteoUlt}_qty`;
-    setConteoEdit(Object.fromEntries(lineasConteoUlt.map((l) => [l.uuid, l[campo] === null || l[campo] === undefined ? '' : String(l[campo])])));
-    setEditandoConteo(true);
+  const cancelarEdicionConteo = () => {
+    setEditandoConteo(0);
+    setConteoEdit({});
+  };
+
+  const iniciarEdicionConteo = (n) => {
+    setEligiendoConteo(false);
+    const campo = `check${n}_qty`;
+    setConteoEdit(Object.fromEntries(lineasDelConteo(n).map((l) => [l.uuid, String(l[campo])])));
+    setEditandoConteo(n);
+  };
+
+  const botonEditarConteo = () => {
+    if (editandoConteo) return cancelarEdicionConteo();
+    if (conteosEditables.length === 1) return iniciarEdicionConteo(conteosEditables[0]);
+    return setEligiendoConteo((v) => !v);
   };
 
   const guardarConteo = async () => {
-    const campo = `check${conteoUlt}_qty`;
+    const n = editandoConteo;
+    const campo = `check${n}_qty`;
     const cambios = [];
-    for (const l of lineasConteoUlt) {
+    for (const l of lineasEdit) {
       const v = validarCantidad(conteoEdit[l.uuid] ?? '');
       if (!v.ok || v.valor === '') {
         alert(`Línea ${l.ubic_code} · ${l.sku_code}: ${v.ok ? 'falta la cantidad contada' : v.mensaje}.`);
@@ -205,29 +226,29 @@ function Contenido() {
       if (num(v.valor) !== num(l[campo])) cambios.push({ id: l.uuid, qty: v.valor, antes: num(l[campo]), l });
     }
     if (!cambios.length) {
-      setEditandoConteo(false);
+      cancelarEdicionConteo();
       return;
     }
     const detalle = cambios
       .slice(0, 10)
-      .map((c) => `• ${c.l.ubic_code} · ${c.l.sku_code}${c.l.sku_lote ? ` · ${c.l.sku_lote}` : ''}: ${fmt(c.antes)} → ${fmt(num(c.qty))}`)
+      .map((c) => `• ${c.l.ubic_code} · ${c.l.sku_code}${c.l.sku_lote ? ` · ${c.l.sku_lote}` : ''}: ${fmt(c.antes)} → ${fmt(num(c.qty))}${Number(c.l.check_status) > n ? ' (se recontó después: solo cambia el historial)' : ''}`)
       .join('\n');
     if (
       !window.confirm(
-        `Se corregirá la cantidad del ${nombreConteo(conteoUlt)} en ${cambios.length} línea(s):\n\n${detalle}` +
+        `Se corregirá la cantidad del ${nombreConteo(n)} en ${cambios.length} línea(s):\n\n${detalle}` +
           (cambios.length > 10 ? `\n… y ${cambios.length - 10} más.` : '') +
           '\n\nSe recalculará el estado de las líneas y de la ficha. ¿Continuar?',
       )
     ) return;
     const r = await ejecutar(
       'Guardando conteo…',
-      () => editarConteo(loadCode, conteoUlt, cambios.map(({ id, qty }) => ({ id, qty }))),
-      (x) => `${nombreConteo(conteoUlt)} corregido en ${x?.actualizadas ?? cambios.length} línea(s).`,
+      () => editarConteo(loadCode, n, cambios.map(({ id, qty }) => ({ id, qty }))),
+      (x) =>
+        `${nombreConteo(n)} corregido en ${x?.actualizadas ?? cambios.length} línea(s).` +
+        (x?.estado && x.estado !== ficha.order_status ? ` La ficha quedó ${x.estado === 4 ? 'Conforme' : 'No conforme'}.` : '') +
+        (x?.recontar && conteoUlt < 3 ? ` ${x.recontar} línea(s) quedaron con diferencia: se recontarán al habilitar el ${nombreConteo(conteoUlt + 1)}.` : ''),
     );
-    if (r) {
-      setEditandoConteo(false);
-      setConteoEdit({});
-    }
+    if (r) cancelarEdicionConteo();
   };
 
   // Quitar una línea N agregada por error (solo SUPERADMIN, ficha no En progreso)
@@ -282,7 +303,7 @@ function Contenido() {
 
   const habilitar = () => {
     const sig = ficha.check_status + 1;
-    const n = lineas.filter((l) => l.check_status === ficha.check_status && ['fal', 'sob'].includes(l.ubic_status)).length;
+    const n = lineas.filter((l) => l.check_status <= ficha.check_status && ['fal', 'sob'].includes(l.ubic_status)).length;
     if (!window.confirm(`¿Habilitar el ${nombreConteo(sig)}?\n\nPasarán ${n} línea(s) con faltante/sobrante a recontarse y la ficha volverá a Pendiente.`)) return;
     ejecutar('Habilitando…', () => habilitarSiguienteConteo(loadCode), (r) => `${nombreConteo(r?.conteo)} habilitado con ${r?.lineas} línea(s).`);
   };
@@ -298,7 +319,7 @@ function Contenido() {
     const nombre = nombreConteo(n);
     const filas = lineas.filter((l) => l.check_status === n);
     const contadas = filas.filter((l) => l[`check${n}_qty`] !== null && l[`check${n}_qty`] !== undefined).length;
-    const nuevas = filas.filter((l) => l.line_status === 'N' && (n === 1 || l[`check${n - 1}_qty`] === null || l[`check${n - 1}_qty`] === undefined)).length;
+    const nuevas = filas.filter((l) => l.line_status === 'N' && (n === 1 || [1, 2].filter((k) => k < n).every((k) => num(l[`check${k}_qty`]) === null))).length;
     const msg =
       `Se BORRARÁ lo contado en el ${nombre} (${contadas} línea(s) con cantidad` +
       (nuevas ? ` y ${nuevas} línea(s) N agregadas en este conteo` : '') +
@@ -354,21 +375,29 @@ function Contenido() {
           )}
           {editando && <button type="button" className="cc-btn verde" onClick={guardarSistema} disabled={b}><FaSave /> Guardar cambios</button>}
           {esSuperadmin && (
-            <button
-              type="button"
-              className={`cc-btn ${editandoConteo ? 'borde-gris' : 'morado'}`}
-              onClick={iniciarEdicionConteo}
-              disabled={b || editando || (!editandoConteo && (!fichaCerradaEdit || !lineasConteoUlt.length))}
-              title={
-                fichaCerradaEdit
-                  ? `Corregir las cantidades del ${nombreConteo(conteoUlt)} (último conteo de la ficha)`
-                  : 'Solo con la ficha cerrada (No conforme o Conforme): nadie debe estar contándola'
-              }
-            >
-              {editandoConteo ? <><FaLock /> Cancelar edición</> : <><FaPen /> Editar último conteo ({nombreConteo(conteoUlt)})</>}
-            </button>
+            <div className="cc-menu-conteo">
+              <button
+                type="button"
+                className={`cc-btn ${editandoConteo ? 'borde-gris' : 'morado'}`}
+                onClick={botonEditarConteo}
+                disabled={b || editando || (!editandoConteo && (!fichaCerradaEdit || !conteosEditables.length))}
+                title={fichaCerradaEdit ? 'Corregir las cantidades de un conteo (1er, 2do o 3er)' : 'Solo con la ficha cerrada (No conforme o Conforme): nadie debe estar contándola'}
+              >
+                {editandoConteo ? <><FaLock /> Cancelar edición</> : <><FaPen /> Editar conteo</>}
+              </button>
+              {eligiendoConteo && !editandoConteo && (
+                <div className="cc-menu-conteo-lista" role="menu">
+                  <span>¿Qué conteo desea editar?</span>
+                  {conteosEditables.map((n) => (
+                    <button key={n} type="button" role="menuitem" onClick={() => iniciarEdicionConteo(n)}>
+                      {nombreConteo(n)} <small>{lineasDelConteo(n).length} línea(s)</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
-          {editandoConteo && <button type="button" className="cc-btn verde" onClick={guardarConteo} disabled={b}><FaSave /> Guardar conteo</button>}
+          {!!editandoConteo && <button type="button" className="cc-btn verde" onClick={guardarConteo} disabled={b}><FaSave /> Guardar conteo</button>}
           {esSuperadmin && (
             <button
               type="button"
@@ -408,9 +437,10 @@ function Contenido() {
       {aviso && <div className={`cc-aviso ${aviso.tipo}`}>{aviso.texto}</div>}
       {agregando && <ModalAgregarLinea conteo={conteoUlt} onCerrar={() => setAgregando(false)} onGuardar={guardarLineaAdmin} />}
       {editando && <div className="cc-aviso info">Solo se edita la cantidad del sistema de las líneas agregadas en el conteo (N, en amarillo). El estado se recalcula al guardar.</div>}
-      {editandoConteo && (
+      {!!editandoConteo && (
         <div className="cc-aviso info">
-          Editando el <b>{nombreConteo(conteoUlt)}</b>: corrija la cantidad en la columna {nombreConteo(conteoUlt).replace(' conteo', '')} (en morado). Los conteos anteriores no se tocan. El estado de las líneas y de la ficha se recalcula al guardar.
+          Editando el <b>{nombreConteo(editandoConteo)}</b>: corrija la cantidad en la columna {nombreConteo(editandoConteo).replace(' conteo', '')} (en morado). Los otros conteos no se tocan. El estado de las líneas y de la ficha se recalcula al guardar
+          {editandoConteo < conteoUlt && <> (si una línea se recontó después, vale el recuento y solo cambia el historial; si una línea queda con diferencia, se recuenta al habilitar el siguiente conteo)</>}.
         </div>
       )}
 
@@ -476,7 +506,7 @@ function Contenido() {
                       const q = num(l[`check${n}_qty`]);
                       return (
                         <td key={n} title={l[`date_time_${n}`] ? `${l[`check${n}_by`] || ''} · ${formatearFechaHora(l[`date_time_${n}`])}` : ''}>
-                          {editandoConteo && n === conteoUlt && Number(l.check_status) === conteoUlt ? (
+                          {editandoConteo === n && idsEdit.has(l.uuid) ? (
                             <input
                               className="cc-input-sistema cc-input-conteo"
                               inputMode="decimal"

@@ -711,3 +711,19 @@
 /* Fuera del bloque anidado: @keyframes no se puede anidar */
 @keyframes cc-girar { to { transform: rotate(360deg); } }
 @keyframes cc-flash { 0%, 25% { background: #bfdbfe; } 100% { background: inherit; } }
+
+/* Detalle: menú «¿Qué conteo desea editar?» (SUPERADMIN) */
+.hco-ciclico .cc-menu-conteo { position: relative; display: inline-flex; }
+.hco-ciclico .cc-menu-conteo-lista {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 220px;
+  display: flex; flex-direction: column; gap: 4px; padding: 8px;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+.hco-ciclico .cc-menu-conteo-lista > span { font-size: 11px; font-weight: 800; color: #475569; padding: 2px 6px 6px; text-transform: uppercase; }
+.hco-ciclico .cc-menu-conteo-lista button {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 9px 10px; border: 0; border-radius: 8px; background: #f5f3ff; color: #5b21b6;
+  font-weight: 800; font-size: 13px; cursor: pointer; text-align: left;
+}
+.hco-ciclico .cc-menu-conteo-lista button:hover { background: #ede9fe; }
+.hco-ciclico .cc-menu-conteo-lista small { font-weight: 600; color: #64748b; }

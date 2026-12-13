@@ -707,7 +707,8 @@ begin
   if f.check_status >= 3 then raise exception 'Ya se hicieron los 3 conteos.'; end if;
 
   update public.ciclico_lineas set check_status = f.check_status + 1
-   where load_code = p_load_code and check_status = f.check_status and ubic_status in ('fal', 'sob');
+   -- <= : también líneas de un conteo anterior que quedaron con diferencia al editarlo (SUPERADMIN)
+   where load_code = p_load_code and check_status <= f.check_status and ubic_status in ('fal', 'sob');
   get diagnostics v_n = row_count;
   if v_n = 0 then raise exception 'No hay líneas faltantes o sobrantes para recontar.'; end if;
 
@@ -775,7 +776,7 @@ begin
   -- Líneas N agregadas en ESTE conteo (no traen cantidad del conteo anterior)
   delete from public.ciclico_lineas
    where load_code = p_load_code and line_status = 'N' and check_status = p_conteo
-     and (p_conteo = 1 or (case p_conteo when 2 then check1_qty else check2_qty end) is null);
+     and (p_conteo = 1 or (case p_conteo when 2 then check1_qty else coalesce(check2_qty, check1_qty) end) is null);
   get diagnostics v_quitadas = row_count;
 
   update public.ciclico_lineas l set
@@ -798,9 +799,9 @@ begin
     -- vuelve al resultado del conteo anterior (por eso se estaba recontando)
     ubic_status   = case
                       when p_conteo = 1 then null
-                      when (case p_conteo when 2 then l.check1_qty else l.check2_qty end) is null then null
-                      when (case p_conteo when 2 then l.check1_qty else l.check2_qty end) = coalesce(l.sku_qty, 0) then 'ok'
-                      when (case p_conteo when 2 then l.check1_qty else l.check2_qty end) > coalesce(l.sku_qty, 0) then 'sob'
+                      when (case p_conteo when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) is null then null
+                      when (case p_conteo when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) = coalesce(l.sku_qty, 0) then 'ok'
+                      when (case p_conteo when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) > coalesce(l.sku_qty, 0) then 'sob'
                       else 'fal'
                     end
   where l.load_code = p_load_code and l.check_status = p_conteo;
@@ -822,7 +823,7 @@ begin
 end;
 $$;
 
--- Corrige la cantidad del último conteo (solo SUPERADMIN, ficha cerrada). p_cambios: [{ id: uuid, qty: "12" }]
+-- Corrige la cantidad de cualquier conteo ya hecho (solo SUPERADMIN, ficha cerrada). p_cambios: [{ id: uuid, qty: "12" }]
 create or replace function public.ciclico_editar_conteo(p_load_code text, p_conteo int, p_cambios jsonb)
 returns jsonb
 language plpgsql
@@ -830,11 +831,12 @@ security definer
 set search_path = public
 as $$
 declare
-  u        record;
-  f        public.ciclico_fichas%rowtype;
-  v_rol    text;
-  v_n      int;
-  v_estado smallint;
+  u          record;
+  f          public.ciclico_fichas%rowtype;
+  v_rol      text;
+  v_n        int;
+  v_estado   smallint;
+  v_recontar int;
 begin
   select * into u from public.ciclico_usuario();
   select regexp_replace(upper(coalesce(e.rol, '')), '[\s_-]', '', 'g') into v_rol
@@ -845,13 +847,15 @@ begin
 
   select * into f from public.ciclico_fichas where load_code = p_load_code for update;
   if not found then raise exception 'Ficha no encontrada.'; end if;
-  if p_conteo is distinct from f.check_status::int then
-    raise exception 'Solo se puede editar el último conteo de la ficha (el conteo N° %).', f.check_status;
+  if p_conteo is null or p_conteo < 1 or p_conteo > f.check_status then
+    raise exception 'La ficha va en el conteo N° %: solo se editan los conteos 1 a %.', f.check_status, f.check_status;
   end if;
   if f.order_status not in (3, 4) then
     raise exception 'Solo se edita con la ficha cerrada (No conforme o Conforme). Ahora está Pendiente o En progreso.';
   end if;
 
+  -- Solo las líneas que tienen cantidad en ese conteo. El estado de la línea (ok/fal/sob) se
+  -- recalcula si ese conteo es el último que tuvo la línea; si después se recontó, vale el recuento.
   with c as (
     select (x->>'id')::uuid as id, public.ciclico_num(x->>'qty') as qty
     from jsonb_array_elements(coalesce(p_cambios, '[]'::jsonb)) x
@@ -864,25 +868,31 @@ begin
     check3_qty  = case when p_conteo = 3 then c.qty else l.check3_qty end,
     date_time_3 = case when p_conteo = 3 then now() else l.date_time_3 end,
     ubic_status = case
+                    when l.check_status <> p_conteo then l.ubic_status
                     when c.qty = coalesce(l.sku_qty, 0) then 'ok'
                     when c.qty > coalesce(l.sku_qty, 0) then 'sob'
                     else 'fal'
                   end
   from c
-  where l.uuid = c.id and l.load_code = p_load_code and l.check_status = p_conteo and c.qty is not null;
+  where l.uuid = c.id and l.load_code = p_load_code and l.check_status >= p_conteo
+    and (case p_conteo when 1 then l.check1_qty when 2 then l.check2_qty else l.check3_qty end) is not null
+    and c.qty is not null and c.qty >= 0;
   get diagnostics v_n = row_count;
 
-  -- Mismo criterio que al finalizar el conteo: diferencias en las líneas de ese conteo → No conforme
+  -- La ficha es No conforme si alguna línea quedó con diferencia (en su último conteo)
   v_estado := case when exists (
-    select 1 from public.ciclico_lineas
-    where load_code = p_load_code and check_status = p_conteo and ubic_status in ('fal', 'sob')
+    select 1 from public.ciclico_lineas where load_code = p_load_code and ubic_status in ('fal', 'sob')
   ) then 3 else 4 end;
   if v_estado <> f.order_status then
     update public.ciclico_fichas set order_status = v_estado where load_code = p_load_code;
     update public.ciclico_lineas set order_status = v_estado where load_code = p_load_code;
   end if;
 
-  return jsonb_build_object('ok', true, 'actualizadas', v_n, 'estado', v_estado);
+  -- Líneas de un conteo anterior que quedaron con diferencia: pasan al siguiente conteo al habilitarlo
+  select count(*) into v_recontar from public.ciclico_lineas
+   where load_code = p_load_code and check_status < f.check_status and ubic_status in ('fal', 'sob');
+
+  return jsonb_build_object('ok', true, 'actualizadas', v_n, 'estado', v_estado, 'recontar', v_recontar);
 end;
 $$;
 
@@ -980,7 +990,7 @@ begin
   -- Líneas N agregadas en el conteo que se deshace (no traen cantidad del conteo anterior)
   delete from public.ciclico_lineas
    where load_code = p_load_code and line_status = 'N' and check_status = v_n
-     and (case v_n when 2 then check1_qty else check2_qty end) is null;
+     and (case v_n when 2 then check1_qty else coalesce(check2_qty, check1_qty) end) is null;
   get diagnostics v_quitadas = row_count;
 
   select count(*) into v_contadas from public.ciclico_lineas
@@ -988,7 +998,8 @@ begin
      and (case v_n when 2 then check2_qty else check3_qty end) is not null;
 
   update public.ciclico_lineas l set
-    check_status  = v_p,
+    -- una línea que pasó del 1er al 3er conteo (se editó el 1ro) vuelve al 1ro
+    check_status  = case when v_n = 3 and l.check2_qty is null and l.check1_qty is not null then 1 else v_p end,
     check2_qty    = case when v_n = 2 then null else l.check2_qty end,
     check2_date   = case when v_n = 2 then null else l.check2_date end,
     check2_by     = case when v_n = 2 then null else l.check2_by end,
@@ -1001,9 +1012,9 @@ begin
     date_time_3   = case when v_n = 3 then null else l.date_time_3 end,
     -- estado que tenía en el conteo anterior
     ubic_status   = case
-                      when (case v_n when 2 then l.check1_qty else l.check2_qty end) is null then null
-                      when (case v_n when 2 then l.check1_qty else l.check2_qty end) = coalesce(l.sku_qty, 0) then 'ok'
-                      when (case v_n when 2 then l.check1_qty else l.check2_qty end) > coalesce(l.sku_qty, 0) then 'sob'
+                      when (case v_n when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) is null then null
+                      when (case v_n when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) = coalesce(l.sku_qty, 0) then 'ok'
+                      when (case v_n when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) > coalesce(l.sku_qty, 0) then 'sob'
                       else 'fal'
                     end
   where l.load_code = p_load_code and l.check_status = v_n;
@@ -1011,7 +1022,7 @@ begin
 
   v_estado := case when exists (
     select 1 from public.ciclico_lineas
-    where load_code = p_load_code and check_status = v_p and ubic_status in ('fal', 'sob')
+    where load_code = p_load_code and ubic_status in ('fal', 'sob')
   ) then 3 else 4 end;
 
   update public.ciclico_lineas set order_status = v_estado, order_by = null where load_code = p_load_code;

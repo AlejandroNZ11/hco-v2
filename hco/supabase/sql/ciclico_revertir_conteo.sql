@@ -49,7 +49,7 @@ begin
   -- Líneas N agregadas en el conteo que se deshace (no traen cantidad del conteo anterior)
   delete from public.ciclico_lineas
    where load_code = p_load_code and line_status = 'N' and check_status = v_n
-     and (case v_n when 2 then check1_qty else check2_qty end) is null;
+     and (case v_n when 2 then check1_qty else coalesce(check2_qty, check1_qty) end) is null;
   get diagnostics v_quitadas = row_count;
 
   select count(*) into v_contadas from public.ciclico_lineas
@@ -57,7 +57,8 @@ begin
      and (case v_n when 2 then check2_qty else check3_qty end) is not null;
 
   update public.ciclico_lineas l set
-    check_status  = v_p,
+    -- una línea que pasó del 1er al 3er conteo (se editó el 1ro) vuelve al 1ro
+    check_status  = case when v_n = 3 and l.check2_qty is null and l.check1_qty is not null then 1 else v_p end,
     check2_qty    = case when v_n = 2 then null else l.check2_qty end,
     check2_date   = case when v_n = 2 then null else l.check2_date end,
     check2_by     = case when v_n = 2 then null else l.check2_by end,
@@ -70,9 +71,9 @@ begin
     date_time_3   = case when v_n = 3 then null else l.date_time_3 end,
     -- estado que tenía en el conteo anterior
     ubic_status   = case
-                      when (case v_n when 2 then l.check1_qty else l.check2_qty end) is null then null
-                      when (case v_n when 2 then l.check1_qty else l.check2_qty end) = coalesce(l.sku_qty, 0) then 'ok'
-                      when (case v_n when 2 then l.check1_qty else l.check2_qty end) > coalesce(l.sku_qty, 0) then 'sob'
+                      when (case v_n when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) is null then null
+                      when (case v_n when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) = coalesce(l.sku_qty, 0) then 'ok'
+                      when (case v_n when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) > coalesce(l.sku_qty, 0) then 'sob'
                       else 'fal'
                     end
   where l.load_code = p_load_code and l.check_status = v_n;
@@ -80,7 +81,7 @@ begin
 
   v_estado := case when exists (
     select 1 from public.ciclico_lineas
-    where load_code = p_load_code and check_status = v_p and ubic_status in ('fal', 'sob')
+    where load_code = p_load_code and ubic_status in ('fal', 'sob')
   ) then 3 else 4 end;
 
   update public.ciclico_lineas set order_status = v_estado, order_by = null where load_code = p_load_code;

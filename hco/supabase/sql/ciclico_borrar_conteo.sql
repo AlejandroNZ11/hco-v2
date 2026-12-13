@@ -34,7 +34,7 @@ begin
   -- Líneas N agregadas en ESTE conteo (no traen cantidad del conteo anterior)
   delete from public.ciclico_lineas
    where load_code = p_load_code and line_status = 'N' and check_status = p_conteo
-     and (p_conteo = 1 or (case p_conteo when 2 then check1_qty else check2_qty end) is null);
+     and (p_conteo = 1 or (case p_conteo when 2 then check1_qty else coalesce(check2_qty, check1_qty) end) is null);
   get diagnostics v_quitadas = row_count;
 
   update public.ciclico_lineas l set
@@ -57,9 +57,9 @@ begin
     -- vuelve al resultado del conteo anterior (por eso se estaba recontando)
     ubic_status   = case
                       when p_conteo = 1 then null
-                      when (case p_conteo when 2 then l.check1_qty else l.check2_qty end) is null then null
-                      when (case p_conteo when 2 then l.check1_qty else l.check2_qty end) = coalesce(l.sku_qty, 0) then 'ok'
-                      when (case p_conteo when 2 then l.check1_qty else l.check2_qty end) > coalesce(l.sku_qty, 0) then 'sob'
+                      when (case p_conteo when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) is null then null
+                      when (case p_conteo when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) = coalesce(l.sku_qty, 0) then 'ok'
+                      when (case p_conteo when 2 then l.check1_qty else coalesce(l.check2_qty, l.check1_qty) end) > coalesce(l.sku_qty, 0) then 'sob'
                       else 'fal'
                     end
   where l.load_code = p_load_code and l.check_status = p_conteo;

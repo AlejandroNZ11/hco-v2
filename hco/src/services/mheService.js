@@ -171,6 +171,7 @@ export const obtenerUltimasInspecciones = async () => {
           clave: 'id',
           tablaLocal: localDb.inspecciones,
           esPendiente: esInspeccionPendiente,
+          conEliminados: true, // inspecciones eliminadas por SUPERADMIN se quitan de este dispositivo
         }),
         refrescarCatalogosMhe()
       ]);
@@ -266,6 +267,42 @@ export const aprobarInspeccionMhe = async (inspeccionId, usuarioId) => {
 };
 
 /**
+ * Elimina una inspección registrada por error (SOLO SUPERADMIN, lo valida también el servidor).
+ * - Pendiente de envío ('local_...'): se quita del dispositivo y de la cola offline.
+ * - Ya en Supabase: función `mhe_eliminar_inspeccion` (guarda copia + motivo, borra respuestas y
+ *   recalcula el estado del equipo). Ver supabase/sql/mhe_eliminar_inspeccion.sql.
+ */
+export const eliminarInspeccionMhe = async (inspeccionId, motivo) => {
+  const motivoLimpio = String(motivo || '').trim();
+  if (motivoLimpio.length < 10) throw new Error('Indica el motivo de la eliminación (mínimo 10 caracteres).');
+
+  if (String(inspeccionId).startsWith('local_')) {
+    const itemsCola = await localDb.sync_queue
+      .filter(i => i.tabla === 'inspecciones' && i.payload?.idLocal === inspeccionId)
+      .toArray();
+    await localDb.sync_queue.bulkDelete(itemsCola.map(i => i.id));
+    await localDb.respuestas_inspeccion.where('inspeccion_id').equals(inspeccionId).delete();
+    await localDb.inspecciones.delete(inspeccionId);
+    return { ok: true, local: true };
+  }
+
+  if (!navigator.onLine) throw new Error('Necesitas conexión a internet para eliminar una inspección.');
+
+  const { data, error } = await supabase.rpc('mhe_eliminar_inspeccion', {
+    p_id: inspeccionId,
+    p_motivo: motivoLimpio,
+  });
+  if (error) throw new Error(error.message);
+
+  await localDb.respuestas_inspeccion.where('inspeccion_id').equals(inspeccionId).delete();
+  await localDb.inspecciones.delete(inspeccionId);
+  if (data?.equipo_id && data?.estado_equipo) {
+    await localDb.equipos.update(data.equipo_id, { estado_operativo: data.estado_equipo }).catch(() => {});
+  }
+  return data;
+};
+
+/**
  * Habilita un equipo que había quedado INOPERATIVO (Exclusivo QHSE y SUPERADMIN).
  * Se guarda en la tabla 'equipos' para NO alterar el registro histórico de 'inspecciones'.
  */
@@ -347,6 +384,11 @@ export const obtenerUltimaInspeccionEquipo = async (equipoId) => {
     .filter(i => String(i.equipo_id) === String(equipoId))
     .sort((a, b) => new Date(b.fecha_hora || 0).getTime() - new Date(a.fecha_hora || 0).getTime());
 
+  // Con red, de Dexie solo cuentan las PENDIENTES DE ENVÍO (aún no están en Supabase). Las ya
+  // sincronizadas pueden estar desactualizadas: p. ej. una inspección eliminada por SUPERADMIN que
+  // este dispositivo aún no quitó → daría un "horómetro anterior" que ya no existe.
+  const pendientesLocales = todasLocales.filter(esInspeccionPendiente);
+
   let equipoActual = await localDb.equipos.get(equipoId);
 
   if (navigator.onLine) {
@@ -373,8 +415,15 @@ export const obtenerUltimaInspeccionEquipo = async (equipoId) => {
       }
 
       const data = resUltimaInsp.data;
+      if (!resUltimaInsp.error && !data) {
+        // El servidor no tiene inspecciones de este equipo (p. ej. se eliminó la única)
+        const pendiente = pendientesLocales[0];
+        if (!pendiente) return null;
+        const respLocal = await localDb.respuestas_inspeccion.where('inspeccion_id').equals(pendiente.id).toArray();
+        return { ...pendiente, equipos: equipoActual || null, respuestas: respLocal };
+      }
       if (!resUltimaInsp.error && data) {
-        const localMasReciente = todasLocales[0];
+        const localMasReciente = pendientesLocales[0];
         if (
           localMasReciente &&
           new Date(localMasReciente.fecha_hora || 0) > new Date(data.fecha_hora || 0)

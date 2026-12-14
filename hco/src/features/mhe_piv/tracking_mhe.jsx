@@ -9,9 +9,11 @@ import {
   FaUndo, 
   FaChevronLeft, 
   FaChevronRight,
-  FaClipboardCheck
+  FaClipboardCheck,
+  FaTrashAlt
 } from 'react-icons/fa';
 import CoberturaChecklist from './CoberturaChecklist';
+import EliminarInspeccionModal from './EliminarInspeccionModal';
 import Loading from '../../layouts/Loading';
 import './tracking_mhe.css';
 import * as XLSX from 'xlsx';
@@ -21,6 +23,7 @@ import {
   obtenerUltimasInspecciones, 
   aprobarInspeccionMhe,
   habilitarEquipoMhe,
+  eliminarInspeccionMhe,
   leerInspeccionesLocales,
   registrarCambioRemotoMhe
 } from '../../services/mheService';
@@ -45,6 +48,7 @@ function TrackingMHEContenido() {
   const [inspecciones, setInspecciones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [verCobertura, setVerCobertura] = useState(false);
+  const [inspAEliminar, setInspAEliminar] = useState(null);
 
   // 1. Leemos los usuarios desde Dexie
   const usuariosDb = useLiveQuery(() => localDb.usuarios.toArray(), [], []);
@@ -103,6 +107,7 @@ function TrackingMHEContenido() {
   const esAdminSupervisorSuperAdmin = esSuperAdminOSupervisor || rolUsuario === 'admin';
   
   // Permiso exclusivo para habilitar equipos inoperativos: Área QHSE o Rol SUPERADMIN
+  const esSuperAdmin = rolUsuario === 'superadmin';
   const puedeHabilitarEquipo = rolUsuario === 'superadmin' || areaUsuario.includes('QHSE');
 
   // 2. Diccionario rápido que relaciona UUID -> Nombre
@@ -445,6 +450,16 @@ function TrackingMHEContenido() {
     }
   };
 
+  // Eliminar checklist registrado por error (solo SUPERADMIN; confirmación en EliminarInspeccionModal)
+  const handleEliminarConfirmado = async (motivo) => {
+    const insp = inspAEliminar;
+    await eliminarInspeccionMhe(insp.id, motivo); // si falla, el modal muestra el error
+    setInspAEliminar(null);
+    setInspecciones((prev) => prev.filter((i) => i.id !== insp.id));
+    alert(`La inspección del equipo ${insp.equipos?.serie || ''} fue eliminada.`);
+    cargarInspecciones();
+  };
+
   const handleExportarExcel = () => {
     if (!puedeExportar) {
       return alert("No tienes permisos para exportar. Solo Superadmin y Supervisor pueden realizar esta acción.");
@@ -654,6 +669,15 @@ function TrackingMHEContenido() {
           )}
         </div>
       </section>
+
+      {inspAEliminar && esSuperAdmin && (
+        <EliminarInspeccionModal
+          inspeccion={inspAEliminar}
+          formatearFecha={formatearFecha}
+          onCancelar={() => setInspAEliminar(null)}
+          onConfirmar={handleEliminarConfirmado}
+        />
+      )}
 
       {verCobertura && esSuperAdminOSupervisor && (
         <CoberturaChecklist inspecciones={inspecciones} onClose={() => setVerCobertura(false)} />
@@ -903,7 +927,19 @@ function TrackingMHEContenido() {
                           >
                             <FaWrench />
                           </button>
-  
+
+                          {/* Botón Eliminar (solo SUPERADMIN) */}
+                          {esSuperAdmin && (
+                            <button
+                              type="button"
+                              className="btn-tabla-eliminar"
+                              onClick={() => setInspAEliminar(insp)}
+                              title="Eliminar inspección (registrada por error)"
+                              aria-label={`Eliminar inspección del equipo ${insp.equipos?.serie || ''}`}
+                            >
+                              <FaTrashAlt />
+                            </button>
+                          )}
                         </div>
                       </td>
 

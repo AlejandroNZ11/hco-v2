@@ -14,6 +14,7 @@ import {
   FaSave,
   FaClipboardList,
   FaImage,
+  FaExclamation,
   FaChartPie,
 } from 'react-icons/fa';
 import Loading from '../../layouts/Loading';
@@ -56,6 +57,13 @@ const extraerIdDrive = (url) => {
                 str.match(/\/d\/([a-zA-Z0-9_-]+)/) ||
                 str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
   return match ? match[1] : (str.length > 20 && !str.includes('/') ? str : null);
+};
+
+// URL renderizable de la foto LUP (Drive -> lh3 con ancho solicitado)
+const urlFotoLup = (valor, ancho = 1280) => {
+  if (!valor) return '';
+  const driveId = extraerIdDrive(valor);
+  return driveId ? `https://lh3.googleusercontent.com/d/${driveId}=w${ancho}` : valor;
 };
 
 // Si Google Drive rechaza una URL de imagen, prueba las alternativas en orden
@@ -188,6 +196,14 @@ function TrackingLupContenido() {
 
   // Zoom de Foto
   const [zoomFotoUrl, setZoomFotoUrl] = useState(null);
+
+  // Cerrar la vista grande con la tecla Escape
+  useEffect(() => {
+    if (!zoomFotoUrl) return;
+    const onKey = (e) => { if (e.key === 'Escape') setZoomFotoUrl(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomFotoUrl]);
 
   const estadoInicialFormulario = {
     numero_lup: '',
@@ -939,6 +955,7 @@ function TrackingLupContenido() {
                 <th style={{ width: '90px' }}>Impacto</th>
                 <th>Área Impacto</th>
                 <th>Título</th>
+                <th style={{ textAlign: 'center', width: '64px' }}>Foto</th>
                 <th>Estado</th>
                 <th>Entrenamiento</th>
                 <th>F. Entrenamiento</th>
@@ -952,7 +969,7 @@ function TrackingLupContenido() {
             <tbody>
               {registrosPaginados.length === 0 ? (
                 <tr>
-                  <td colSpan="18" style={{ textAlign: 'center', padding: '28px', color: '#64748b' }}>
+                  <td colSpan="19" style={{ textAlign: 'center', padding: '28px', color: '#64748b' }}>
                     No se encontraron registros de LUP con los filtros seleccionados.
                   </td>
                 </tr>
@@ -986,6 +1003,28 @@ function TrackingLupContenido() {
                       <td>{reg.area_impacto || '-'}</td>
                       <td style={{ textAlign: 'left', maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis' }} title={reg.titulo}>
                         <strong>{reg.titulo || '-'}</strong>
+                      </td>
+                      <td style={{ textAlign: 'center' }}>
+                        {reg.foto_lup ? (
+                          <button
+                            type="button"
+                            className="btn-foto-thumb"
+                            title="Ver foto"
+                            onClick={() => setZoomFotoUrl(urlFotoLup(reg.foto_lup, 1600))}
+                          >
+                            <img
+                              src={urlFotoLup(reg.foto_lup, 120)}
+                              alt={`Foto ${reg.numero_lup || 'LUP'}`}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={manejarErrorFotoDrive}
+                            />
+                          </button>
+                        ) : (
+                          <span className="foto-thumb-vacia" title="Sin foto">
+                            <FaExclamation />
+                          </span>
+                        )}
                       </td>
                       <td>
                         <span className="badge-concluido">{reg.estado || 'CONCLUIDO'}</span>

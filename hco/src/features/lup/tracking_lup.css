@@ -952,6 +952,56 @@
     transform: scale(1.12) !important;
   }
 
+  /* MINIATURA DE FOTO EN TABLA */
+
+  .tracking-lup-page .btn-foto-thumb {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 1.5px solid #cbd5e1;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #f1f5f9;
+    cursor: zoom-in;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .tracking-lup-page .btn-foto-thumb:hover {
+    transform: scale(1.08);
+    border-color: #0f4c81;
+    box-shadow: 0 4px 10px rgba(15, 76, 129, 0.25);
+  }
+
+  .tracking-lup-page .btn-foto-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .tracking-lup-page .foto-thumb-vacia {
+    width: 40px;
+    height: 40px;
+    border: 1.5px solid #fca5a5;
+    border-radius: 8px;
+    background: #fef2f2;
+    color: #dc2626;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+  }
+
+  @media (max-width: 640px) {
+    .tc-zoom-overlay { padding: 8px !important; }
+    .tc-zoom-card { max-width: 100vw !important; max-height: 100vh !important; }
+    .tc-zoom-image { max-width: 96vw !important; max-height: 88vh !important; border-radius: 8px !important; }
+    .tc-zoom-close-btn { top: 8px !important; right: 8px !important; width: 42px !important; height: 42px !important; }
+  }
+
   /* 8. RESPONSIVE */
 
   @media (max-width: 1150px) {

@@ -338,19 +338,11 @@ function TrackingLupContenido() {
     container.scrollLeft = dragData.current.scrollLeft - walk;
   };
 
-  const totalLupCount = lups.length;
-  const entrenadosCount = useMemo(() => lups.filter((l) => String(l.entrenamiento).toUpperCase() === 'ENTRENADO').length, [lups]);
-  const activosCount = useMemo(() => lups.filter((l) => esLupActiva(l)).length, [lups]);
-  const inactivosCount = useMemo(() => lups.filter((l) => !esLupActiva(l)).length, [lups]);
-
-  const registrosFiltrados = useMemo(() => {
+  // Base: todos los filtros excepto Entrenamiento y Operatividad (los manejan también las tarjetas KPI)
+  const registrosBase = useMemo(() => {
     return lups.filter((reg) => {
-      const operatividadTexto = esLupActiva(reg) ? 'ACTIVO' : 'INACTIVO';
-
       if (filtrosActivos.tipoLup !== 'Todos' && reg.tipo_lup !== filtrosActivos.tipoLup) return false;
       if (filtrosActivos.impacto !== 'Todos' && reg.impacto !== filtrosActivos.impacto) return false;
-      if (filtrosActivos.entrenamiento !== 'Todos' && reg.entrenamiento !== filtrosActivos.entrenamiento) return false;
-      if (filtrosActivos.operatividad !== 'Todos' && operatividadTexto !== filtrosActivos.operatividad) return false;
 
       if (filtrosActivos.fechaIni && reg.fecha_lup) {
         const fechaIso = String(reg.fecha_lup).slice(0, 10);
@@ -386,6 +378,40 @@ function TrackingLupContenido() {
       return true;
     });
   }, [lups, filtrosActivos]);
+
+  const registrosFiltrados = useMemo(() => {
+    return registrosBase.filter((reg) => {
+      const operatividadTexto = esLupActiva(reg) ? 'ACTIVO' : 'INACTIVO';
+      if (filtrosActivos.entrenamiento !== 'Todos' && reg.entrenamiento !== filtrosActivos.entrenamiento) return false;
+      if (filtrosActivos.operatividad !== 'Todos' && operatividadTexto !== filtrosActivos.operatividad) return false;
+      return true;
+    });
+  }, [registrosBase, filtrosActivos]);
+
+  // KPIs enlazados a los filtros aplicados (sin contar Entrenamiento/Operatividad para que no se anulen al hacer clic)
+  const totalLupCount = registrosBase.length;
+  const entrenadosCount = useMemo(() => registrosBase.filter((l) => String(l.entrenamiento).toUpperCase() === 'ENTRENADO').length, [registrosBase]);
+  const activosCount = useMemo(() => registrosBase.filter((l) => esLupActiva(l)).length, [registrosBase]);
+  const inactivosCount = useMemo(() => registrosBase.filter((l) => !esLupActiva(l)).length, [registrosBase]);
+
+  // Clic en tarjeta KPI: filtra la tabla (clic de nuevo en la activa = quitar filtro)
+  const kpiActivo =
+    filtrosActivos.entrenamiento === 'ENTRENADO' && filtrosActivos.operatividad === 'Todos' ? 'entrenados'
+    : filtrosActivos.operatividad === 'ACTIVO' && filtrosActivos.entrenamiento === 'Todos' ? 'activos'
+    : filtrosActivos.operatividad === 'INACTIVO' && filtrosActivos.entrenamiento === 'Todos' ? 'inactivos'
+    : filtrosActivos.entrenamiento === 'Todos' && filtrosActivos.operatividad === 'Todos' ? 'total'
+    : null;
+
+  const handleClickKpi = (tipo) => {
+    const destino = tipo === kpiActivo ? 'total' : tipo;
+    const cambios = {
+      entrenamiento: destino === 'entrenados' ? 'ENTRENADO' : 'Todos',
+      operatividad: destino === 'activos' ? 'ACTIVO' : destino === 'inactivos' ? 'INACTIVO' : 'Todos'
+    };
+    setFiltrosForm((prev) => ({ ...prev, ...cambios }));
+    setFiltrosActivos((prev) => ({ ...prev, ...cambios }));
+    setPaginaActual(1);
+  };
 
   const totalPaginas = Math.max(1, Math.ceil(registrosFiltrados.length / ITEMS_POR_PAGINA));
   const indiceInicio = (paginaActual - 1) * ITEMS_POR_PAGINA;
@@ -745,19 +771,47 @@ function TrackingLupContenido() {
         </section>
 
         <section className="kpi-container-card">
-          <div className="kpi-blue-box">
+          <div
+            className={`kpi-blue-box kpi-clickable ${kpiActivo === 'total' ? 'kpi-seleccionado' : ''}`}
+            role="button"
+            tabIndex={0}
+            title="Filtrar tabla"
+            onClick={() => handleClickKpi('total')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClickKpi('total'); } }}
+          >
             <span className="kpi-box-title">TOTAL LUP</span>
             <strong className="kpi-box-value">{totalLupCount}</strong>
           </div>
-          <div className="kpi-blue-box">
+          <div
+            className={`kpi-blue-box kpi-clickable ${kpiActivo === 'entrenados' ? 'kpi-seleccionado' : ''}`}
+            role="button"
+            tabIndex={0}
+            title="Filtrar tabla"
+            onClick={() => handleClickKpi('entrenados')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClickKpi('entrenados'); } }}
+          >
             <span className="kpi-box-title">ENTRENADOS</span>
             <strong className="kpi-box-value">{entrenadosCount}</strong>
           </div>
-          <div className="kpi-blue-box">
+          <div
+            className={`kpi-blue-box kpi-clickable ${kpiActivo === 'activos' ? 'kpi-seleccionado' : ''}`}
+            role="button"
+            tabIndex={0}
+            title="Filtrar tabla"
+            onClick={() => handleClickKpi('activos')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClickKpi('activos'); } }}
+          >
             <span className="kpi-box-title">ACTIVOS</span>
             <strong className="kpi-box-value">{activosCount}</strong>
           </div>
-          <div className="kpi-blue-box">
+          <div
+            className={`kpi-blue-box kpi-clickable ${kpiActivo === 'inactivos' ? 'kpi-seleccionado' : ''}`}
+            role="button"
+            tabIndex={0}
+            title="Filtrar tabla"
+            onClick={() => handleClickKpi('inactivos')}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleClickKpi('inactivos'); } }}
+          >
             <span className="kpi-box-title">INACTIVOS</span>
             <strong className="kpi-box-value">{inactivosCount}</strong>
           </div>

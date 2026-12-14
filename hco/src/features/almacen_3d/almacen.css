@@ -569,3 +569,27 @@ body.alm-sin-scroll { overflow: hidden; }
 .alm-girar { animation: alm-girar 1s linear infinite; }
 @keyframes alm-girar { to { transform: rotate(360deg); } }
 .alm-stock-filtrando { opacity: 0.6; transition: opacity 0.15s; }
+
+/* ---------- Actividad ABC ---------- */
+.alm-abc-vacio { border: 1px dashed var(--alm-line); border-radius: 10px; padding: 10px; font-size: 12.5px; color: #334155; display: flex; flex-direction: column; gap: 8px; margin: 6px 0 10px; }
+.alm-abc-vacio p { margin: 0; }
+.alm-abc-vacio table { border-collapse: collapse; font-size: 11.5px; }
+.alm-abc-vacio th, .alm-abc-vacio td { border: 1px solid var(--alm-line); padding: 2px 10px; }
+.alm-abc-vacio th { background: #f1f5f9; color: #64748b; }
+.alm-abc-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 5px; margin: 8px 0 4px; }
+.alm-abc-cats button { display: flex; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--alm-line); border-radius: 8px; background: #fff; cursor: pointer; opacity: 0.45; text-align: left; min-width: 0; }
+.alm-abc-cats button.activo { opacity: 1; border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); }
+.alm-abc-cats i { width: 12px; height: 12px; border-radius: 3px; background: var(--c); flex: 0 0 auto; }
+.alm-abc-cats span { display: flex; flex-direction: column; min-width: 0; }
+.alm-abc-cats b { font-size: 13px; color: #0f172a; }
+.alm-abc-cats small { font-size: 9.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.alm-abc-aviso:disabled { cursor: default; }
+.alm-abc-aviso span { font-weight: 500 !important; font-size: 12px; }
+.alm-abc-aviso .alm-abc-ico { flex: 0 0 auto; }
+.alm-abc-aviso.error .alm-abc-ico, .alm-abc-aviso.error b { color: #dc2626; }
+.alm-abc-aviso.aviso .alm-abc-ico, .alm-abc-aviso.aviso b { color: #d97706; }
+.alm-abc-aviso.info .alm-abc-ico, .alm-abc-aviso.info b { color: #64748b; }
+.alm-abc-aviso > svg:first-child { font-size: 10px; color: #94a3b8; flex: 0 0 auto; }
+.alm-abc-sp { width: 10px; flex: 0 0 10px !important; }
+.alm-abc-link { border: 0; background: none; padding: 0; cursor: pointer; font-size: 11.5px; color: #0f172a; text-align: left; display: inline-flex; align-items: center; gap: 4px; }
+.alm-abc-link:hover { color: #ea580c; text-decoration: underline; }

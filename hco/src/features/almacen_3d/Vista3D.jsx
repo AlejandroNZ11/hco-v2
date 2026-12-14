@@ -2186,7 +2186,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         const ac = cu.cargas.instanceMatrix.array;
         const ap = cu.pallets.instanceMatrix.array;
         const cero = new THREE.Matrix4().makeScale(0, 0, 0).elements;
-        const esStock = calor.modo === 'stock';
+        const esStock = calor.modo === 'stock' || calor.modo === 'abc';
         Object.entries(cu.rangos).forEach(([cod, r]) => {
           // en stock la caja de color reemplaza a la carga (queda el pallet debajo)
           if (esStock && calor.ubic[cod]) {
@@ -2204,7 +2204,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     const lista = calor ? Object.entries(calor.ubic).filter(([cod]) => m.dims.cajas[cod]) : [];
     if (!lista.length) return;
     const grupo = new THREE.Group();
-    const esStock = calor.modo === 'stock';
+    const esStock = calor.modo === 'stock' || calor.modo === 'abc'; // ABC usa las mismas cajas sólidas
     // stock: caja sólida del color del SKU sobre el pallet (con sombreado para que se vea el volumen)
     const bloques = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 1, 1),

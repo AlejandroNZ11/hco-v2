@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FaWarehouse, FaSave, FaSearch, FaFileExcel, FaFileUpload, FaLock, FaTimes, FaUndoAlt,
-  FaClipboardCheck, FaExclamationTriangle, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight, FaUsers, FaBoxes,
+  FaClipboardCheck, FaExclamationTriangle, FaTruckLoading, FaDolly, FaShippingFast, FaExchangeAlt, FaChevronLeft, FaChevronRight, FaUsers, FaBoxes, FaLayerGroup,
 } from 'react-icons/fa';
 import * as XLSX from 'xlsx';
 import { cargarConfigAlmacen, guardarConfigAlmacen } from '../../services/almacenService';
@@ -15,6 +15,9 @@ import ContadoresCiclico from './ContadoresCiclico';
 import PanelAnomalias from './PanelAnomalias';
 import PanelStock from './PanelStock';
 import FichaStock from './FichaStock';
+import { nombreAbc } from './abcModelo';
+
+const PanelABC = lazy(() => import('./PanelABC'));
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import './almacen.css';
 
@@ -35,6 +38,8 @@ const ACTIVIDADES = [
   { k: 'anomalias', t: 'Anomalías', icono: FaExclamationTriangle, lista: true, libre: true },
   // Stock: cada SKU de un color en el rack (CSV INVENTORY_DETAILS → tabla stock_almacen)
   { k: 'stock', t: 'Stock', icono: FaBoxes, lista: true, libre: true },
+  // ABC: Excel (A = SKU, B = categoría) cruzado con el stock; cada ubicación del color de su categoría
+  { k: 'abc', t: 'ABC', icono: FaLayerGroup, lista: true, libre: true },
   // Personal: abre una ventana con los uniformes 3D (no cambia la actividad del mapa)
   { k: 'personal', t: 'Personal', icono: FaUsers, lista: true, libre: true, ventana: true },
   { k: 'recepcion', t: 'Recepción', icono: FaTruckLoading },
@@ -118,7 +123,8 @@ export default function Almacen3D() {
   const [enfoque, setEnfoque] = useState(null);
   const [calorAnom, setCalorAnom] = useState(null); // mapa de calor de anomalías { ubic, prof, max, maxProf }
   const [calorStock, setCalorStock] = useState(null); // stock por ubicación { ubic, colores, lineas, … }
-  const calor = actividad === 'anomalias' ? calorAnom : actividad === 'stock' ? calorStock : null;
+  const [calorAbc, setCalorAbc] = useState(null); // clasificación ABC por ubicación { ubic, colores, lineas, … }
+  const calor = actividad === 'anomalias' ? calorAnom : actividad === 'stock' ? calorStock : actividad === 'abc' ? calorAbc : null;
 
   useEffect(() => {
     cargarConfigAlmacen().then((r) => {
@@ -194,6 +200,13 @@ export default function Almacen3D() {
   const hover3d = useCallback(
     (cod, x, y) => {
       if (!cod) return setTip(null);
+      if (calor?.modo === 'abc') {
+        const ls = calor.lineas[cod];
+        if (!ls) return setTip({ texto: `${cod} · sin stock / filtrada`, x, y });
+        const p = ls.reduce((a, b) => (b.qty_on_hand > a.qty_on_hand ? b : a));
+        const cats = [...new Set(ls.map((l) => l.cat))].join(' / ');
+        return setTip({ texto: `${cod} · ${nombreAbc(p.cat)}${p.asumida && p.cat !== '-' ? ' (asumida: no está en el Excel)' : ''} · ${p.sku} · ${String(p.descripcion || '').slice(0, 36)} · ${p.qty_on_hand.toLocaleString()} ${p.um || ''}${ls.length > 1 ? ` · ${ls.length} líneas (${cats})` : ''}`, x, y });
+      }
       if (calor?.modo === 'stock') {
         const ls = calor.lineas[cod];
         if (!ls) return setTip({ texto: `${cod} · sin stock`, x, y });
@@ -403,6 +416,12 @@ export default function Almacen3D() {
 
         {actividad === 'anomalias' && vista !== 'config' && (
           <PanelAnomalias cfg={cfg} validas={validas} onCalor={setCalorAnom} onEnfocar={enfocarAnomalia} onCerrar={() => setActividad(null)} />
+        )}
+
+        {actividad === 'abc' && vista !== 'config' && (
+          <Suspense fallback={null}>
+            <PanelABC cfg={cfg} validas={validas} onCalor={setCalorAbc} onEnfocar={enfocarAnomalia} onCerrar={() => setActividad(null)} />
+          </Suspense>
         )}
 
         {actividad === 'stock' && vista !== 'config' && (

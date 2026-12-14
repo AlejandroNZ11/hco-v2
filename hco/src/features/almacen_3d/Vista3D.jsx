@@ -59,6 +59,70 @@ const COLOR_CARTON_PEL = new THREE.Color('#e7b04a');
 const COLOR_VACIA = new THREE.Color('#e2e8f0');
 // Celular o tablet (pantalla táctil): se dibuja más liviano
 const ES_MOVIL = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
+// Distancia de la cámara (m) por debajo de la cual se dibuja el pallet detallado
+const DIST_PALLET_DETALLE = 35;
+
+// Junta en una sola malla todas las piezas sueltas y opacas que comparten el mismo aspecto
+// (pisos, columnas, puertas, muebles…): cientos de llamadas de dibujo pasan a ser unas pocas.
+const fusionarEstaticos = (grupo) => {
+  grupo.updateMatrixWorld(true);
+  const base = grupo.matrixWorld.clone().invert();
+  const lotes = new Map();
+  grupo.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || o.children.length || !o.visible) return;
+    const mt = o.material;
+    if (!mt || Array.isArray(mt) || mt.transparent || mt.map || mt.vertexColors || mt.alphaTest) return;
+    if (!(mt.isMeshStandardMaterial || mt.isMeshBasicMaterial || mt.isMeshLambertMaterial)) return;
+    if (!o.geometry.attributes.position || Object.keys(o.geometry.morphAttributes || {}).length) return;
+    if (o.matrixWorld.determinant() <= 0) return; // espejos: invertirían las caras
+    const k = [mt.type, mt.color.getHexString(), mt.emissive?.getHexString() ?? '', mt.emissiveIntensity ?? '', mt.roughness ?? '',
+      mt.metalness ?? '', mt.side, mt.opacity, mt.depthWrite, mt.depthTest, mt.polygonOffset, mt.flatShading, mt.wireframe,
+      o.renderOrder, o.parent === grupo].join('|');
+    if (!lotes.has(k)) lotes.set(k, []);
+    lotes.get(k).push(o);
+  });
+  const viejos = [];
+  const tmp = new THREE.Matrix4();
+  lotes.forEach((lista) => {
+    if (lista.length < 2) return;
+    const geos = lista.map((o) => {
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+      Object.keys(g.attributes).forEach((n) => n !== 'position' && n !== 'normal' && g.deleteAttribute(n));
+      if (!g.attributes.normal) g.computeVertexNormals();
+      g.clearGroups();
+      g.applyMatrix4(tmp.multiplyMatrices(base, o.matrixWorld));
+      return g;
+    });
+    const unida = mergeGeometries(geos);
+    geos.forEach((g) => g.dispose());
+    if (!unida) return;
+    unida.computeBoundingSphere();
+    grupo.add(new THREE.Mesh(unida, lista[0].material));
+    lista.forEach((o) => {
+      o.removeFromParent();
+      viejos.push(o);
+    });
+  });
+  // liberar lo que ya no usa nadie
+  const enUso = new Set();
+  grupo.traverse((o) => {
+    if (o.geometry) enUso.add(o.geometry);
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach((mt) => mt && enUso.add(mt));
+  });
+  viejos.forEach((o) => {
+    if (!enUso.has(o.geometry)) o.geometry.dispose();
+    if (!enUso.has(o.material)) o.material.dispose();
+  });
+};
+
+// Objetos que no se mueven: se calcula su matriz una sola vez y el render ya no recorre
+// sus miles de hijos en cada cuadro (gran ahorro de CPU al girar o hacer zoom).
+const congelar = (obj) => {
+  obj.updateMatrixWorld(true);
+  obj.traverse((o) => { o.matrixAutoUpdate = false; });
+  obj.matrixWorldAutoUpdate = false;
+};
 const COLOR_ESTRUCTURA = '#1d4ed8';
 const COLOR_VIGA = '#f97316';
 const ALTURA_OJOS = 1.65;
@@ -388,7 +452,11 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     const cont = contRef.current;
     // En el celular: sin antialias y menos resolución (pantallas de 3x), así no se queda sin memoria
     const renderer = new THREE.WebGLRenderer({ antialias: !ES_MOVIL, alpha: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, ES_MOVIL ? 1.5 : 2));
+    // Resolución completa quieto; mientras la cámara se mueve (zoom, giro) se baja un poco
+    // para que vaya fluido, y al detenerse vuelve a la nitidez completa.
+    const prBase = Math.min(window.devicePixelRatio, ES_MOVIL ? 1.5 : 2);
+    const prMov = Math.max(1, prBase * 0.6);
+    renderer.setPixelRatio(prBase);
     renderer.setSize(cont.clientWidth, cont.clientHeight);
     cont.appendChild(renderer.domElement);
 
@@ -413,6 +481,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.maxPolarAngle = Math.PI / 2 - 0.02;
+    controls.minDistance = 1;
+    controls.maxDistance = 1500;
 
     const marca = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),
@@ -440,6 +510,11 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     // Se dibuja solo cuando algo cambió (cámara, caminar, anillos o una actualización de la vista):
     // quieto no gasta batería ni CPU.
     m.sucio = true;
+    // Zoom suave con la rueda: se acumula y se aplica repartido en varios cuadros
+    m.zoomPend = 0;
+    m.movidoEn = 0; // última vez que la cámara se movió (ms)
+    controls.addEventListener('change', () => { m.movidoEn = performance.now(); });
+    const offZoom = new THREE.Vector3();
     const loop = () => {
       reloj.update();
       const dt = Math.min(reloj.getDelta(), 0.05);
@@ -447,6 +522,19 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       const e = m.enc;
       let dibujar = m.sucio;
       m.sucio = false;
+      if (!e.activo && !w.activo && Math.abs(m.zoomPend) > 1e-4) {
+        const paso = m.zoomPend * Math.min(1, dt * 16);
+        m.zoomPend -= paso;
+        offZoom.subVectors(camera.position, controls.target);
+        const d = THREE.MathUtils.clamp(offZoom.length() * Math.exp(paso), controls.minDistance, controls.maxDistance);
+        camera.position.copy(controls.target).add(offZoom.setLength(d));
+        m.movidoEn = performance.now();
+      }
+      const pr = performance.now() - m.movidoEn < 220 ? prMov : prBase;
+      if (renderer.getPixelRatio() !== pr) {
+        renderer.setPixelRatio(pr);
+        dibujar = true;
+      }
       if (e.activo) {
         pasoPersonaje(e, dt);
         if (e.avatar) {
@@ -508,6 +596,16 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         animarTrabajadores(m.trabajadores, performance.now() / 1000, dt);
         dibujar = true;
       }
+      // Pallets: detallados solo de cerca
+      const lod = m.lodPallets;
+      if (lod) {
+        const cerca = w.activo || e.activo || camera.position.distanceTo(controls.target) < DIST_PALLET_DETALLE;
+        if (lod.cerca.visible !== cerca) {
+          lod.cerca.visible = cerca;
+          lod.lejos.visible = !cerca;
+          dibujar = true;
+        }
+      }
       if (dibujar) renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
@@ -526,6 +624,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
 
     // Raycast: clic = apretar y soltar sin arrastrar
     const ray = new THREE.Raycaster();
+    ray.layers.enable(1); // la caja invisible del clic vive en la capa 1
     const puntero = new THREE.Vector2();
     const apuntar = (ev) => {
       const r = renderer.domElement.getBoundingClientRect();
@@ -607,6 +706,8 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
         m.sucio = true;
       }
       if (pendiente) return;
+      // Mientras se gira / hace zoom no se busca qué hay bajo el puntero (raycast caro)
+      if (performance.now() - m.movidoEn < 200) return;
       pendiente = true;
       requestAnimationFrame(() => {
         pendiente = false;
@@ -663,6 +764,16 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       e.preventDefault();
       m.enc.dist = THREE.MathUtils.clamp(m.enc.dist * (e.deltaY > 0 ? 1.12 : 0.89), 1.6, 14);
     };
+    // rueda en la vista aérea: zoom propio y suave (reemplaza al de OrbitControls, que va a saltos)
+    const onWheelZoom = (e) => {
+      if (m.enc.activo || m.walk.activo || !controls.enabled) return;
+      e.preventDefault();
+      e.stopPropagation(); // fase de captura: no llega al zoom de OrbitControls
+      const d = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 800 : e.deltaY;
+      m.zoomPend = THREE.MathUtils.clamp(m.zoomPend + THREE.MathUtils.clamp(d, -250, 250) * 0.0013, -2, 2);
+      m.movidoEn = performance.now();
+    };
+    cont.addEventListener('wheel', onWheelZoom, { passive: false, capture: true });
 
     const el = renderer.domElement;
     el.addEventListener('pointerdown', onDown);
@@ -682,6 +793,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('wheel', onWheel);
+      cont.removeEventListener('wheel', onWheelZoom, { capture: true });
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -1679,7 +1791,24 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     cargas.count = ic;
     pallets.count = ipal;
     if (cargas.instanceColor) cargas.instanceColor.needsUpdate = true;
+    // La caja del clic es invisible: va en otra capa para que la cámara no la dibuje
+    // (el raycast sí la ve), así no se pintan ~11.000 cajas transparentes por cuadro.
+    clic.layers.set(1);
     grupo.add(cargas, pallets, clic);
+    // Pallet liviano para cuando la cámara está lejos (el detallado son ~2 millones de triángulos);
+    // comparte las mismas matrices, así el mapa de calor y la ocupación sirven para los dos.
+    m.lodPallets = null;
+    if (!ES_MOVIL) {
+      // de lejos no se distinguen las tablas: basta un bloque (12 triángulos por pallet)
+      const geoLejos = new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+      const palletsLejos = new THREE.InstancedMesh(geoLejos, pallets.material, nPallets);
+      palletsLejos.instanceMatrix = pallets.instanceMatrix;
+      palletsLejos.count = ipal;
+      palletsLejos.frustumCulled = false;
+      palletsLejos.visible = false;
+      grupo.add(palletsLejos);
+      m.lodPallets = { cerca: pallets, lejos: palletsLejos };
+    }
     // copia de las matrices originales: el mapa de calor oculta y vuelve a mostrar cargas y pallets
     m.cargasUbic = {
       cargas, pallets, rangos,
@@ -1874,7 +2003,9 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       grupo.add(s);
     });
 
+    fusionarEstaticos(grupo);
     m.scene.add(grupo);
+    congelar(grupo);
     m.grupo = grupo;
     m.clic = clic;
     m.codigos = catalogo.map((u) => u.codigo);
@@ -2107,6 +2238,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
     if (esStock && ES_MOVIL) {
       // en celular sin bordes: miles de líneas extra pesan en la GPU del teléfono
       m.scene.add(grupo);
+      congelar(grupo);
       m.grupoCalor = grupo;
       return;
     }
@@ -2133,6 +2265,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       lineas.frustumCulled = false;
       grupo.add(lineas);
       m.scene.add(grupo);
+      congelar(grupo);
       m.grupoCalor = grupo;
       return;
     }
@@ -2144,6 +2277,7 @@ function Vista3D({ cfg, ocupacion, clientes, modoColor, seleccion, onSeleccionar
       grupo.add(et);
     });
     m.scene.add(grupo);
+    congelar(grupo);
     m.grupoCalor = grupo;
   }, [calor, cfg, ocupacion, clientes, modoColor]);
 

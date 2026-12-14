@@ -9,6 +9,8 @@ import {
   stockAs400,
   preciosMaestro,
   mensajeErrorSql,
+  conciliacionServidor,
+  FILAS_POR_PAGINA,
 } from '../../services/conciliacionService';
 
 const RESALTE_MS = 4000; // cuánto queda resaltada una fila que cambió en vivo
@@ -284,4 +286,163 @@ export function useConciliacionEnVivo(rango, { enabled = true, onAviso } = {}) {
   return { lineas, stock, cargando, actualizado, recientes, estadoRt, cargar };
 }
 
-export const horaCorta = (d) => (d ? d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');
+// ---------------------------------------------------------------------------------------------
+// Conciliación calculada en el servidor: solo viaja la página que se ve
+// ---------------------------------------------------------------------------------------------
+// Caché de lo ya consultado (vista + rango + búsqueda + estado + página): volver atrás es instantáneo
+// y se actualiza en silencio. Solo en memoria.
+const cacheServidor = new Map();
+const MAX_CACHE_SERVIDOR = 40;
+const guardarServidor = (k, v) => {
+  cacheServidor.delete(k);
+  cacheServidor.set(k, v);
+  while (cacheServidor.size > MAX_CACHE_SERVIDOR) cacheServidor.delete(cacheServidor.keys().next().value);
+};
+const ESPERA_BUSCAR_MS = 300; // espera a que termine de escribir antes de consultar
+const ESPERA_VIVO_MS = 800; // junta los cambios en vivo de varios contadores en una sola consulta
+
+/**
+ * Conciliación WMS / AS400 calculada en el servidor (ciclico_conciliacion_servidor.sql).
+ * Devuelve la página `pagina` (100 filas), los recuadros y totales del filtro y, en AS400,
+ * las cargas del rango. Los conteos en vivo vuelven a pedir solo lo que se está viendo.
+ * `faltaSql`: el SQL aún no se corrió → la pantalla usa el modo anterior.
+ */
+export function useConciliacionServidor({ vista, rango, q, estado, pagina, enabled = true, onAviso }) {
+  const [qListo, setQListo] = useState(q);
+  useEffect(() => {
+    const t = setTimeout(() => setQListo(q), q ? ESPERA_BUSCAR_MS : 0);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  const base = { vista, ini: rango.ini, fin: rango.fin, q: (qListo || '').trim(), estado: estado || 'all' };
+  const claveResumen = JSON.stringify(base);
+  const claveTodo = `${claveResumen}|${pagina}`;
+
+  const [datos, setDatos] = useState(() => cacheServidor.get(claveTodo) ?? null); // { filas, resumen, actualizado }
+  const [cargando, setCargando] = useState(false);
+  const [faltaSql, setFaltaSql] = useState(false);
+  const [recientes, setRecientes] = useState(() => new Map());
+  const consulta = useRef(0);
+  const resumenRef = useRef(null); // { clave, resumen } del filtro actual (para cambiar de página sin recalcularlo)
+  const fichasRef = useRef(null); // { rango, mapa: load_code → día } para filtrar los cambios en vivo
+  const enCurso = useRef(false);
+  const pendiente = useRef(false);
+  const timerVivo = useRef(null);
+  const avisoRef = useRef(onAviso);
+  useEffect(() => {
+    avisoRef.current = onAviso;
+  });
+  const params = useRef(null);
+  useEffect(() => {
+    params.current = { base, claveResumen, claveTodo, pagina }; // antes que el efecto que consulta
+  });
+
+  const cargar = useCallback(async ({ silencioso = false, forzarResumen = false } = {}) => {
+    if (!enabled || faltaSql || !navigator.onLine || !rango.ini || !rango.fin || !params.current) return;
+    if (enCurso.current && silencioso) {
+      pendiente.current = true; // ya hay una en camino: se repite al terminar (sin amontonar pedidos)
+      return;
+    }
+    const { base: b, claveResumen: kr, claveTodo: kt, pagina: pg } = params.current;
+    const id = ++consulta.current;
+    const enCache = cacheServidor.get(kt);
+    if (enCache) setDatos(enCache);
+    // Mismo filtro, otra página: el resumen ya está, solo se pide la página
+    const conResumen = forzarResumen || resumenRef.current?.clave !== kr;
+    // La lista de fichas del rango solo se pide si cambió el rango (en vivo no se repite)
+    const rangoK = `${b.ini}|${b.fin}`;
+    const conFichas = fichasRef.current?.rango !== rangoK;
+    if (!silencioso && !enCache) setCargando(true);
+    enCurso.current = true;
+    try {
+      const r = await conciliacionServidor(b.vista, {
+        ini: b.ini, fin: b.fin, q: b.q, estado: b.estado,
+        desde: (pg - 1) * FILAS_POR_PAGINA, cuantas: FILAS_POR_PAGINA, resumen: conResumen, fichas: conFichas,
+      });
+      if (r.resumen?.fichas) fichasRef.current = { rango: rangoK, mapa: r.resumen.fichas };
+      if (id !== consulta.current) return; // llegó una consulta más nueva
+      if (r.resumen) resumenRef.current = { clave: kr, resumen: r.resumen };
+      const nuevo = { vista: b.vista, filas: r.filas, resumen: resumenRef.current?.resumen ?? null, actualizado: new Date() };
+      guardarServidor(kt, nuevo);
+      setDatos(nuevo);
+    } catch (err) {
+      if (err.faltaSql) {
+        setFaltaSql(true);
+        avisoRef.current?.({ tipo: 'warn', texto: err.message });
+      } else if (id === consulta.current) avisoRef.current?.({ tipo: 'error', texto: err.message || 'No se pudo leer la conciliación.' });
+    } finally {
+      enCurso.current = false;
+      if (id === consulta.current) setCargando(false);
+      if (pendiente.current) {
+        pendiente.current = false;
+        setTimeout(() => cargar({ silencioso: true, forzarResumen: true }), 0);
+      }
+    }
+  }, [enabled, faltaSql, rango.ini, rango.fin]);
+
+  // Cambió vista, rango, búsqueda, estado o página → consultar
+  useEffect(() => {
+    const t = setTimeout(() => cargar(), 0);
+    return () => clearTimeout(t);
+  }, [cargar, claveTodo]);
+
+  const recargarLuego = useCallback(() => {
+    if (timerVivo.current) return;
+    timerVivo.current = setTimeout(() => {
+      timerVivo.current = null;
+      cargar({ silencioso: true, forzarResumen: true });
+    }, ESPERA_VIVO_MS);
+  }, [cargar]);
+
+  const alCambiar = useCallback((cambio) => {
+    const fichas = fichasRef.current?.mapa;
+    if (cambio.tabla === 'ciclico_lineas') {
+      const l = cambio.nuevo || cambio.anterior;
+      const dia = fichas?.get(l?.load_code);
+      if (!dia) return; // línea de una ficha fuera del rango
+      setRecientes((m) => new Map(m).set(l.uuid, Date.now()).set(`${dia}|${String(l.sku_code || '').toUpperCase()}`, Date.now()));
+      recargarLuego();
+    } else if (cambio.tabla === 'ciclico_fichas') {
+      if (cambio.tipo === 'INSERT' && enRango(cambio.nuevo?.registry_date, rango.ini, rango.fin)) recargarLuego();
+      if (cambio.tipo === 'DELETE' && fichas?.has(cambio.anterior?.load_code)) recargarLuego();
+    } else if (cambio.tabla === 'ciclico_as400') {
+      const f = cambio.nuevo?.fecha_descarga;
+      if (!f || (f >= rango.ini && f <= rango.fin)) recargarLuego();
+    }
+  }, [recargarLuego, rango.ini, rango.fin]);
+
+  const activo = enabled && !faltaSql;
+  const estadoRt = useSupabaseRealtime(['ciclico_fichas', 'ciclico_lineas', 'ciclico_as400'], alCambiar, {
+    enabled: activo,
+    onReconectar: () => cargar({ silencioso: true, forzarResumen: true }),
+  });
+  useEffect(() => escuchar(EVENTOS.SYNC_COMPLETADO, () => recargarLuego()), [recargarLuego]);
+  // El precio del maestro cambia la diferencia valorizada (AS400)
+  useEffect(() => escuchar(EVENTOS.MAESTRO_ACTUALIZADO, () => recargarLuego()), [recargarLuego]);
+  useEffect(() => () => clearTimeout(timerVivo.current), []);
+
+  useEffect(() => {
+    if (!recientes.size) return undefined;
+    const t = setTimeout(() => {
+      const limite = Date.now() - RESALTE_MS;
+      setRecientes((m) => new Map([...m].filter(([, ts]) => ts > limite)));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [recientes]);
+
+  // Lo que se muestra corresponde al filtro actual (o a lo último consultado mientras llega lo nuevo)
+  const deEstaVista = datos?.vista === vista; // al cambiar de pestaña no se mezclan filas WMS y AS400
+  return {
+    filas: deEstaVista ? datos.filas : null,
+    resumen: deEstaVista ? datos.resumen : null,
+    actualizado: datos?.actualizado ?? null,
+    cargando: cargando || qListo !== q,
+    recientes,
+    estadoRt,
+    faltaSql,
+    cargar: () => cargar({ forzarResumen: true }),
+    params: base,
+  };
+}
+
+export const horaCorta =(d) => (d ? d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '');

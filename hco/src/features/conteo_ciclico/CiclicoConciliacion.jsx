@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FaArrowLeft, FaSyncAlt, FaFileExport, FaFileExcel, FaFileDownload, FaCloudUploadAlt, FaTimes, FaTrashAlt, FaChevronLeft, FaChevronRight, FaChartPie } from 'react-icons/fa';
 import { obtenerUsuarioCiclico } from '../../services/ciclicoService';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
-import { useConciliacionEnVivo, usePreciosMaestro, horaCorta } from './useConciliacionEnVivo';
+import { useConciliacionEnVivo, useConciliacionServidor, usePreciosMaestro, horaCorta } from './useConciliacionEnVivo';
 import {
   ESTADO_CONCILIACION,
   BODEGAS_AS400,
@@ -17,6 +17,7 @@ import {
   descargarPlantillaAs400,
   exportarConciliacionWms,
   exportarConciliacionAs400,
+  todasConciliacionServidor,
   observacionAs400,
   mensajeErrorSql,
   formatearFechaHora,
@@ -24,7 +25,8 @@ import {
 import { useNetwork } from '../../hooks/useNetwork';
 import './ciclico.css';
 
-const POR_PAGINA = 100;
+const POR_PAGINA = 100; // igual que FILAS_POR_PAGINA del servidor
+const MAX_EXCEL = 1000000; // Excel admite ~1 048 576 filas por hoja
 const MAX_PREVIA = 500;
 const NOMBRE_CONTEO = { 1: '1er conteo', 2: '2do conteo', 3: '3er conteo' };
 const fmt = (v) => (v === null || v === undefined || v === '' || Number.isNaN(v) ? '' : Number(v).toLocaleString('es-PE', { maximumFractionDigits: 3 }));
@@ -57,22 +59,33 @@ function Paginacion({ pag, total, setPagina, mostrando, de, nombre }) {
 
 const SIN_CONTEO = ['sin', 'noc'];
 const contada = (f) => f.conteo !== null && f.conteo !== undefined;
+const TOTALES_VACIOS = { sistema: 0, conteo: 0, dif: 0, difValor: 0, hayValor: false };
+
+/** Recuadros de estado a partir de las filas (modo anterior, todo descargado en el navegador). */
+function kpisDe(filas) {
+  const k = { total: filas.length, contadas: 0, estados: {}, contadasEstado: {} };
+  filas.forEach((f) => {
+    k.estados[f.estado] = (k.estados[f.estado] || 0) + 1;
+    if (contada(f)) {
+      k.contadas++;
+      k.contadasEstado[f.estado] = (k.contadasEstado[f.estado] || 0) + 1;
+    }
+  });
+  return k;
+}
 
 /**
  * Recuadros de estado con totales. El total y los % son solo de lo contado
  * (conforme + faltante + sobrante [+ no en AS400 contado]); "Sin contar" / "No contado" va aparte.
  */
-function KpisEstado({ filas, filtro, setFiltro, estados }) {
-  const c = { all: 0 };
+function KpisEstado({ kpis, filtro, setFiltro, estados }) {
+  const c = { all: kpis.contadas };
   const cont = {}; // filas contadas por estado (base de los %)
-  estados.forEach((k) => { c[k] = 0; cont[k] = 0; });
-  filas.forEach((f) => {
-    c[f.estado] = (c[f.estado] || 0) + 1;
-    if (contada(f)) {
-      c.all++;
-      cont[f.estado] = (cont[f.estado] || 0) + 1;
-    }
+  estados.forEach((k) => {
+    c[k] = kpis.estados[k] || 0;
+    cont[k] = kpis.contadasEstado[k] || 0;
   });
+  const filas = { length: kpis.total };
   const pct = (n, base) => `${base ? Math.round((n * 100) / base) : 0}%`;
   // Total contado y sin contar: % sobre todas las filas (avance del conteo, suman 100%).
   // Estados contados: % sobre el total contado.
@@ -119,11 +132,13 @@ function Contenido() {
   const [previa, setPrevia] = useState(null); // { archivo, filas, cargadas }
   const [filtroPrevia, setFiltroPrevia] = useState('TODAS');
   const inputRef = useRef(null);
-  const { lineas, stock, cargando, actualizado, recientes, estadoRt, cargar } = useConciliacionEnVivo(rango, {
-    enabled: usuario.esAdmin,
-    onAviso: setAviso,
-  });
-  const { precios } = usePreciosMaestro({ enabled: usuario.esAdmin, onAviso: setAviso });
+  // Rápido: el servidor calcula y manda solo la página que se ve (ciclico_conciliacion_servidor.sql).
+  // Si ese SQL aún no se corrió, se usa el modo anterior (descarga todas las líneas del rango).
+  const srv = useConciliacionServidor({ vista, rango, q: texto, estado: filtro, pagina, enabled: usuario.esAdmin, onAviso: setAviso });
+  const lento = srv.faltaSql;
+  const vivo = useConciliacionEnVivo(rango, { enabled: usuario.esAdmin && lento, onAviso: setAviso });
+  const { lineas, stock } = vivo;
+  const { precios } = usePreciosMaestro({ enabled: usuario.esAdmin && lento, onAviso: setAviso });
 
   const cambiarRango = (campo, valor) => {
     setRango((r) => ({ ...r, [campo]: valor }));
@@ -146,7 +161,7 @@ function Contenido() {
       c.skus.add(s.sku_code);
       m.set(s.fecha_descarga, c);
     });
-    return [...m.values()];
+    return [...m.values()].map((c) => ({ ...c, skus: c.skus.size }));
   }, [stock]);
   const diasSinAs400 = useMemo(() => {
     const conCarga = new Set(cargas.map((c) => c.fecha));
@@ -160,12 +175,9 @@ function Contenido() {
     return base.filter((f) => `${f.order_group || ''} ${f.ubic_code || ''} ${f.sku_code} ${f.sku_desc || ''} ${f.sku_lote || ''}`.toLowerCase().includes(q));
   }, [base, texto]);
   const filtradas = useMemo(() => (filtro === 'all' ? buscadas : buscadas.filter((f) => f.estado === filtro)), [buscadas, filtro]);
-  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
-  const pag = Math.min(pagina, totalPaginas);
-  const visibles = filtradas.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
   const varios = rango.ini !== rango.fin;
 
-  const totales = useMemo(() => {
+  const totalesLento = useMemo(() => {
     const t = { sistema: 0, conteo: 0, dif: 0, difValor: 0, hayValor: false };
     filtradas.forEach((f) => {
       t.sistema += Number(vista === 'WMS' ? f.sistema || 0 : f.stock || 0);
@@ -178,6 +190,20 @@ function Contenido() {
     });
     return t;
   }, [filtradas, vista]);
+  const kpisLento = useMemo(() => kpisDe(buscadas), [buscadas]);
+
+  // Lo que se muestra, venga del servidor o del modo anterior
+  const r = srv.resumen;
+  const totalFiltradas = lento ? filtradas.length : r?.filtradas ?? 0;
+  const totalPaginas = Math.max(1, Math.ceil(totalFiltradas / POR_PAGINA));
+  const pag = Math.min(pagina, totalPaginas);
+  const visibles = lento ? filtradas.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA) : srv.filas || [];
+  const listo = lento ? (vista === 'WMS' ? lineas !== null : stock !== null) : srv.filas !== null;
+  const kpis = lento ? kpisLento : r ?? { total: 0, contadas: 0, estados: {}, contadasEstado: {} };
+  const totales = lento ? totalesLento : r?.totales ?? TOTALES_VACIOS;
+  const cargasRango = lento ? cargas : r?.cargas ?? [];
+  const diasSinCarga = lento ? diasSinAs400 : r?.diasSinAs400 ?? [];
+  const { cargando, actualizado, recientes, estadoRt, cargar } = lento ? vivo : srv;
 
   // ---------- Carga del Excel AS400 ----------
   const conteoPrevia = useMemo(() => {
@@ -282,7 +308,25 @@ function Contenido() {
     }
   };
 
-  const exportar = () => (vista === 'WMS' ? exportarConciliacionWms(filtradas, rango.ini, rango.fin) : exportarConciliacionAs400(filtradas, rango.ini, rango.fin));
+  const exportar = async () => {
+    const aExcel = (filas) => (vista === 'WMS' ? exportarConciliacionWms(filas, rango.ini, rango.fin) : exportarConciliacionAs400(filas, rango.ini, rango.fin));
+    if (lento) return aExcel(filtradas);
+    if (totalFiltradas > MAX_EXCEL) {
+      setAviso({ tipo: 'warn', texto: `Son ${totalFiltradas.toLocaleString('es-PE')} filas: Excel admite hasta ~1 millón por hoja. Acote el rango de fechas, la búsqueda o el estado.` });
+      return;
+    }
+    // Solo al exportar se piden todas las filas filtradas (de a 5 000)
+    setOcupado('Preparando Excel…');
+    try {
+      const filas = await todasConciliacionServidor(vista, srv.params, totalFiltradas, (n, t) =>
+        setOcupado(`Preparando Excel… ${n.toLocaleString('es-PE')} de ${t.toLocaleString('es-PE')}`));
+      await aExcel(filas);
+    } catch (err) {
+      setAviso({ tipo: 'error', texto: 'No se pudo exportar: ' + mensajeErrorSql(err) });
+    } finally {
+      setOcupado('');
+    }
+  };
 
   if (!usuario.esAdmin) {
     return (
@@ -334,7 +378,7 @@ function Contenido() {
         <div className="cc-acciones">
           <button type="button" className="cc-btn secundario" onClick={() => navigate('/ciclico')}><FaArrowLeft /> Volver</button>
           <button type="button" className="cc-btn borde-gris" onClick={() => cargar()} disabled={bloqueado || cargando}><FaSyncAlt /> Actualizar</button>
-          <button type="button" className="cc-btn primario" onClick={exportar} disabled={!filtradas.length}><FaFileExport /> Exportar ({filtradas.length})</button>
+          <button type="button" className="cc-btn primario" onClick={exportar} disabled={!totalFiltradas || !!ocupado}><FaFileExport /> Exportar ({totalFiltradas.toLocaleString('es-PE')})</button>
           <button type="button" className="cc-btn primario" onClick={() => navigate('/ciclico/dashboard')} title="Dashboard valorizado de la conciliación AS400"><FaChartPie /> Dashboard</button>
           {vista === 'AS400' && (
             <>
@@ -422,26 +466,26 @@ function Contenido() {
             <section className="cc-card" style={{ marginBottom: 12 }}>
               <div className="cc-cargas-as400">
                 <b>Cargas AS400 en el rango:</b>
-                {!cargas.length && <span className="cc-gris">{stock === null ? 'Consultando…' : 'Ninguna. Suba el stock AS400 para conciliar.'}</span>}
-                {cargas.map((c) => (
+                {!cargasRango.length && <span className="cc-gris">{!listo ? 'Consultando…' : 'Ninguna. Suba el stock AS400 para conciliar.'}</span>}
+                {cargasRango.map((c) => (
                   <span key={c.fecha} className="cc-chip-carga" title={`Subida por ${c.por || '—'} · ${formatearFechaHora(c.en)}`}>
-                    {diaCorto(c.fecha)} · {c.skus.size} SKU · {c.filas} fila(s)
+                    {diaCorto(c.fecha)} · {c.skus} SKU · {c.filas} fila(s)
                     <button type="button" onClick={() => borrarCarga(c)} disabled={bloqueado} title="Eliminar esta carga" aria-label={`Eliminar carga del ${diaCorto(c.fecha)}`}><FaTrashAlt /></button>
                   </span>
                 ))}
               </div>
-              {diasSinAs400.length > 0 && (
+              {diasSinCarga.length > 0 && (
                 <div className="cc-aviso warn" style={{ margin: '8px 0 0' }}>
-                  Hay fichas registradas sin stock AS400 cargado para: <b>{diasSinAs400.map(diaCorto).join(', ')}</b>. Esos días no entran en la conciliación AS400.
+                  Hay fichas registradas sin stock AS400 cargado para: <b>{diasSinCarga.map(diaCorto).join(', ')}</b>. Esos días no entran en la conciliación AS400.
                 </div>
               )}
             </section>
           )}
 
-          <KpisEstado filas={buscadas} filtro={filtro} setFiltro={(k) => { setFiltro(k); setPagina(1); }} estados={vista === 'WMS' ? ['ok', 'fal', 'sob', 'sin'] : ['ok', 'fal', 'sob', 'noc', 'nas']} />
+          <KpisEstado kpis={kpis} filtro={filtro} setFiltro={(k) => { setFiltro(k); setPagina(1); }} estados={vista === 'WMS' ? ['ok', 'fal', 'sob', 'sin'] : ['ok', 'fal', 'sob', 'noc', 'nas']} />
 
           <section className="cc-card cc-tabla-card">
-            <Paginacion pag={pag} total={totalPaginas} setPagina={setPagina} mostrando={visibles.length} de={filtradas.length} nombre={vista === 'WMS' ? 'línea(s)' : 'SKU'} />
+            <Paginacion pag={pag} total={totalPaginas} setPagina={setPagina} mostrando={visibles.length} de={totalFiltradas.toLocaleString('es-PE')} nombre={vista === 'WMS' ? 'línea(s)' : 'SKU'} />
             <div className="cc-tabla-wrap">
               {vista === 'WMS' ? (
                 <table className="cc-tabla">
@@ -454,8 +498,8 @@ function Contenido() {
                     </tr>
                   </thead>
                   <tbody>
-                    {lineas === null && <tr><td colSpan={16} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
-                    {lineas !== null && !visibles.length && <tr><td colSpan={16} className="vacio">No hay líneas en este rango o con estos filtros.</td></tr>}
+                    {!listo && <tr><td colSpan={16} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
+                    {listo && !visibles.length && <tr><td colSpan={16} className="vacio">No hay líneas en este rango o con estos filtros.</td></tr>}
                     {visibles.map((l, i) => (
                       <tr key={l.uuid} className={`${l.line_status === 'N' ? 'fila-n' : ''} ${recientes.has(l.uuid) ? 'cc-flash' : ''}`}>
                         <td className="cc-correlativo">{(pag - 1) * POR_PAGINA + i + 1}</td>
@@ -479,7 +523,7 @@ function Contenido() {
                   {visibles.length > 0 && (
                     <tfoot>
                       <tr>
-                        <td colSpan={varios ? 10 : 9} className="izq"><b>Total ({filtradas.length} línea(s) filtradas)</b></td>
+                        <td colSpan={varios ? 10 : 9} className="izq"><b>Total ({totalFiltradas.toLocaleString('es-PE')} línea(s) filtradas)</b></td>
                         <td><b>{fmt(totales.sistema)}</b></td>
                         <td><b>{fmt(totales.conteo)}</b></td>
                         <td />
@@ -500,8 +544,8 @@ function Contenido() {
                     </tr>
                   </thead>
                   <tbody>
-                    {stock === null && <tr><td colSpan={13} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
-                    {stock !== null && !visibles.length && <tr><td colSpan={13} className="vacio">{cargas.length ? 'No hay SKU con estos filtros.' : 'No hay stock AS400 cargado en este rango.'}</td></tr>}
+                    {!listo && <tr><td colSpan={13} className="vacio">{online ? 'Consultando…' : 'Sin internet.'}</td></tr>}
+                    {listo && !visibles.length && <tr><td colSpan={13} className="vacio">{cargasRango.length ? 'No hay SKU con estos filtros.' : 'No hay stock AS400 cargado en este rango.'}</td></tr>}
                     {visibles.map((f, i) => (
                       <tr key={f.clave} className={`${f.estado === 'noc' || f.estado === 'nas' ? `fila-${f.estado}` : ''} ${recientes.has(f.clave) ? 'cc-flash' : ''}`}>
                         <td className="cc-correlativo">{(pag - 1) * POR_PAGINA + i + 1}</td>
@@ -522,7 +566,7 @@ function Contenido() {
                   {visibles.length > 0 && (
                     <tfoot>
                       <tr>
-                        <td colSpan={varios ? 6 : 5} className="izq"><b>Total ({filtradas.length} SKU filtrados)</b></td>
+                        <td colSpan={varios ? 6 : 5} className="izq"><b>Total ({totalFiltradas.toLocaleString('es-PE')} SKU filtrados)</b></td>
                         <td><b>{fmt(totales.sistema)}</b></td>
                         <td><b>{fmt(totales.conteo)}</b></td>
                         <td style={{ fontWeight: 800, color: colorDif(totales.dif) }}>{fmtDif(totales.dif)}</td>

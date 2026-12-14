@@ -276,6 +276,88 @@ function cerrarConciliacion(filas, precios) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Conciliación calculada en el servidor (ciclico_conciliacion_servidor.sql)
+// En lugar de descargar todas las líneas del rango (pueden ser millones), el servidor filtra,
+// cuenta, suma y ordena, y devuelve solo la página que se ve + recuadros + totales.
+// ---------------------------------------------------------------------------------------------
+export const FILAS_POR_PAGINA = 100;
+const TRAMO_EXPORTAR = 5000; // filas por pedido al exportar (máximo del servidor)
+
+const bodegaTexto = ([bodega, cant]) => `${bodega}: ${Number(cant).toLocaleString('es-PE')}`;
+
+/**
+ * Una página de la conciliación WMS ('WMS') o AS400 ('AS400') calculada en el servidor.
+ * `resumen` = true también trae recuadros de estado, totales, cargas AS400 y fichas del rango
+ * (al solo cambiar de página va en false: más rápido). Si el SQL aún no se corrió, el error
+ * trae `faltaSql = true` y la pantalla usa el modo anterior (descarga todo).
+ */
+export async function conciliacionServidor(vista, { ini, fin, q = '', estado = null, desde = 0, cuantas = FILAS_POR_PAGINA, resumen = true, fichas = true }) {
+  const funcion = vista === 'WMS' ? 'ciclico_conciliacion_wms' : 'ciclico_conciliacion_as400';
+  let r;
+  try {
+    r = await rpc(funcion, {
+      p_ini: ini, p_fin: fin, p_q: q?.trim() || null, p_estado: estado && estado !== 'all' ? estado : null,
+      p_desde: desde, p_cuantas: cuantas, p_resumen: resumen, p_fichas: resumen && fichas,
+    }, { tiempoMax: 120000 });
+  } catch (err) {
+    if (/could not find the function|does not exist|schema cache/i.test(err?.message || '')) {
+      const e = new Error('Falta correr supabase/sql/ciclico_conciliacion_servidor.sql en Supabase: la conciliación usa el modo lento (descarga todas las líneas).');
+      e.faltaSql = true;
+      throw e;
+    }
+    throw err;
+  }
+  const filas = (r?.filas || []).map((f) => (vista === 'WMS'
+    ? { ...f, sistema: nOrNull(f.sistema), conteo: nOrNull(f.conteo), dif: nOrNull(f.dif), coment: f.coment || '' }
+    : {
+      ...f,
+      stock: Number(f.stock) || 0,
+      conteo: nOrNull(f.conteo),
+      dif: nOrNull(f.dif),
+      difValor: nOrNull(f.difValor),
+      valorUnit: nOrNull(f.valorUnit),
+      valorInv: nOrNull(f.valorInv),
+      bodegas: (f.bodegas || []).map(bodegaTexto),
+      valorCero: f.valorUnit !== null && Number(f.valorUnit) === 0,
+    }));
+  const s = r?.resumen;
+  return {
+    filas,
+    resumen: s
+      ? {
+        total: Number(s.total) || 0,
+        contadas: Number(s.contadas) || 0,
+        estados: s.estados || {},
+        contadasEstado: s.contadasEstado || {},
+        filtradas: Number(s.filtradas) || 0,
+        totales: {
+          sistema: Number(s.sistema) || 0,
+          conteo: Number(s.conteo) || 0,
+          dif: Number(s.dif) || 0,
+          difValor: nOrNull(s.difValor) ?? 0,
+          hayValor: s.difValor !== null && s.difValor !== undefined,
+        },
+        cargas: (s.cargas || []).map((c) => ({ fecha: c.fecha, filas: Number(c.filas) || 0, skus: Number(c.skus) || 0, por: c.por, en: c.en })),
+        diasSinAs400: s.diasSinAs400 || [],
+        fichas: s.fichas ? new Map(Object.entries(s.fichas)) : null, // load_code → día (null: no se pidió)
+      }
+      : null,
+  };
+}
+
+/** Todas las filas filtradas (para exportar), pedidas al servidor de a 5 000. */
+export async function todasConciliacionServidor(vista, params, total, alAvanzar) {
+  const filas = [];
+  for (let desde = 0; desde < total; desde += TRAMO_EXPORTAR) {
+    const { filas: p } = await conciliacionServidor(vista, { ...params, desde, cuantas: TRAMO_EXPORTAR, resumen: false });
+    filas.push(...p);
+    alAvanzar?.(Math.min(desde + TRAMO_EXPORTAR, total), total);
+    if (p.length < TRAMO_EXPORTAR) break;
+  }
+  return filas;
+}
+
+// ---------------------------------------------------------------------------------------------
 // Dashboard: resumen calculado en el servidor
 // ---------------------------------------------------------------------------------------------
 const nOrNull = (v) => (v === null || v === undefined ? null : Number(v));

@@ -1,37 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import {
-  FaArrowRight,
-  FaBoxOpen,
-  FaBoxes,
-  FaCog,
-  FaExclamationTriangle,
-  FaPallet,
-  FaSignOutAlt,
-  FaUtensils,
-  FaClipboardCheck,
-  FaSearch,
-  FaWarehouse,
-  FaRoute,
-  FaMobileAlt,
-  FaBusAlt,
-  FaLightbulb,
-  FaBus,
-  FaUsers,
-  FaTools,
-  FaLock, // <-- Agregado para el bloqueo
-  FaPrint,
-  FaFileAlt,
-  FaHardHat,
-  FaEye,
-  FaWalking,
-  FaTruckLoading,
-  FaBarcode,
-  FaBed,
-  FaTruck,
-} from "react-icons/fa";
+import { FaArrowRight, FaLock, FaSignOutAlt, FaTools } from "react-icons/fa";
 
 import "./Menu.css";
+import { AREAS_MENU } from "./modulosCatalogo";
+import { useModulosConfig } from "../../hooks/useModulosConfig";
+import { estaVisible, minutosEnLima } from "../../utils/horarioModulos";
 import {
   faltaPedir,
   guardarCacheAlmuerzo,
@@ -48,6 +22,18 @@ import { obtenerTemaMenu, fechaDesdeUrl } from "./fechasCelebres";
 const LOGIN_URL = "/";
 
 const PEDIDOS_URL_MENU = "/almuerzos/pedidos";
+
+const CERRAR_SESION = {
+  id: "cerrar_sesion",
+  title: "Cerrar Sesión",
+  description: "Salir de forma segura del sistema.",
+  Icon: FaSignOutAlt,
+  accent: "accent-red",
+  buttonText: "Salir",
+  image: "",
+  action: "logout",
+  estado: "Activo",
+};
 
 function getStoredAuthUser() {
   const raw = localStorage.getItem("authUser") || sessionStorage.getItem("authUser");
@@ -226,505 +212,27 @@ function MenuContenido() {
 
   const rol = String(authUser?.rol || "USUARIO").trim().toUpperCase();
   const esSuperAdmin = rol === "SUPERADMIN";
-  const esAdmin = rol === "SUPERADMIN" || rol === "SUPERVISOR";
+
+  const { config } = useModulosConfig();
+  const minutoLima = minutosEnLima(now);
 
   const menuTabs = useMemo(() => {
-    const tabs = [
-      {
-        key: "excelencia",
-        label: "Excelencia Operativa",
-        shortLabel: "BPE",
-        items: [
-          {
-            title: "Tarjetas de Anomalía",
-            description: "Crear y dar seguimiento a incidencias.",
-            Icon: FaExclamationTriangle,
-            accent: "accent-blue",
-            buttonText: "Ingresar",
-            image: "/img/ANOMALIA.jpg",
-            url: "/anomalias/tracking",
-            estado: "Activo",
-          },
-          {
-            title: "Gestión de Almuerzos",
-            description: "Registrar y revisar almuerzo del día.",
-            Icon: FaUtensils,
-            accent: "accent-cyan",
-            buttonText: "Abrir",
-            image: "/img/almuerzo.jpg",
-            url: "/almuerzos/pedidos",
-            estado: "Activo",
-          },
-          {
-            title: "Tarjetas de Sugerencias",
-            description: "Recolectar y gestionar ideas o propuestas de mejora continua.",
-            Icon: FaLightbulb, // Cambiado de FaBoxes a FaLightbulb (foco de ideas)
-            accent: "accent-blue", // o "accent-amber" si usas tonos amarillos para ideas
-            buttonText: "Entrar",
-            image: "/img/SUGERENCIA.jpg",
-            url: "/sugerencias/tracking", // Debe coincidir exactamente con la ruta de tu router
-            estado: "Activo",
-          },
-          {
-            title: "Cuadro Q",
-            description: "Registrar y dar seguimiento a incidencias.",
-            Icon: FaExclamationTriangle,
-            accent: "accent-slate",
-            buttonText: "Entrar",
-            image: "/img/cuadro-Q.jpg",
-            url: "/cuadro_q/trackingCuadroQ",
-            estado: "Activo",
-          },
-          {
-            title: "Inspección MHE",
-            description: "Realizar y registrar inspecciones MHE.",
-            Icon: FaSearch,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/insp_piv.jpg",
-            url: "/mhe/tracking_mhe",
-            estado: "Activo",
-          },
-          {
-            title: "LUP's",
-            description: "Realizar y registrar LUP's.",
-            Icon: FaClipboardCheck,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/lup.png",
-            url: "/lup/tracking",
-            estado: "Activo",
-          },
-          {
-            title: "Buscador e Impresor PDF",
-            description: "Buscar e imprimir PDF con SumatraPDF (solo laptop).",
-            Icon: FaPrint,
-            accent: "accent-blue",
-            buttonText: "Entrar",
-            image: "/img/impresion_pdf.png",
-            url: "/impresion_pdf",
-            estado: "Activo",
-            permisos: "ADMIN, SUPERVISOR, SUPERADMIN",
-          },
-          {
-            title: "Versiones de IT",
-            description: "Dar seguimiento a versiones de Instructivo de Trabajo.",
-            Icon: FaFileAlt,
-            accent: "accent-blue",
-            buttonText: "Entrar",
-            image: "/img/version_it.png",
-            url: "/versiones_it/tracking",
-            estado: "Activo",
-            permisos: "SUPERVISOR, SUPERADMIN",
-          },
-          {
-            title: "Oficina Logística",
-            description: "Mapa en vivo: quién está en su puesto, en campo o en reunión.",
-            Icon: FaUsers,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/oficina.jpg",
-            url: "/oficina/logistica",
-            estado: "Activo",
-          },
-          {
-            title: "Auditoría IT",
-            description: "Auditar los Instructivos de Trabajo.",
-            Icon: FaClipboardCheck,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/auditoria_it.png",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Auditoría 5S",
-            description: "Realizar y registrar auditorías 5S.",
-            Icon: FaClipboardCheck,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/5S.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Gestión de Rutas",
-            description: "Planificar y optimizar rutas de personal.",
-            Icon: FaBus,
-            accent: "accent-blue",
-            buttonText: "Entrar",
-            image: "/img/movil.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-        ],
-      },
-      {
-        key: "inbound",
-        label: "Inbound",
-        shortLabel: "INB",
-        items: [
-          {
-            title: "Inspección de Contenedores",
-            description: "Registrar inspecciones de contenedores.",
-            Icon: FaSearch,
-            accent: "accent-blue",
-            buttonText: "Entrar",
-            image: "/img/inspecion-contenedor.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Reportes de Discrepancia",
-            description: "Registrar reportes de discrepancia RDR.",
-            Icon: FaSearch,
-            accent: "accent-blue",
-            buttonText: "Entrar",
-            image: "/img/generar_rdr.png",
-            url: "/generar_rdr/track",
-            estado: "Activo",
-          },
-        ],
-      },
-      {
-        key: "outbound",
-        label: "Outbound",
-        shortLabel: "OUT",
-        items: [
-          {
-            title: "Préstamos de Pallet",
-            description: "Controlar los préstamos de pallets a transportistas.",
-            Icon: FaPallet,
-            accent: "accent-slate",
-            buttonText: "Entrar",
-            image: "/img/palet.jpg",
-            url: "/prestamos/tracking",
-            estado: "Activo",
-          },
-          {
-            title: "Toma de lotes",
-            description: "Escanear lotes por código de barras o texto (OCR).",
-            Icon: FaPallet,
-            accent: "accent-slate",
-            buttonText: "Entrar",
-            image: "/img/toma_lotes.png",
-            url: "/toma/lotes",
-            estado: "Activo",
-          },
-        ],
-      },
-      {
-        key: "inventario",
-        label: "Logistics Support - Inventario",
-        shortLabel: "LSI",
-        items: [
-          {
-            title: "Almacen 3D y 2D",
-            description: "Gestionar ubicacion y rotación.",
-            Icon: FaWarehouse,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/almacen_3d.png",
-            url: "/almacen/3d",
-            estado: "Activo",
-          },
-          {
-            title: "Conteos Cíclico",
-            description: "Gestionar conteos cíclicos de inventario.",
-            Icon: FaWarehouse,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/ciclico.jpg",
-            url: "/ciclico",
-            estado: "Activo",
-          },
-          {
-            title: "Auditoría Ciega Principal",
-            description: "Registrar auditorías de Principal.",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/auditoria-despachos.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Auditoría Retail",
-            description: "Carga de QUERY, conteo y reporte de auditoría retail por cliente.",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/auditoria_retail.jpg",
-            url: "/retail",
-            estado: "Activo",
-          },
-          {
-            title: "Auditoría de Costos",
-            description: "Registrar auditorías de costos.",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/auditoria-costos.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-        ],
-      },
-      {
-        key: "vas",
-        label: "VAS",
-        shortLabel: "VAS",
-        items: [
-          {
-            title: "Reporte de Discrepancia Labeling",
-            description: "Gestionar y registrar reportes de Discrepancia.",
-            Icon: FaBoxOpen,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/discrepancia.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Reporte de Discrepancia Laboratorio",
-            description: "Registrar auditorías de despachos.",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/discrepancia.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-        ],
-      },
-      {
-        key: "aseguramiento_calidad",
-        label: "Aseguramiento de la Calidad",
-        shortLabel: "ASC",
-        items: [
-          {
-            title: "Inspección del Personal",
-            description: "Inspeccionar la limpieza y orden.",
-            Icon: FaUsers,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/insp_personal.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Autoinspecciones",
-            description: "Autoinspecciones a procesos de almacenamiento de productos regulados.",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/auditoria-despachos.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-          {
-            title: "Inspección de casilleros",
-            description: "Inspeccionar la limpieza y orden de casilleros.",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/casilleros.jpg",
-            url: "#",
-            estado: "Inactivo",
-          },
-        ],
-      },
-      {
-        key: "inteligencia_artificial",
-        label: "Inteligencia Artificial",
-        shortLabel: "IA",
-        items: [
-          {
-            title: "Visión Artificial",
-            description: "Pruebas rápidas: elige el módulo e inicia la cámara, sin registrar el equipo.",
-            Icon: FaEye,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/vision_artificial.png",
-            url: "/vision/artificial",
-            estado: "Activo",
-          },
-          {
-            title: "Detección de EPPs",
-            description: "Falta de casco, chaleco u otro EPP obligatorio, con foto anotada.",
-            Icon: FaHardHat,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/detectar_epp.png",
-            url: "/vision/centro?modulo=epp",
-            estado: "Activo",
-          },
-          {
-            title: "Detección de objetos Industriales",
-            description: "Conteo de cajas/objetos en faja sin duplicar (línea o zona).",
-            Icon: FaBoxOpen,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/detectar_objetos.png",
-            url: "/vision/centro?modulo=conteo_objetos",
-            estado: "Activo",
-          },
-          {
-            title: "Conteo de personal",
-            description: "Ingresos +1 / salidas −1, aforo y evacuación por sismo.",
-            Icon: FaUsers,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/contar_personal.png",
-            url: "/vision/centro?modulo=aforo",
-            estado: "Activo",
-          },
-          {
-            title: "Ergonomía y persona tendida",
-            description: "Postura al levantar carga y persona echada (posible desmayo).",
-            Icon: FaWalking,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/ergonomia.png",
-            url: "/vision/centro?modulo=ergonomia",
-            estado: "Activo",
-          },
-          {
-            title: "Montacargas – peatón",
-            description: "Alerta si una persona invade los 3m. del montacargas.",
-            Icon: FaTruckLoading,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/3m_metros.png",
-            url: "/vision/centro?modulo=montacargas",
-            estado: "Activo",
-          },
-          {
-            title: "Pasillos y zonas libres",
-            description: "Pallets u objetos detenidos en pasillos, rutas o extintores.",
-            Icon: FaRoute,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/pasillo_libre.png",
-            url: "/vision/centro?modulo=pasillos",
-            estado: "Activo",
-          },
-          {
-            title: "Lector de códigos barras y textos (OCR)",
-            description: "Barras/QR/DataMatrix + OCR de lote y vencimiento.",
-            Icon: FaBarcode,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/ocr.png",
-            url: "/vision/centro?modulo=ocr",
-            estado: "Activo",
-          },
-          {
-            title: "Uso de celular en zona operativa",
-            description: "Celular en mano o mirado, con confirmación temporal.",
-            Icon: FaMobileAlt,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/detectar_celular.png",
-            url: "/vision/centro?modulo=celular",
-            estado: "Activo",
-          },
-          {
-            title: "Fatiga del operador",
-            description: "Microsueño, bostezos, cabeceo y mirada desviada.",
-            Icon: FaBed,
-            accent: "accent-violet",
-            buttonText: "Entrar",
-            image: "/img/fatiga_operador.png",
-            url: "/vision/centro?modulo=fatiga",
-            estado: "Activo",
-          },
-          {
-            title: "Monitor de conductor",
-            description: "Camión o tráiler: alarma fuerte si el conductor se duerme o se distrae.",
-            Icon: FaTruck,
-            accent: "accent-cyan",
-            buttonText: "Entrar",
-            image: "/img/fatiga_operador.png",
-            url: "/vision/conductor",
-            estado: "Activo",
-          },
-          {
-            title: "Configuración Visión IA",
-            description: "Cámaras, zonas, reglas y plano 2D/3D del CD.",
-            Icon: FaCog,
-            accent: "accent-cyan",
-            buttonText: "Configurar",
-            image: "/img/conf_vision_ia.png",
-            url: "/vision/config",
-            estado: "Activo",
-            permisos: "SUPERVISOR, SUPERADMIN",
-          },
-        ],
-      },
-    ];
+    const tabs = AREAS_MENU.map((tab) => ({
+      ...tab,
+      items: tab.items.filter(
+        (app) =>
+          tienePermiso(rol, app.permisos) &&
+          (rol !== "EXTERNO" || app.id === "prestamos_pallet") &&
+          estaVisible(app, config[app.id], minutoLima)
+      ),
+    }));
 
-    // permisos: "ADMIN, SUPERVISOR" → el ícono solo se muestra a esos roles.
-    // Sin "permisos" el ícono es visible para todos.
-    let filteredTabs = tabs
-      .map((tab) => ({
-        ...tab,
-        items: tab.items.filter((app) => tienePermiso(rol, app.permisos)),
-      }))
-      .filter((tab) => tab.items.length > 0);
+    // Quien no tiene nada que ver en Sistema encuentra ahí el cierre de sesión
+    const sistema = tabs.find((tab) => tab.key === "sistema");
+    if (!sistema.items.length) sistema.items = [CERRAR_SESION];
 
-    if (rol === "EXTERNO") {
-      filteredTabs = filteredTabs
-        .map((tab) => ({
-          ...tab,
-          items: tab.items.filter((app) => app.title === "Préstamos de Pallet"),
-        }))
-        .filter((tab) => tab.items.length > 0);
-    }
-
-    const sistemaTab = {
-      key: "sistema",
-      label: "Sistema",
-      shortLabel: "SIST.",
-      items: esAdmin
-        ? [
-            {
-              title: "Configuración",
-              description: "Administrar parámetros y accesos del sistema.",
-              Icon: FaCog,
-              accent: "accent-violet",
-              buttonText: "Gestionar",
-              image: "/img/conf.jpg",
-              url: "/Configuracion/configuracion.html",
-              estado: "Activo",
-            },
-            {
-              title: "Usuarios y Roles",
-              description: "Crear y gestionar usuarios y roles en el sistema.",
-              Icon: FaUsers,
-              accent: "accent-slate",
-              buttonText: "Entrar",
-              image: "../img/useer.jpg",
-              url: "/usuarios/tracking_usuarios",
-              estado: "Activo",
-            },
-          ]
-        : [
-            {
-              title: "Cerrar Sesión",
-              description: "Salir de forma segura del sistema.",
-              Icon: FaSignOutAlt,
-              accent: "accent-red",
-              buttonText: "Salir",
-              image: "",
-              action: "logout",
-              estado: "Activo",
-            },
-          ],
-    };
-
-    return [...filteredTabs, sistemaTab];
-  }, [rol, esAdmin]);
+    return tabs.filter((tab) => tab.items.length > 0);
+  }, [rol, config, minutoLima]);
 
   const apps = useMemo(() => {
     return menuTabs.flatMap((tab) => tab.items);
@@ -735,12 +243,6 @@ function MenuContenido() {
   }, [menuTabs, activeTab]);
 
   const visibleApps = currentTab?.items || [];
-
-  useEffect(() => {
-    if (menuTabs.length && !menuTabs.some((tab) => tab.key === activeTab)) {
-      setActiveTab(menuTabs[0].key);
-    }
-  }, [menuTabs, activeTab]);
 
   useEffect(() => {
     if (!authUser) return;
@@ -826,11 +328,7 @@ function MenuContenido() {
 
     if (!app.url || app.url === "#") return;
 
-    if (!app.url.endsWith(".html") && !app.url.includes(" ")) {
-      navigate(app.url);
-    } else {
-      window.location.href = app.url;
-    }
+    navigate(app.url);
   }
 
   return (
@@ -981,7 +479,7 @@ function MenuContenido() {
 
               return (
                 <button
-                  key={app.title}
+                  key={app.id}
                   type="button"
                   disabled={bloqueado}
                   className={`app-card ${app.accent || ""} ${

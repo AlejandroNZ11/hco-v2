@@ -188,8 +188,10 @@
 .vcv-simple-bar .btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.9rem; }
 .vcv-simple-settings { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px; margin-top: 8px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; }
 .vcv-va-panel h2 { font-size: 1.05rem; font-weight: 700; margin: 0 0 10px; color: #0f172a; }
-.vcv-va-panel-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.vcv-va-panel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
 .vcv-va-panel-bar .btn { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.vcv-va-fecha { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 0 auto; color: #64748b; font-size: 0.82rem; }
+.vcv-va-fecha input { width: auto; }
 .vcv-va-live { padding: 3px 10px; border-radius: 999px; background: #dcfce7; color: #166534; font-size: 0.75rem; font-weight: 600; }
 .vcv-va-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
 .vcv-va-stats > div { background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }

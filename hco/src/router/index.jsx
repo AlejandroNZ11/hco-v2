@@ -21,6 +21,8 @@ import { ciclicoRoutes } from "./ciclicoRoutes";
 import { retailRoutes } from "./retailRoutes";
 import { impresionPdfRoutes } from "./impresionPdfRoutes";
 import { versionesItRoutes } from "./versionesItRoutes";
+import { amigoSecretoRoutes } from "./amigoSecretoRoutes";
+import { configuracionRoutes } from "./configuracionRoutes";
 
 export const router = createBrowserRouter([
   {
@@ -48,6 +50,8 @@ export const router = createBrowserRouter([
       ...retailRoutes,
       ...impresionPdfRoutes,
       ...versionesItRoutes,
+      ...amigoSecretoRoutes,
+      ...configuracionRoutes,
     
     ],
   },

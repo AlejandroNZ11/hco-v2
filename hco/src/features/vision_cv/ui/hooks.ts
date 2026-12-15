@@ -33,13 +33,37 @@ export const startOfToday = () => {
   return d.toISOString();
 };
 
+/** Fecha local de hoy como YYYY-MM-DD (el formato de <input type="date">). */
+export const localDateKey = (d = new Date()) => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+/** Inicio (incluido) y fin (excluido) de un día local YYYY-MM-DD. */
+export const dayRange = (key: string) => {
+  const [y, m, d] = key.split('-').map(Number);
+  const from = new Date(y, m - 1, d);
+  const to = new Date(y, m - 1, d + 1);
+  return { since: from.toISOString(), until: to.toISOString(), sinceMs: from.getTime(), untilMs: to.getTime() };
+};
+
+/** Fecha local de hoy; cambia sola al pasar la medianoche. */
+export function useToday() {
+  const [today, setToday] = useState(() => localDateKey());
+  useEffect(() => {
+    const t = setInterval(() => setToday(localDateKey()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return today;
+}
+
 const COLS =
   'id, module, event_type, severity, camera_id, location_label, zone_id, track_id, confidence, count_delta, message, metadata, created_at, image_url, drive_url, estado, device_id';
 
 let channelSeq = 0;
 
-/** Eventos de Supabase de un módulo desde `since`, con altas en tiempo real. */
-export function useRemoteEvents(module: ModuleId, since: string, limit = 500) {
+/** Eventos de Supabase de un módulo desde `since` (y antes de `until`, si se indica), con altas en tiempo real. */
+export function useRemoteEvents(module: ModuleId, since: string, limit = 500, until?: string) {
   const [rows, setRows] = useState<RemoteEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -48,11 +72,9 @@ export function useRemoteEvents(module: ModuleId, since: string, limit = 500) {
   useEffect(() => {
     let alive = true;
     setLoading(true);
-    supabase
-      .from('vision_eventos')
-      .select(COLS)
-      .eq('module', module)
-      .gte('created_at', since)
+    let query = supabase.from('vision_eventos').select(COLS).eq('module', module).gte('created_at', since);
+    if (until) query = query.lt('created_at', until);
+    query
       .order('created_at', { ascending: false })
       .limit(limit)
       .then(({ data, error: e }) => {
@@ -76,7 +98,7 @@ export function useRemoteEvents(module: ModuleId, since: string, limit = 500) {
         { event: '*', schema: 'public', table: 'vision_eventos', filter: `module=eq.${module}` },
         (payload) => {
           const row = (payload.new ?? {}) as RemoteEvent;
-          if (!row.id || row.created_at < since) return;
+          if (!row.id || row.created_at < since || (until && row.created_at >= until)) return;
           setRows((prev) => {
             const map = new Map(prev.map((r) => [r.id, r]));
             map.set(row.id, { ...map.get(row.id), ...row });
@@ -89,19 +111,21 @@ export function useRemoteEvents(module: ModuleId, since: string, limit = 500) {
       alive = false;
       supabase.removeChannel(ch);
     };
-  }, [module, since, limit, tick]);
+  }, [module, since, until, limit, tick]);
 
   return { rows, error, loading, reload: () => setTick((t) => t + 1), setRows };
 }
 
-/** Eventos locales (Dexie) de un módulo, más recientes primero. */
-export function useLocalEvents(module: ModuleId | null, limit = 100) {
+/** Eventos locales (Dexie) de un módulo, más recientes primero; `range` (ms) solo aplica con módulo. */
+export function useLocalEvents(module: ModuleId | null, limit = 100, range?: { from: number; to: number }) {
+  const from = range?.from ?? 0;
+  const to = range?.to ?? Number.MAX_SAFE_INTEGER;
   return useLiveQuery(
     () =>
       module
-        ? visionDb.eventos.where('[module+created_ms]').between([module, 0], [module, Number.MAX_SAFE_INTEGER]).reverse().limit(limit).toArray()
+        ? visionDb.eventos.where('[module+created_ms]').between([module, from], [module, to]).reverse().limit(limit).toArray()
         : visionDb.eventos.orderBy('created_ms').reverse().limit(limit).toArray(),
-    [module, limit],
+    [module, limit, from, to],
     [],
   );
 }

@@ -1,0 +1,424 @@
+/* Estilos encapsulados: solo aplican dentro de <div class="hco-configuracion"> */
+
+.hco-configuracion {
+  .cfg-pagina {
+    width: 100%;
+    padding: 12px 10px;
+    color: #102033;
+  }
+
+  h1,
+  h2,
+  p,
+  ul {
+    margin: 0;
+    padding: 0;
+  }
+
+  ul {
+    list-style: none;
+  }
+
+  .cfg-cabecera {
+    margin-bottom: 16px;
+  }
+
+  .cfg-cabecera h1 {
+    font-size: 24px;
+    font-weight: 800;
+    color: #0b2239;
+  }
+
+  .cfg-cabecera p {
+    margin-top: 4px;
+    font-size: 14px;
+    color: #526277;
+  }
+
+  /* PORTADA */
+
+  .cfg-opciones {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
+    gap: 12px;
+  }
+
+  .cfg-opcion {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px;
+    border: 1px solid #dbe5ef;
+    border-radius: 14px;
+    background: #ffffff;
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .cfg-opcion:hover {
+    border-color: #0f4c81;
+    background: #f6faff;
+  }
+
+  .cfg-opcion-icono,
+  .cfg-modulo-icono {
+    display: grid;
+    flex: none;
+    place-items: center;
+    border-radius: 10px;
+    background: #e0edfa;
+    color: #0f4c81;
+  }
+
+  .cfg-opcion-icono {
+    width: 48px;
+    height: 48px;
+    font-size: 20px;
+  }
+
+  .cfg-opcion-texto {
+    display: grid;
+    flex: 1;
+    gap: 3px;
+    font-size: 13.5px;
+    color: #526277;
+  }
+
+  .cfg-opcion-texto strong {
+    font-size: 17px;
+    color: #0b2239;
+  }
+
+  .cfg-opcion-flecha {
+    flex: none;
+    color: #64748b;
+  }
+
+  /* EDITAR MÓDULOS */
+
+  .cfg-areas {
+    display: grid;
+    gap: 14px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .cfg-area {
+    padding: 14px;
+    border: 1px solid #dbe5ef;
+    border-radius: 14px;
+    background: #ffffff;
+  }
+
+  .cfg-area h2 {
+    margin-bottom: 4px;
+    font-size: 16px;
+    font-weight: 800;
+    color: #0b2239;
+  }
+
+  .cfg-area ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
+    column-gap: 28px;
+  }
+
+  .cfg-modulo {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+    align-content: start;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 6px;
+    border-top: 1px solid #edf1f6;
+  }
+
+  .cfg-modulo.cambiado {
+    background: #fff8e1;
+  }
+
+  .cfg-modulo-icono {
+    width: 36px;
+    height: 36px;
+    font-size: 16px;
+  }
+
+  .cfg-modulo.apagado .cfg-modulo-icono {
+    background: #edf1f6;
+    color: #64748b;
+  }
+
+  .cfg-modulo-texto {
+    display: grid;
+    gap: 2px;
+  }
+
+  .cfg-modulo-texto strong {
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.25;
+  }
+
+  .cfg-modulo-texto small {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 12px;
+    font-size: 12.5px;
+    color: #526277;
+  }
+
+  .cfg-situacion {
+    font-weight: 600;
+    color: #9a3412;
+  }
+
+  .cfg-modulo.apagado .cfg-situacion {
+    color: #526277;
+  }
+
+  .cfg-situacion.visible {
+    color: #166534;
+  }
+
+  .cfg-fijo {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #526277;
+  }
+
+  .cfg-interruptor {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 44px;
+    cursor: pointer;
+  }
+
+  .cfg-interruptor input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+
+  .cfg-interruptor span {
+    position: relative;
+    width: 46px;
+    height: 26px;
+    border-radius: 999px;
+    background: #7b8a9c;
+    pointer-events: none;
+    transition: background 0.15s ease;
+  }
+
+  .cfg-interruptor span::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.15s ease;
+  }
+
+  .cfg-interruptor input:checked + span {
+    background: #15803d;
+  }
+
+  .cfg-interruptor input:checked + span::after {
+    transform: translateX(20px);
+  }
+
+  .cfg-horario {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2 / -1;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cfg-horario select,
+  .cfg-horario input {
+    height: 38px;
+    padding: 0 8px;
+    border: 1px solid #b6c3d1;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #102033;
+    font-size: 14px;
+  }
+
+  .cfg-horas {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13.5px;
+  }
+
+  .cfg-horario p {
+    flex-basis: 100%;
+    font-size: 12.5px;
+    color: #526277;
+  }
+
+  .cfg-horario p.cfg-horario-error {
+    color: #991b1b;
+  }
+
+  .cfg-areas:disabled .cfg-interruptor,
+  .cfg-areas:disabled .cfg-horario {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .cfg-cargando {
+    margin-bottom: 14px;
+    font-size: 14px;
+    color: #526277;
+  }
+
+  .cfg-aviso {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: #fee2e2;
+    color: #991b1b;
+    font-size: 14px;
+  }
+
+  /* Fija y no "sticky": el overflow de .layout-wrapper la anularía */
+  .cfg-pagina:has(.cfg-barra) {
+    padding-bottom: 150px;
+  }
+
+  .cfg-barra {
+    position: fixed;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    left: 10px;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid #b6c3d1;
+    border-radius: 14px;
+    background: #ffffff;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+  }
+
+  .cfg-barra p {
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .cfg-barra p.ok {
+    color: #166534;
+  }
+
+  .cfg-barra p.error {
+    color: #991b1b;
+  }
+
+  .cfg-barra > div {
+    display: flex;
+    gap: 8px;
+  }
+
+  .cfg-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 8px 16px;
+    border: 1px solid #0f4c81;
+    border-radius: 10px;
+    background: #0f4c81;
+    color: #ffffff;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .cfg-btn.claro {
+    border-color: #b6c3d1;
+    background: #ffffff;
+    color: #0f4c81;
+  }
+
+  .cfg-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+
+  .cfg-opcion:focus-visible,
+  .cfg-btn:focus-visible,
+  .cfg-horario :focus-visible,
+  .cfg-interruptor input:focus-visible + span {
+    outline: 3px solid #f59e0b;
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 600px) {
+    .cfg-area {
+      padding: 12px 10px;
+    }
+
+    /* 16px: evita el zoom automático del iPhone al tocar el campo */
+    .cfg-horario select,
+    .cfg-horario input {
+      font-size: 16px;
+    }
+
+    /* Las dos horas necesitan todo el ancho de la fila */
+    .cfg-horario {
+      grid-column: 1 / -1;
+    }
+
+    .cfg-horas {
+      width: 100%;
+    }
+
+    .cfg-horas input {
+      flex: 1;
+      min-width: 0;
+      padding: 0 6px;
+    }
+
+    .cfg-barra > div {
+      width: 100%;
+    }
+
+    .cfg-barra .cfg-btn {
+      flex: 1 1 auto;
+      padding: 8px 10px;
+      white-space: nowrap;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition: none !important;
+    }
+  }
+}

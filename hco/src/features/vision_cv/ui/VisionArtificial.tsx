@@ -29,7 +29,7 @@ import { isModuleId, MODULE_IDS, type CameraConfig, type CameraGeometry, type Mo
 import { EVENT_LABELS, MODULES } from '../modules';
 import { syncService } from '../sync/syncService';
 import CameraRunner from './CameraRunner';
-import { driveImageUrl, startOfToday, useLocalEvents, useObjectUrl, useRemoteEvents } from './hooks';
+import { dayRange, driveImageUrl, useLocalEvents, useObjectUrl, useRemoteEvents, useToday } from './hooks';
 import SyncBadge from './SyncBadge';
 import '../vision_cv.css';
 
@@ -136,19 +136,27 @@ export default function VisionArtificial() {
 }
 
 function LivePanel({ moduleId }: { moduleId: ModuleId }) {
-  const since = useMemo(startOfToday, []);
-  const sinceMs = useMemo(() => new Date(since).getTime(), [since]);
-  const remote = useRemoteEvents(moduleId, since, 300);
-  const local = useLocalEvents(moduleId, 200);
+  const hoy = useToday();
+  // null = hoy (en vivo); así el panel pasa solo al día siguiente a medianoche
+  const [elegida, setElegida] = useState<string | null>(null);
+  const fecha = elegida ?? hoy;
+  const esHoy = fecha === hoy;
+  const { since, until, sinceMs, untilMs } = useMemo(() => dayRange(fecha), [fecha]);
+  const remote = useRemoteEvents(moduleId, since, 300, until);
+  const local = useLocalEvents(moduleId, 200, { from: sinceMs, to: untilMs });
+  const fechaTexto = new Date(sinceMs).toLocaleDateString('es', { day: 'numeric', month: 'long', year: 'numeric' });
 
   // Une lo local (aún sin subir) con lo remoto, sin duplicar por id
   const rows = useMemo(() => {
     const map = new Map<string, Row>();
+    // Al cambiar de fecha, los datos anteriores siguen un instante en memoria: no se muestran
+    const delDia = (ms: number) => ms >= sinceMs && ms < untilMs;
     for (const r of remote.rows) {
+      if (!delDia(new Date(r.created_at).getTime())) continue;
       map.set(r.id, { id: r.id, event_type: r.event_type, message: r.message ?? '', created: new Date(r.created_at).getTime(), estado: r.estado, pendiente: false, foto: r.image_url ?? r.drive_url, blob: null });
     }
     for (const l of local ?? []) {
-      if (l.created_ms < sinceMs) continue;
+      if (!delDia(l.created_ms)) continue;
       const prev = map.get(l.id);
       if (prev) {
         // ya está en Supabase: si la foto aún no llegó, se muestra la de este equipo
@@ -158,7 +166,7 @@ function LivePanel({ moduleId }: { moduleId: ModuleId }) {
       map.set(l.id, { id: l.id, event_type: l.event_type, message: l.message, created: l.created_ms, estado: 'abierto', pendiente: l.sync_status !== 'synced', foto: l.drive_file_id ?? l.drive_url, blob: l.image });
     }
     return [...map.values()].sort((a, b) => b.created - a.created);
-  }, [remote.rows, local, sinceMs]);
+  }, [remote.rows, local, sinceMs, untilMs]);
 
   const porRevisar = rows.filter((r) => r.estado === 'abierto').length;
   const top = useMemo(() => {
@@ -172,15 +180,34 @@ function LivePanel({ moduleId }: { moduleId: ModuleId }) {
     <aside className="vcv-va-panel">
       <h2>Panel en vivo · {MODULES[moduleId].short}</h2>
       <div className="vcv-va-panel-bar">
-        <span className="vcv-va-live">Tiempo real</span>
-        <button type="button" className="btn btn-light border btn-sm ms-auto" onClick={remote.reload}>
+        {esHoy ? (
+          <span className="vcv-va-live">Tiempo real</span>
+        ) : (
+          <button type="button" className="btn btn-light border btn-sm" onClick={() => setElegida(null)}>
+            Volver a hoy
+          </button>
+        )}
+        <label className="vcv-va-fecha">
+          Fecha
+          <input
+            type="date"
+            className="form-control form-control-sm"
+            value={fecha}
+            max={hoy}
+            onChange={(e) => {
+              const v = e.target.value;
+              setElegida(v && v < hoy ? v : null);
+            }}
+          />
+        </label>
+        <button type="button" className="btn btn-light border btn-sm" onClick={remote.reload}>
           <FaSyncAlt /> Recargar
         </button>
       </div>
       <div className="vcv-va-stats">
         <div>
           <strong className="text-danger">{rows.length}</strong>
-          <span>Eventos hoy</span>
+          <span>{esHoy ? 'Eventos hoy' : 'Eventos del día'}</span>
         </div>
         <div>
           <strong>{porRevisar}</strong>
@@ -194,10 +221,10 @@ function LivePanel({ moduleId }: { moduleId: ModuleId }) {
       <SyncBadge />
       {remote.error && <div className="alert alert-warning py-1 small">Sin conexión con Supabase: se muestran solo los eventos de este equipo.</div>}
       {rows.length === 0 ? (
-        <p className="vcv-va-empty">Sin eventos hoy 👍</p>
+        <p className="vcv-va-empty">{remote.loading ? 'Cargando…' : esHoy ? 'Sin eventos hoy 👍' : `Sin eventos el ${fechaTexto}`}</p>
       ) : (
         <ul className="vcv-va-list">
-          {rows.slice(0, 30).map((r) => (
+          {rows.map((r) => (
             <li key={r.id}>
               <Thumb foto={r.foto} blob={r.blob} />
               <time>{new Date(r.created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>

@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 
 import Login from "../features/auth/Login";
 import MainLayout from "../layouts/MainLayout";
+import PuertaModulos from "../components/PuertaModulos";
 import Menu from "../features/dashboard/Menu";
 
 import { almuerzosRoutes } from "./almuerzosRoutes";
@@ -33,26 +34,30 @@ export const router = createBrowserRouter([
     element: <MainLayout />,
     children: [
       { path: "menu", element: <Menu /> },
-      ...almuerzosRoutes,
-      ...usuariosRoutes,
-      ...mheRoutes,
-      ...cuadroQRoutes, 
-      ...prestamosRoutes,
-      ...sugerenciasRoutes,
-      ...anomaliasRoutes,
-      ...lupRoutes,
-      ...oficinaRoutes,
-      ...lotesRoutes,
-      ...generar_rdrRoutes,
-      ...visionRoutes,
-      ...almacenRoutes,
-      ...ciclicoRoutes,
-      ...retailRoutes,
-      ...impresionPdfRoutes,
-      ...versionesItRoutes,
-      ...amigoSecretoRoutes,
-      ...configuracionRoutes,
-    
+      {
+        element: <PuertaModulos />,
+        children: [
+          ...almuerzosRoutes,
+          ...usuariosRoutes,
+          ...mheRoutes,
+          ...cuadroQRoutes,
+          ...prestamosRoutes,
+          ...sugerenciasRoutes,
+          ...anomaliasRoutes,
+          ...lupRoutes,
+          ...oficinaRoutes,
+          ...lotesRoutes,
+          ...generar_rdrRoutes,
+          ...visionRoutes,
+          ...almacenRoutes,
+          ...ciclicoRoutes,
+          ...retailRoutes,
+          ...impresionPdfRoutes,
+          ...versionesItRoutes,
+          ...amigoSecretoRoutes,
+          ...configuracionRoutes,
+        ],
+      },
     ],
   },
   {

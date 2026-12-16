@@ -18,6 +18,7 @@ import {
   FaSyncAlt,
   FaTruck,
   FaTruckLoading,
+  FaUserCheck,
   FaUsers,
   FaWalking,
 } from 'react-icons/fa';
@@ -122,6 +123,11 @@ export default function VisionArtificial() {
         <button type="button" onClick={() => navigate('/vision/conductor')}>
           <FaTruck />
           <span>Conductor</span>
+        </button>
+        {/* Reconocimiento facial contra la foto de cada empleado: también con pantalla propia */}
+        <button type="button" onClick={() => navigate('/vision/personal')}>
+          <FaUserCheck />
+          <span>Personal</span>
         </button>
       </nav>
 

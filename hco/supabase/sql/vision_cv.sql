@@ -45,7 +45,7 @@ create table if not exists public.vision_eventos (
   revisado_en     timestamptz,
   nota_revision   text,
   constraint vision_eventos_module_chk check (module in (
-    'epp','conteo_objetos','aforo','ergonomia','montacargas','pasillos','ocr','celular','fatiga')),
+    'epp','conteo_objetos','aforo','ergonomia','montacargas','pasillos','ocr','celular','fatiga','personal')),
   constraint vision_eventos_severity_chk check (severity in ('info','low','medium','high','critical')),
   constraint vision_eventos_estado_chk check (estado in ('abierto','en_revision','cerrado','falso_positivo')),
   constraint vision_eventos_engine_chk check (engine in ('local','remote'))

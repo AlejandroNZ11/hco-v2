@@ -57,4 +57,5 @@ export const EVENT_LABELS: Record<string, string> = {
   cabeceo: 'Cabeceo',
   mirada_desviada: 'Mirada desviada',
   operador_ausente: 'Operador ausente',
+  personal_no_reconocido: 'Personal no reconocido',
 };

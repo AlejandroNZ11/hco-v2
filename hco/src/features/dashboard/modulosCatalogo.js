@@ -18,6 +18,7 @@ import {
   FaSearch,
   FaTruck,
   FaTruckLoading,
+  FaUserCheck,
   FaUsers,
   FaUtensils,
   FaWalking,
@@ -31,6 +32,8 @@ import {
  * - id: identificador ÚNICO con el que se guarda su configuración en Supabase (minúsculas, números
  *   y "_"). No cambiarlo ni reutilizarlo; el título y la url sí pueden cambiar.
  * - permisos: "ADMIN, SUPERVISOR" → solo esos roles ven el ícono. Sin permisos, lo ven todos.
+ * - rutas: otras secciones de la app que son parte del módulo. La de su url ya se incluye sola
+ *   ("/lup/tracking" cubre todo "/lup/...").
  * - siempreActivo: no se puede desactivar ni poner horario (Configuración, para no quedarse fuera).
  */
 export const AREAS_MENU = [
@@ -229,6 +232,7 @@ export const AREAS_MENU = [
         buttonText: "Entrar",
         image: "/img/palet.jpg",
         url: "/prestamos/tracking",
+        rutas: ["conductores", "placas", "clientes", "empresas-transporte"],
         estado: "Activo",
       },
       {
@@ -392,6 +396,17 @@ export const AREAS_MENU = [
         estado: "Activo",
       },
       {
+        id: "vision_personal",
+        title: "Detectar personal",
+        description: "Reconoce al personal por su foto y fotografía a quien no está registrado.",
+        Icon: FaUserCheck,
+        accent: "accent-violet",
+        buttonText: "Entrar",
+        image: "/img/detectar_personal.svg",
+        url: "/vision/personal",
+        estado: "Activo",
+      },
+      {
         id: "vision_epp",
         title: "Detección de EPPs",
         description: "Falta de casco, chaleco u otro EPP obligatorio, con foto anotada.",
@@ -548,3 +563,27 @@ export const AREAS_MENU = [
     ],
   },
 ];
+
+const MODULOS_CON_URL = AREAS_MENU.flatMap((area) => area.items).filter((m) => m.url && m.url !== "#");
+
+const limpiar = (ruta) => ruta.toLowerCase().replace(/^\/+|\/+$/g, "");
+const seccion = (ruta) => limpiar(ruta).split(/[/?]/)[0];
+
+/** Módulo al que pertenece una dirección de la app, o null (menú y pantallas sin módulo). */
+export function moduloDeRuta(pathname, search = "") {
+  const actual = seccion(pathname);
+  const candidatos = MODULOS_CON_URL.filter((m) => seccion(m.url) === actual || m.rutas?.includes(actual));
+  if (candidatos.length < 2) return candidatos[0] || null;
+
+  // Varios módulos en la misma sección (Visión): decide la dirección completa
+  const params = new URLSearchParams(search);
+  return (
+    candidatos.find((m) => {
+      const [ruta, query] = m.url.split("?");
+      return (
+        limpiar(ruta) === limpiar(pathname) &&
+        [...new URLSearchParams(query)].every(([clave, valor]) => params.get(clave) === valor)
+      );
+    }) || null
+  );
+}

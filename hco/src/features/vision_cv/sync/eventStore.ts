@@ -3,7 +3,7 @@
  * SyncService. También expone operaciones locales (reintentar, borrar evidencia, listar).
  */
 import { getDeviceId, visionDb } from '../core/db';
-import type { CameraConfig, EventCandidate, ModuleId, VisionEventRecord } from '../core/types';
+import type { CameraConfig, EventCandidate, EventModuleId, ModuleId, VisionEventRecord } from '../core/types';
 import { extFromMime, type EvidenceResult } from '../engine/evidence';
 import { syncService } from './syncService';
 
@@ -15,7 +15,7 @@ const stamp = (d: Date) => {
 const safe = (s: string) => s.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 40);
 
 export interface RecordEventInput {
-  module: ModuleId;
+  module: EventModuleId;
   camera: Pick<CameraConfig, 'id' | 'location_label' | 'zona_id'>;
   candidate: EventCandidate;
   evidence: EvidenceResult | null;

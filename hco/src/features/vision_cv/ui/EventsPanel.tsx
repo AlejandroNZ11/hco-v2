@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { FaCloudUploadAlt, FaExternalLinkAlt, FaRedo, FaTrash } from 'react-icons/fa';
 import { supabase } from '../core/legacy';
-import type { ModuleId, VisionEventRecord } from '../core/types';
+import type { EventModuleId, VisionEventRecord } from '../core/types';
 import { EVENT_LABELS } from '../modules';
 import { deleteLocalEvent } from '../sync/eventStore';
 import { syncService } from '../sync/syncService';
@@ -131,7 +131,7 @@ function RemoteItem({ e, onUpdate }: { e: RemoteEvent; onUpdate: (id: string, es
   );
 }
 
-export default function EventsPanel({ moduleId }: { moduleId: ModuleId }) {
+export default function EventsPanel({ moduleId }: { moduleId: EventModuleId }) {
   const [tab, setTab] = useState<'local' | 'remote'>('local');
   const [since] = useState(startOfToday);
   const local = useLocalEvents(moduleId, 150);

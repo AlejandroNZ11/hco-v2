@@ -73,6 +73,9 @@ function classify(err: unknown, where: 'drive' | 'supabase'): ClassifiedError {
   if (['42P01', 'PGRST205', 'PGRST202', '42883'].includes(code)) {
     return { kind: 'setup', message: 'Falta ejecutar supabase/sql/vision_cv.sql en Supabase.' };
   }
+  if (code === '23514' && low.includes('vision_eventos_module_chk')) {
+    return { kind: 'setup', message: 'Falta ejecutar supabase/sql/vision_personal.sql en Supabase.' };
+  }
   if (/^(22|23)/.test(code) || code === 'PGRST204') return { kind: 'permanent', message: msg };
   return { kind: 'transient', message: msg };
 }

@@ -19,7 +19,7 @@ export default defineConfig({
         // version.json: evita que la PWA congele la versión vieja.
         // ort-wasm (14 MB) y los .onnx: solo los descarga quien abre Visión IA (ver runtimeCaching)
         // Visión v2: OpenCV (~10 MB) y el WASM de MediaPipe tampoco van al precache
-        globIgnores: ['**/version.json', '**/ort-wasm-*.wasm', '**/opencv-*.js', '**/vision_wasm_*'],
+        globIgnores: ['**/version.json', '**/ort-wasm-*.wasm', '**/opencv-*.js', '**/vision_wasm_*', '**/face-api*.js', '**/models/rostros/**'],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         // Recordatorios push de almuerzo (FCM): muestra la notificación con la app cerrada
         importScripts: ['push-almuerzo-sw.js'],
@@ -53,6 +53,16 @@ export default defineConfig({
               cacheName: 'vision-cv-motores',
               expiration: { maxEntries: 12 },
               cacheableResponse: { statuses: [0, 200] },
+            },
+          },
+          {
+            // Detectar personal: motor face-api y sus modelos (~13 MB), también solo al primer uso
+            urlPattern: ({ url }) => /\/assets\/face-api.*\.js$/.test(url.pathname) || url.pathname.startsWith('/models/rostros/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'vision-rostros',
+              expiration: { maxEntries: 12 },
+              cacheableResponse: { statuses: [200] },
             },
           },
         ]

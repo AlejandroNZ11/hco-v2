@@ -17,10 +17,15 @@ const ConfigVision = lazy(() => import("../features/vision_cv/ui/config/ConfigVi
 // eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas
 const MonitorConductor = lazy(() => import("../features/vision_cv/conductor/MonitorConductor.tsx"));
 
+// Detectar personal: reconocimiento facial contra empleados.foto_url, con foto de quien no se reconoce
+// eslint-disable-next-line react-refresh/only-export-components -- archivo de rutas
+const DetectarPersonal = lazy(() => import("../features/vision_cv/personal/DetectarPersonal.tsx"));
+
 export const visionRoutes = [
   { path: "vision/ia", element: <LazyRoute><VisionIA /></LazyRoute> },
   { path: "vision/artificial", element: <LazyRoute><VisionArtificial /></LazyRoute> },
   { path: "vision/centro", element: <LazyRoute><VisionCentro /></LazyRoute> },
   { path: "vision/config", element: <LazyRoute><ConfigVision /></LazyRoute> },
   { path: "vision/conductor", element: <LazyRoute><MonitorConductor /></LazyRoute> },
+  { path: "vision/personal", element: <LazyRoute><DetectarPersonal /></LazyRoute> },
 ];

@@ -51,6 +51,8 @@ CameraManager ──► FrameSampler ──► InferenceBackend ──► Module
 
 **Monitor de conductor** (`conductor/`, ruta `/vision/conductor`): pantalla aparte, no es un módulo del motor. FaceLandmarker con matriz de transformación + blendshapes → `MonitorConductor` (distracción: yaw/pitch + iris; sueño: ojos cerrados, cabeceo, PERCLOS, bostezos) → alarma Web Audio (`alarma.ts`). Umbrales en `localStorage` (`vision-conductor-config`); no registra eventos.
 
+**Detectar personal** (`personal/`, ruta `/vision/personal`): pantalla aparte, no es un módulo del motor. face-api (modelos en `public/models/rostros`) → `motorRostro.ts` (detección en dos etapas, calidad, rostro enderezado, vector de 128) → `identificador.ts` (seguimiento, promedio y confirmación) contra `galeria.ts` (vectores de `empleados.foto_url` del personal activo, guardados solo en Dexie `rostros`). El límite de parecido se calcula con las fotos del propio personal. A quien no reconoce lo registra con foto como `personal_no_reconocido` (`module = 'personal'`, requiere `supabase/sql/vision_personal.sql`).
+
 Para agregar un módulo: crear `modules/<id>.ts` que exporte un `VisionModuleDef`, su esquema en `config/schema.ts` y registrarlo en `modules/index.ts`.
 
 ## Contrato FastAPI (futuro)

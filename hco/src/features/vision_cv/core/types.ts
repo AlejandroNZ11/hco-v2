@@ -24,6 +24,9 @@ export const MODULE_IDS = [
 ] as const;
 export type ModuleId = (typeof MODULE_IDS)[number];
 
+/** Módulos que guardan eventos. `personal` (Detectar personal) tiene pantalla propia, fuera del motor. */
+export type EventModuleId = ModuleId | 'personal';
+
 export const isModuleId = (v: unknown): v is ModuleId =>
   typeof v === 'string' && (MODULE_IDS as readonly string[]).includes(v);
 
@@ -280,7 +283,7 @@ export type SyncStatus = 'pending' | 'syncing' | 'synced' | 'error';
 
 export interface VisionEventRecord {
   id: string; // uuid generado en el dispositivo → idempotente en Supabase
-  module: ModuleId;
+  module: EventModuleId;
   event_type: string;
   severity: Severity;
   camera_id: string;

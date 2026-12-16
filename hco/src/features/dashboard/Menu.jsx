@@ -5,7 +5,7 @@ import { FaArrowRight, FaLock, FaSignOutAlt, FaTools } from "react-icons/fa";
 import "./Menu.css";
 import { AREAS_MENU } from "./modulosCatalogo";
 import { useModulosConfig } from "../../hooks/useModulosConfig";
-import { estaVisible, minutosEnLima } from "../../utils/horarioModulos";
+import { estaEnMenu } from "../../utils/horarioModulos";
 import {
   faltaPedir,
   guardarCacheAlmuerzo,
@@ -214,7 +214,6 @@ function MenuContenido() {
   const esSuperAdmin = rol === "SUPERADMIN";
 
   const { config } = useModulosConfig();
-  const minutoLima = minutosEnLima(now);
 
   const menuTabs = useMemo(() => {
     const tabs = AREAS_MENU.map((tab) => ({
@@ -223,7 +222,7 @@ function MenuContenido() {
         (app) =>
           tienePermiso(rol, app.permisos) &&
           (rol !== "EXTERNO" || app.id === "prestamos_pallet") &&
-          estaVisible(app, config[app.id], minutoLima)
+          estaEnMenu(app, config[app.id])
       ),
     }));
 
@@ -232,7 +231,7 @@ function MenuContenido() {
     if (!sistema.items.length) sistema.items = [CERRAR_SESION];
 
     return tabs.filter((tab) => tab.items.length > 0);
-  }, [rol, config, minutoLima]);
+  }, [rol, config]);
 
   const apps = useMemo(() => {
     return menuTabs.flatMap((tab) => tab.items);

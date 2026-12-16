@@ -23,6 +23,20 @@ export interface ConfigCacheRecord {
   dirty: boolean; // cambios locales aún no subidos a Supabase
 }
 
+/** Vector del rostro de un empleado, calculado en este equipo desde `empleados.foto_url`. */
+export interface RostroEmpleado {
+  id: string; // empleados.id
+  nombre: string;
+  cargo: string | null;
+  area: string | null;
+  foto_url: string; // si cambia, se recalcula
+  version: number;
+  /** ok | invalida (la foto no sirve) | error (no se pudo leer: se reintenta al abrir) */
+  estado: 'ok' | 'invalida' | 'error';
+  motivo: string | null;
+  descriptores: Float32Array[];
+}
+
 export interface KvRecord {
   key: string;
   value: unknown;
@@ -35,6 +49,7 @@ export class VisionDb extends Dexie {
   referencias!: Table<ReferenceImageRecord, string>;
   config!: Table<ConfigCacheRecord, string>;
   kv!: Table<KvRecord, string>;
+  rostros!: Table<RostroEmpleado, string>;
 
   constructor() {
     super('HCO_VisionCV');
@@ -48,6 +63,7 @@ export class VisionDb extends Dexie {
       config: 'id',
       kv: 'key',
     });
+    this.version(2).stores({ rostros: 'id' });
   }
 }
 

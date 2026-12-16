@@ -24,6 +24,15 @@ export const enHorario = ({ inicio, fin }, minuto) => {
   return desde < hasta ? minuto >= desde && minuto < hasta : minuto >= desde || minuto < hasta;
 };
 
-/** ¿Se muestra el ícono en este minuto? `config` es la de ese módulo (o undefined). */
-export const estaVisible = (modulo, config, minuto) =>
+/** "18:10" → "06:10 p. m." (con espacios que no se cortan al final de la línea). */
+export const horaLegible = (hora) => {
+  const [h, m] = hora.split(':');
+  return `${String(h % 12 || 12).padStart(2, '0')}:${m}\u00a0${h < 12 ? 'a' : 'p'}.\u00a0m.`;
+};
+
+/** ¿Se muestra el ícono en el menú? Fuera de horario sí: al entrar sale el aviso de mantenimiento. */
+export const estaEnMenu = (modulo, config) => Boolean(modulo.siempreActivo || !config || config.activo);
+
+/** ¿Se puede entrar en este minuto? `config` es la de ese módulo (o undefined). */
+export const estaDisponible = (modulo, config, minuto) =>
   Boolean(modulo.siempreActivo || !config || (config.activo && enHorario(config, minuto)));

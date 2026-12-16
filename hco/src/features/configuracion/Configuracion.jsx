@@ -7,7 +7,7 @@ import "./configuracion.css";
 const OPCIONES = [
   {
     titulo: "Editar módulos",
-    descripcion: "Activa o desactiva los módulos del menú y define en qué horario se muestran.",
+    descripcion: "Activa o desactiva los módulos del menú y define en qué horario se puede entrar.",
     Icon: FaThLarge,
     url: "/configuracion/modulos",
   },

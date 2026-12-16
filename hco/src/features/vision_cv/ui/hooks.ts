@@ -3,13 +3,13 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { visionDb } from '../core/db';
 import { supabase } from '../core/legacy';
-import type { ModuleId, Severity } from '../core/types';
+import type { EventModuleId, Severity } from '../core/types';
 import { liveState, type CameraLiveState } from '../engine/heartbeat';
 import { syncService, type SyncState } from '../sync/syncService';
 
 export interface RemoteEvent {
   id: string;
-  module: ModuleId;
+  module: EventModuleId;
   event_type: string;
   severity: Severity;
   camera_id: string;
@@ -63,7 +63,7 @@ const COLS =
 let channelSeq = 0;
 
 /** Eventos de Supabase de un módulo desde `since` (y antes de `until`, si se indica), con altas en tiempo real. */
-export function useRemoteEvents(module: ModuleId, since: string, limit = 500, until?: string) {
+export function useRemoteEvents(module: EventModuleId, since: string, limit = 500, until?: string) {
   const [rows, setRows] = useState<RemoteEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -117,7 +117,7 @@ export function useRemoteEvents(module: ModuleId, since: string, limit = 500, un
 }
 
 /** Eventos locales (Dexie) de un módulo, más recientes primero; `range` (ms) solo aplica con módulo. */
-export function useLocalEvents(module: ModuleId | null, limit = 100, range?: { from: number; to: number }) {
+export function useLocalEvents(module: EventModuleId | null, limit = 100, range?: { from: number; to: number }) {
   const from = range?.from ?? 0;
   const to = range?.to ?? Number.MAX_SAFE_INTEGER;
   return useLiveQuery(

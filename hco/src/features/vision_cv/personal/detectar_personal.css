@@ -1,0 +1,54 @@
+/* Detectar personal (vision_cv/personal) — prefijo dp-; la base visual es la de vision_cv.css */
+.dp-camara, .dp-lado { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dp-alerta { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dp .alert { margin: 0; }
+.dp-prep { display: grid; gap: 6px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; font-weight: 600; }
+.dp-prep small { color: #64748b; font-weight: 400; }
+
+/* Video y recuadros con el mismo object-fit para que coincidan */
+.dp-escena { position: relative; aspect-ratio: 16 / 9; max-height: 70vh; width: 100%; background: #0f172a; border-radius: 12px; overflow: hidden; }
+.dp-escena video, .dp-escena canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.dp-escena canvas { pointer-events: none; }
+.dp-escena video.espejo { transform: scaleX(-1); }
+.dp-inicio { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; color: #94a3b8; }
+.dp-inicio > svg { font-size: 3.4rem; }
+.dp-aviso { position: absolute; inset: auto 0 0 0; padding: 10px; text-align: center; color: #fff; background: rgba(185, 28, 28, 0.9); }
+
+/* Resultado grande, legible a un par de metros */
+.dp-ahora { display: grid; gap: 8px; }
+.dp-persona { display: flex; align-items: center; gap: 14px; border-radius: 12px; padding: 12px 16px; border: 2px solid; background: #fffbeb; border-color: #f59e0b; color: #78350f; }
+.dp-persona.ok { background: #f0fdf4; border-color: #16a34a; color: #14532d; }
+.dp-persona.mal { background: #dc2626; border-color: #991b1b; color: #fff; }
+.dp-persona > svg { font-size: 2.2rem; flex: none; }
+.dp-persona img { width: 64px; height: 64px; border-radius: 10px; object-fit: cover; flex: none; background: #e2e8f0; }
+.dp-persona div { display: flex; flex-direction: column; min-width: 0; }
+.dp-persona strong { font-size: clamp(1.15rem, 2.4vw, 1.6rem); line-height: 1.15; overflow-wrap: anywhere; }
+.dp-nadie { color: #64748b; margin: 0; text-align: center; padding: 10px; }
+
+.dp-botones { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+
+.dp-caja { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; }
+.dp-caja summary { font-weight: 700; cursor: pointer; }
+.dp-caja h2 { font-size: 1.02rem; font-weight: 700; margin: 0 0 8px; }
+.dp-caja p { margin: 8px 0; font-size: 0.88rem; color: #475569; }
+.dp-caja label { display: grid; gap: 4px; margin-top: 12px; font-size: 0.9rem; }
+.dp-caja label b { display: inline; }
+.dp-caja label small { color: #64748b; }
+.dp-caja ul { list-style: none; margin: 0 0 10px; padding: 0; }
+.dp-caja details ul, details.dp-caja ul { max-height: 260px; overflow: auto; }
+details.dp-caja li { padding: 6px 0; border-top: 1px solid #f1f5f9; font-size: 0.86rem; }
+details.dp-caja li span { display: block; color: #64748b; }
+.dp-titulo { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; }
+
+.dp-vistos { max-height: 320px; overflow: auto; }
+.dp-vistos li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #f1f5f9; }
+.dp-vistos li:first-child { border-top: 0; }
+.dp-vistos img { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; background: #e2e8f0; flex: none; }
+.dp-vistos div { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 0.9rem; }
+.dp-vistos span { color: #64748b; font-size: 0.8rem; }
+.dp-vistos time { color: #64748b; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 600px) {
+  .dp-escena { aspect-ratio: 3 / 4; }
+}

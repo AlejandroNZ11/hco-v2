@@ -6,7 +6,7 @@ import "./configuracion.css";
 import { AREAS_MENU } from "../dashboard/modulosCatalogo";
 import { useModulosConfig } from "../../hooks/useModulosConfig";
 import { guardarModulosConfig } from "../../services/modulosConfigService";
-import { CONFIG_POR_DEFECTO, estaVisible, minutosEnLima } from "../../utils/horarioModulos";
+import { CONFIG_POR_DEFECTO, estaDisponible, minutosEnLima } from "../../utils/horarioModulos";
 
 const HORARIO_INICIAL = { inicio: "08:00", fin: "17:00" };
 
@@ -23,16 +23,16 @@ const ESTADOS = {
   "en proceso": "En desarrollo",
 };
 
-function Modulo({ modulo, valor, cambiado, visible, onCambiar }) {
+function Modulo({ modulo, valor, cambiado, disponible, onCambiar }) {
   const { title, Icon, permisos, siempreActivo } = modulo;
   const conHorario = valor.inicio !== null;
   const error = errorDeHorario(valor);
   const etiquetaEstado = ESTADOS[String(modulo.estado || "").trim().toLowerCase()];
 
-  let situacion = "Visible ahora";
+  let situacion = "Disponible ahora";
   if (!valor.activo) situacion = "Desactivado";
   else if (error) situacion = "Horario incompleto";
-  else if (!visible) situacion = "Fuera de horario";
+  else if (!disponible) situacion = "Fuera de horario";
 
   return (
     <li className={`cfg-modulo ${valor.activo ? "" : "apagado"} ${cambiado ? "cambiado" : ""}`}>
@@ -40,7 +40,7 @@ function Modulo({ modulo, valor, cambiado, visible, onCambiar }) {
       <div className="cfg-modulo-texto">
         <strong>{title}</strong>
         <small>
-          <span className={`cfg-situacion ${visible && !error ? "visible" : ""}`}>{situacion}</span>
+          <span className={`cfg-situacion ${disponible && !error ? "visible" : ""}`}>{situacion}</span>
           {etiquetaEstado && <span>{etiquetaEstado}</span>}
           {permisos && <span>Solo {permisos}</span>}
         </small>
@@ -169,8 +169,9 @@ export default function EditarModulos() {
         <header className="cfg-cabecera">
           <h1>Editar módulos</h1>
           <p>
-            Un módulo desactivado o fuera de horario no muestra su ícono en el menú, tampoco al
-            superadministrador. Las horas son de Perú.
+            Un módulo desactivado no muestra su ícono en el menú. Fuera de horario el ícono se ve,
+            pero al entrar sale el aviso de mantenimiento, también al superadministrador. Las horas
+            son de Perú.
           </p>
         </header>
 
@@ -197,7 +198,7 @@ export default function EditarModulos() {
                       modulo={modulo}
                       valor={valor}
                       cambiado={modulo.id in cambios}
-                      visible={estaVisible(modulo, valor, minuto)}
+                      disponible={estaDisponible(modulo, valor, minuto)}
                       onCambiar={(nuevo) => cambiar(modulo.id, nuevo)}
                     />
                   );

@@ -118,20 +118,28 @@ export default function PanelABC({ cfg, validas, onCalor, onEnfocar, onCerrar })
     const conteo = {};
     let n = 0;
     for (const u of cruce.ubicaciones.values()) {
-      if (filtro.ocultas.has(u.cat)) continue;
       if (rk && String(u.rack) !== rk) continue;
       if (filtro.soloAlertas && !alertasUbic.conAlerta.has(u.cod)) continue;
-      if (qq.length && !u.lineas.some((l) => coincideTerminos(qq, l.sku))) continue;
+      // con búsqueda de SKU la ubicación muestra solo las líneas buscadas: su color, tooltip y ficha salen del SKU
+      // buscado y no del SKU con más cantidad de la ubicación (que puede ser otro)
+      let ls = u.lineas;
+      let cat = u.cat;
+      if (qq.length) {
+        ls = u.lineas.filter((l) => coincideTerminos(qq, l.sku));
+        if (!ls.length) continue;
+        cat = ls.reduce((a, b) => (b.qty_on_hand > a.qty_on_hand ? b : a)).cat;
+      }
+      if (filtro.ocultas.has(cat)) continue;
       n++;
-      conteo[u.cat] = (conteo[u.cat] || 0) + 1;
+      conteo[cat] = (conteo[cat] || 0) + 1;
       ubic[u.cod] = 1;
-      colores[u.cod] = colorAbc(u.cat);
-      lineas[u.cod] = u.lineas;
+      colores[u.cod] = colorAbc(cat);
+      lineas[u.cod] = ls;
       if (u.prof != null) {
         const kp = claveProf(u.rack, u.prof);
         prof[kp] = (prof[kp] || 0) + 1;
         // en planta 2D la profundidad toma la categoría más alta de sus niveles
-        if (catProf[kp] == null || rangoCat(u.cat) < rangoCat(catProf[kp])) { catProf[kp] = u.cat; coloresProf[kp] = colorAbc(u.cat); }
+        if (catProf[kp] == null || rangoCat(cat) < rangoCat(catProf[kp])) { catProf[kp] = cat; coloresProf[kp] = colorAbc(cat); }
       }
     }
     return { ubic, colores, lineas, prof, coloresProf, conteo, n, maxProf: Math.max(1, ...Object.values(prof)) };

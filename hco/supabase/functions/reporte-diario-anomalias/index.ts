@@ -11,8 +11,10 @@
 //
 // A quién va:
 //   - Lista base (secreto ANOMALIA_CORREOS_REPORTE, separada por comas) + SIEMPRE.
-//   - El RESPONSABLE de cada tarjeta del reporte (atrasada o en proceso): correo_3m y correo_ceva, si está "Activo".
-//   - El JEFE DIRECTO (empleados.jefe_directo_id) del responsable de cada tarjeta ATRASADA, si está "Activo".
+//   - Por cada tarjeta del reporte (atrasada o en proceso), según empleados.tipo del responsable:
+//       WHITE → el propio responsable (correo_3m y correo_ceva, si está "Activo").
+//       BLUE  → su JEFE DIRECTO (empleados.jefe_directo_id), si está "Activo". El Blue no sale.
+//     Un mismo jefe de varios Blue sale una sola vez. Sin correo / inactivo / sin jefe → fila de alerta.
 //
 // Seguridad: la función no usa JWT; solo responde si llega la cabecera x-cron-secret igual al
 // secreto REPORTE_ANOMALIAS_CRON_SECRET.
@@ -34,14 +36,20 @@ import nodemailer from "npm:nodemailer@6.9.10";
 const TZ = "America/Lima";
 
 const LISTA_BASE_DEFECTO =
-  "apacostamoreno.cw@mmm.com,lsasari.cw@mmm.com,vmiranda-ceva.cw@mmm.com,clau3.cw@mmm.com," +
-  "fmeza-ceva.cw@mmm.com,yramirez2.cw@mmm.com,lgarcialondona.cw@mmm.com,jcelis.cw@mmm.com," +
-  "casca.cw@mmm.com,pprivera.cw@mmm.com,ejaquebaca.cw@mmm.com,ayangaligomez.cw@mmm.com," +
-  "pveliz.cw@mmm.com,ahuaranca-ceva.cw@mmm.com,kleguia.cw@mmm.com,achoque.cw@mmm.com," +
-  "rquispe.cw@mmm.com,bhuamani.cw@mmm.com,jhuarcaya.cw@mmm.com,apicon.cw@mmm.com," +
-  "jmendoza.cw@mmm.com,ablassanchez.cw@mmm.com,fnavarro2.cw@mmm.com,jvasquez3.cw@mmm.com," +
-  "lfabian.cw@mmm.com,jflores5.cw@mmm.com,evallejosalegre.cw@mmm.com," +
-  "lruiz-ceva.cw@mmm.com";
+  //  BPE
+  "aterrones3.cw@mmm.com,ablassanchez.cw@mmm.com,apicon.cw@mmm.com,evallejosalegre.cw@mmm.com,jcelis.cw@mmm.com," +
+  //  inbound 
+  "kleguia.cw@mmm.com,achoque.cw@mmm.com,jhuarcaya.cw@mmm.com,pveliz.cw@mmm.com," +
+  // labeling
+  "apacostamoreno.cw@mmm.com,lruiz-ceva.cw@mmm.com," +
+  // Calidad
+  "jmendoza.cw@mmm.com,jvasquez3.cw@mmm.com,pprivera.cw@mmm.com," + 
+  // laboratorio
+  "yramirez2.cw@mmm.com,lgarcialondona.cw@mmm.com," +
+  // outbound
+  "bhuamani.cw@mmm.com,fmeza-ceva.cw@mmm.com,ejaquebaca.cw@mmm.com,jflores5.cw@mmm.com," +
+  // DISTRIBUCION
+  "ahuaranca-ceva.cw@mmm.com,rquispe.cw@mmm.com,lsasari.cw@mmm.com,vmiranda-ceva.cw@mmm.com,clau3.cw@mmm.com,";
 
 // Reciben SIEMPRE todos los correos de anomalías (además de los destinatarios de cada caso)
 const SIEMPRE = ["aght5zz@mmm.com", "aterrones3.cw@mmm.com", "ablassanchez.cw@mmm.com"];
@@ -514,17 +522,22 @@ Deno.serve(async (req) => {
       x.idAnomalia.localeCompare(y.idAnomalia, "es", { numeric: true });
     for (const g of Object.values(grupos)) for (const lista of Object.values(g)) lista.sort(ordenar);
 
-    // ── Responsables (todas las tarjetas del reporte) y jefes directos (solo de las ATRASADAS) ──
+    // ── A quién se avisa (todas las tarjetas del reporte) ──
+    //   - Responsable WHITE → él mismo.
+    //   - Responsable BLUE  → NO sale; sale su JEFE DIRECTO (los Blue no tienen correo).
+    //   - Un mismo jefe con varios Blue sale UNA sola vez: "Jefe directo de A, B y C".
+    //   - Sin correo / inactivo / sin jefe → fila de alerta.
     const listadas = [...Object.values(grupos.atrasado).flat(), ...Object.values(grupos.enProceso).flat()];
     const idsResp = [...new Set(listadas.map((i) => i.responsableId).filter(Boolean))];
 
-    const empleados = new Map<string, { id: string; nombre: string; jefe_directo_id: string | null; correo_3m: string | null; correo_ceva: string | null; estado: string | null }>();
+    type Empleado = { id: string; nombre: string; tipo: string | null; jefe_directo_id: string | null; correo_3m: string | null; correo_ceva: string | null; estado: string | null };
+    const empleados = new Map<string, Empleado>();
     const cargarEmpleados = async (ids: string[]) => {
       const faltan = ids.filter((id) => id && !empleados.has(id));
       for (let i = 0; i < faltan.length; i += 200) {
         const { data, error } = await supabase
           .from("empleados")
-          .select("id,nombre,jefe_directo_id,correo_3m,correo_ceva,estado")
+          .select("id,nombre,tipo,jefe_directo_id,correo_3m,correo_ceva,estado")
           .in("id", faltan.slice(i, i + 200));
         if (error) throw new Error("Error leyendo empleados: " + error.message);
         for (const e of data ?? []) empleados.set(e.id, e);
@@ -537,53 +550,68 @@ Deno.serve(async (req) => {
     const correosDe = (e: { correo_3m: string | null; correo_ceva: string | null }) =>
       [...new Set([e.correo_3m, e.correo_ceva].map((c) => String(c ?? "").trim().toLowerCase()).filter((c) => c.includes("@")))];
 
-    const lideresMap = new Map<string, Lider>();
-    const agregar = (clave: string, l: Lider) => {
-      if (!lideresMap.has(clave)) lideresMap.set(clave, l);
+    // Nombre + correos de una persona, o el motivo de la alerta si no se le puede escribir
+    const contacto = (e: Empleado) => {
+      const correos = correosDe(e);
+      if (normalizar(e.estado) !== "activo") return { nombre: e.nombre, correos: [] as string[], motivo: "no está Activo en empleados" };
+      if (!correos.length) return { nombre: e.nombre, correos: [] as string[], motivo: "sin correo_3m ni correo_ceva" };
+      return { nombre: e.nombre, correos };
     };
+
+    // Una entrada por persona (clave = id): si es responsable y además jefe de algún Blue, sale una sola vez
+    type Aviso = { nombre: string; correos: string[]; motivo?: string; rolFijo?: string; responsable: boolean; jefeDe: Set<string> };
+    const avisos = new Map<string, Aviso>();
+    const aviso = (clave: string, base: { nombre: string; correos: string[]; motivo?: string; rolFijo?: string }) => {
+      let a = avisos.get(clave);
+      if (!a) avisos.set(clave, (a = { ...base, responsable: false, jefeDe: new Set() }));
+      return a;
+    };
+
     for (const it of listadas) {
       const resp = it.responsableId ? empleados.get(it.responsableId) : undefined;
       if (!resp) {
-        agregar("sinresp:" + normalizar(it.responsable), {
-          jefe: it.responsable || "Sin responsable",
-          rol: "Responsable",
+        aviso("sinresp:" + normalizar(it.responsable), {
+          nombre: it.responsable || "Sin responsable",
           correos: [],
           motivo: "responsable no encontrado en empleados",
+        }).responsable = true;
+        continue;
+      }
+
+      // White (o sin tipo): sale el propio responsable
+      if (normalizar(resp.tipo) !== "blue") {
+        aviso("emp:" + resp.id, contacto(resp)).responsable = true;
+        continue;
+      }
+
+      // Blue: no sale él, sale su jefe directo
+      const jefe = resp.jefe_directo_id ? empleados.get(resp.jefe_directo_id) : undefined;
+      if (!jefe) {
+        aviso("sinjefe:" + resp.id, {
+          nombre: resp.nombre,
+          correos: [],
+          rolFijo: "Responsable Blue",
+          motivo: resp.jefe_directo_id ? "su jefe directo no existe en empleados" : "no tiene jefe directo asignado",
         });
         continue;
       }
-
-      // 1) El responsable
-      const correosResp = correosDe(resp);
-      if (normalizar(resp.estado) !== "activo") {
-        agregar("resp:" + resp.id, { jefe: resp.nombre, rol: "Responsable", correos: [], motivo: "responsable no está Activo" });
-      } else if (!correosResp.length) {
-        agregar("resp:" + resp.id, { jefe: resp.nombre, rol: "Responsable", correos: [], motivo: "responsable sin correo_3m ni correo_ceva" });
-      } else {
-        agregar("resp:" + resp.id, { jefe: resp.nombre, rol: "Responsable", correos: correosResp });
-      }
-
-      // 2) Su jefe directo, solo si la tarjeta está atrasada
-      if (!it.atrasado) continue;
-      const rolJefe = `Jefe directo de ${resp.nombre}`;
-      const jefe = resp.jefe_directo_id ? empleados.get(resp.jefe_directo_id) : undefined;
-      if (!jefe) {
-        agregar("sinjefe:" + resp.id, { jefe: resp.nombre, rol: "Sin jefe directo", correos: [], motivo: "no tiene jefe directo asignado" });
-        continue;
-      }
-      const correosJefe = correosDe(jefe);
-      if (normalizar(jefe.estado) !== "activo") {
-        agregar("jefe:" + jefe.id, { jefe: jefe.nombre, rol: rolJefe, correos: [], motivo: "jefe directo no está Activo" });
-      } else if (!correosJefe.length) {
-        agregar("jefe:" + jefe.id, { jefe: jefe.nombre, rol: rolJefe, correos: [], motivo: "jefe directo sin correo_3m ni correo_ceva" });
-      } else {
-        agregar("jefe:" + jefe.id, { jefe: jefe.nombre, rol: rolJefe, correos: correosJefe });
-      }
+      aviso("emp:" + jefe.id, contacto(jefe)).jefeDe.add(resp.nombre);
     }
-    // Responsables primero, luego jefes; cada grupo por nombre
-    const lideres = [...lideresMap.values()].sort(
-      (a, b) => Number(a.rol !== "Responsable") - Number(b.rol !== "Responsable") || a.jefe.localeCompare(b.jefe, "es"),
-    );
+
+    const enumerar = (nombres: string[]) =>
+      nombres.length <= 1 ? nombres.join("") : `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}`;
+
+    const lideres: Lider[] = [...avisos.values()]
+      .map((a) => {
+        const de = [...a.jefeDe].sort((x, y) => x.localeCompare(y, "es"));
+        const rol =
+          a.rolFijo ??
+          [a.responsable ? "Responsable" : "", de.length ? `Jefe directo de ${enumerar(de)}` : ""].filter(Boolean).join(" · ");
+        return { jefe: a.nombre, rol, correos: a.correos, motivo: a.motivo, orden: a.responsable ? 0 : de.length ? 1 : 2 };
+      })
+      // Responsables primero, luego jefes, luego Blue sin jefe; cada grupo por nombre
+      .sort((a, b) => a.orden - b.orden || a.jefe.localeCompare(b.jefe, "es"))
+      .map(({ orden: _orden, ...l }) => l);
 
     // ── Destinatarios ──
     const destinatarios = soloA.length

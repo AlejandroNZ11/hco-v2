@@ -222,3 +222,23 @@ export const diasHasta = (iso) => (iso ? Math.round((new Date(`${iso}T00:00:00`)
 
 /** Quita los campos de la previsualización (_filas, _problemas…) antes de subir. */
 export const filaParaSubir = ({ sku, desc, batch, loc, loc_csv, qty, exp, mov, rec }) => ({ sku, desc, batch, loc, loc_csv, qty, exp, mov, rec });
+
+/** Buscador de SKU: acepta varios términos separados por coma, punto y coma o salto de línea ("SKU1, SKU2, SKU3"). */
+export const terminosBusqueda = (texto) =>
+  String(texto || '').split(/[,;\r\n\t]+/).map((t) => t.trim().toUpperCase()).filter(Boolean);
+
+/** true si el SKU contiene alguno de los términos (ya en mayúsculas). Solo mira el código, no la descripción. */
+export const coincideTerminos = (terminos, sku) => {
+  const s = String(sku || '').toUpperCase();
+  return terminos.some((t) => s.includes(t));
+};
+
+/** Al pegar una columna copiada de Excel (un SKU por línea) la convierte en "SKU1, SKU2, …" en vez de juntarla. */
+export const pegarListaSkus = (e, setValor) => {
+  const txt = e.clipboardData?.getData('text') || '';
+  if (!/[\r\n\t]/.test(txt)) return;
+  e.preventDefault();
+  const el = e.target;
+  const lista = txt.split(/[\r\n\t]+/).map((t) => t.trim()).filter(Boolean).join(', ');
+  setValor(el.value.slice(0, el.selectionStart ?? el.value.length) + lista + el.value.slice(el.selectionEnd ?? el.value.length));
+};

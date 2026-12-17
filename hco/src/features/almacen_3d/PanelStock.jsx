@@ -6,7 +6,9 @@ import { cargarStock, stockAlDia, stockLocal } from '../../services/stockAlmacen
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
 import { localDb } from '../../services/localDb';
 import { claveProf, normalizarUbicacion, separarCodigo } from './almacenModelo';
-import { colorSku, diasHasta, fechaDelNombre, filaParaSubir, leerTextoArchivo, procesarCsvStock } from './stockCsv';
+import {
+  coincideTerminos, colorSku, diasHasta, fechaDelNombre, filaParaSubir, leerTextoArchivo, pegarListaSkus, procesarCsvStock, terminosBusqueda,
+} from './stockCsv';
 import PreviaStock from './PreviaStock';
 
 // Actividad "Stock" del Almacén 3D: cada SKU con su color en el rack, filtros y carga del CSV de inventario.
@@ -101,11 +103,11 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
   const filtrando = fd !== f;
   const filtradas = useMemo(() => {
     const f = fd;
-    const qSku = f.sku.trim().toUpperCase();
+    const qSku = terminosBusqueda(f.sku); // varios SKU separados por coma
     const qBatch = f.batch.trim().toUpperCase();
     const qLoc = f.location.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
     return lista.filter((s) => {
-      if (qSku && !s.sku.toUpperCase().includes(qSku) && !String(s.descripcion || '').toUpperCase().includes(qSku)) return false;
+      if (qSku.length && !coincideTerminos(qSku, s.sku)) return false;
       if (qBatch && !String(s.batch || '').toUpperCase().includes(qBatch)) return false;
       // ubicación: se busca con o sin guiones (010011 = 01-001-1)
       if (qLoc && !String(s.location).replace(/[^A-Z0-9]/g, '').startsWith(qLoc)) return false;
@@ -294,9 +296,11 @@ export default function PanelStock({ cfg, validas, puedeCargar, onCalor, onEnfoc
         <FaFilter /> {verFiltros ? 'Ocultar filtros' : 'Mostrar filtros'}{hayFiltros ? ' · hay filtros activos' : ''}
       </button>
       {verFiltros && <div className="alm-anom-filtros">
-        <label className="alm-col2">SKU o descripción
+        <label className="alm-col2">SKU
           <span className="alm-stock-buscar"><FaSearch />
-            <input list="alm-stock-skus" value={f.sku} onChange={(e) => set('sku', e.target.value)} placeholder="Ej. 2610035829 o TORNILLO" />
+            <input list={/[,;]/.test(f.sku) ? undefined : 'alm-stock-skus'} value={f.sku} onChange={(e) => set('sku', e.target.value)}
+              onPaste={(e) => pegarListaSkus(e, (v) => set('sku', v))} placeholder="Ej. 2610035829, 2610041177"
+              title="Varios SKU: sepáralos con coma (también puedes pegar una columna de Excel)" />
           </span>
           <datalist id="alm-stock-skus">
             {op.skus.map(([s, d]) => <option key={s} value={s}>{d}</option>)}

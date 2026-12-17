@@ -9,6 +9,7 @@ import { claveProf, codRack, listaRacks, normalizarUbicacion, separarCodigo } fr
 import {
   SIN_CAT, colorAbc, nombreAbc, rangoCat, borrarAbcLocal, cruzarAbc, guardarAbcLocal, leerAbcLocal, leerArchivoAbc,
 } from './abcModelo';
+import { coincideTerminos, pegarListaSkus, terminosBusqueda } from './stockCsv';
 
 // Actividad "ABC" del Almacén 3D: el usuario sube un Excel (A = SKU, B = categoría A+, A, B, C…), se cruza con el stock
 // y cada ubicación toma el color de la categoría de su SKU principal. Incluye filtros y poka-yokes.
@@ -106,7 +107,7 @@ export default function PanelABC({ cfg, validas, onCalor, onEnfocar, onCerrar })
   const filtrando = filtro !== filtroActual;
   const vista = useMemo(() => {
     if (!cruce) return null;
-    const qq = filtro.q.trim().toUpperCase();
+    const qq = terminosBusqueda(filtro.q); // varios SKU separados por coma
     const rk = filtro.rack;
     const ubic = {};
     const colores = {};
@@ -120,7 +121,7 @@ export default function PanelABC({ cfg, validas, onCalor, onEnfocar, onCerrar })
       if (filtro.ocultas.has(u.cat)) continue;
       if (rk && String(u.rack) !== rk) continue;
       if (filtro.soloAlertas && !alertasUbic.conAlerta.has(u.cod)) continue;
-      if (qq && !u.lineas.some((l) => String(l.sku).toUpperCase().includes(qq) || String(l.descripcion || '').toUpperCase().includes(qq))) continue;
+      if (qq.length && !u.lineas.some((l) => coincideTerminos(qq, l.sku))) continue;
       n++;
       conteo[u.cat] = (conteo[u.cat] || 0) + 1;
       ubic[u.cod] = 1;
@@ -275,9 +276,10 @@ export default function PanelABC({ cfg, validas, onCalor, onEnfocar, onCerrar })
           </p>
 
           <div className="alm-anom-filtros">
-            <label className="alm-col2">SKU o descripción
+            <label className="alm-col2">SKU
               <span className="alm-stock-buscar"><FaSearch />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Ej. 2610035829" />
+                <input value={q} onChange={(e) => setQ(e.target.value)} onPaste={(e) => pegarListaSkus(e, setQ)}
+                  placeholder="Ej. 2610035829, 2610041177" title="Varios SKU: sepáralos con coma (también puedes pegar una columna de Excel)" />
               </span>
             </label>
             <label>Rack

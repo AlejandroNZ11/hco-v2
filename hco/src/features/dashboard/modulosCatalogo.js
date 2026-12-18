@@ -2,6 +2,7 @@ import {
   FaBarcode,
   FaBed,
   FaBoxOpen,
+  FaCalendarAlt,
   FaBus,
   FaClipboardCheck,
   FaCog,
@@ -315,6 +316,17 @@ export const AREAS_MENU = [
     label: "VAS",
     shortLabel: "VAS",
     items: [
+      {
+        id: "vas_vencimientos",
+        title: "Consulta de Fecha de Vencimiento",
+        description: "Buscar vencimiento por SKU y lote (Perú). Carga diaria del Excel.",
+        Icon: FaCalendarAlt,
+        accent: "accent-red",
+        buttonText: "Consultar",
+        image: "/img/vencimientos.svg",
+        url: "/vas/vencimientos",
+        estado: "Activo",
+      },
       {
         id: "discrepancia_labeling",
         title: "Reporte de Discrepancia Labeling",

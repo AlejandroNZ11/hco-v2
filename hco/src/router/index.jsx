@@ -24,6 +24,7 @@ import { impresionPdfRoutes } from "./impresionPdfRoutes";
 import { versionesItRoutes } from "./versionesItRoutes";
 import { amigoSecretoRoutes } from "./amigoSecretoRoutes";
 import { configuracionRoutes } from "./configuracionRoutes";
+import { vasRoutes } from "./vasRoutes";
 
 export const router = createBrowserRouter([
   {
@@ -56,6 +57,7 @@ export const router = createBrowserRouter([
           ...versionesItRoutes,
           ...amigoSecretoRoutes,
           ...configuracionRoutes,
+          ...vasRoutes,
         ],
       },
     ],

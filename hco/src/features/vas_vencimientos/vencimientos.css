@@ -1,0 +1,128 @@
+/* VAS · Consulta de fecha de vencimiento. Solo aplica dentro de <div class="hco-vas-venc">.
+   Usa la base visual de Conteo Cíclico (ciclico.css) y agrega lo propio. */
+
+.hco-vas-venc {
+  .vv-cabecera { display: flex; align-items: center; gap: 10px; }
+  .vv-cabecera-info { flex: 1 1 auto; min-width: 0; }
+  .vv-cabecera-acciones { display: flex; gap: 8px; align-items: center; flex: 0 0 auto; }
+  .vv-girando { animation: vv-giro 0.9s linear infinite; }
+
+  .vv-busqueda { margin-top: 12px; display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .vv-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1 1 420px; min-width: 0; }
+  .vv-campo { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .vv-campo > span { font-size: 11px; font-weight: 800; color: #334155; text-transform: uppercase; letter-spacing: 0.3px; }
+  .vv-campo .tl-input-group { margin-bottom: 0; }
+  .vv-acciones { display: flex; gap: 8px; }
+
+  /* Resultado único: grande, para leerlo de lejos con la pistola en mano */
+  .vv-destacado {
+    display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 10px; margin-bottom: 12px;
+    border-radius: 14px; padding: 14px 16px; border: 2px solid; background: #fff;
+  }
+  .vv-destacado span { display: block; font-size: 10.5px; font-weight: 800; text-transform: uppercase; color: #64748b; }
+  .vv-destacado strong { display: block; font-size: 20px; font-weight: 800; color: #0b2239; word-break: break-all; }
+  .vv-destacado .fecha strong { font-size: 26px; }
+  .vv-destacado em { font-style: normal; font-weight: 800; font-size: 13px; }
+  .vv-destacado.vencido { border-color: #dc2626; background: #fef2f2; }
+  .vv-destacado.vencido em { color: #b91c1c; }
+  .vv-destacado.d30 { border-color: #f59e0b; background: #fffbeb; }
+  .vv-destacado.d30 em { color: #b45309; }
+  .vv-destacado.d90 { border-color: #eab308; background: #fefce8; }
+  .vv-destacado.d90 em { color: #a16207; }
+  .vv-destacado.vigente { border-color: #16a34a; background: #f0fdf4; }
+  .vv-destacado.vigente em { color: #15803d; }
+
+  .vv-filtros { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px 12px; }
+  .vv-chip {
+    border: 1px solid #dbe2ea; background: #fff; color: #334155; border-radius: 999px; padding: 6px 12px;
+    font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; gap: 6px; align-items: center;
+  }
+  .vv-chip b { font-weight: 800; }
+  .vv-chip.activo { background: #0f4c81; color: #fff; border-color: #0f4c81; }
+  .vv-chip.vencido:not(.activo) b { color: #b91c1c; }
+  .vv-chip.d30:not(.activo) b { color: #b45309; }
+  .vv-chip.d90:not(.activo) b { color: #a16207; }
+  .vv-chip.vigente:not(.activo) b { color: #15803d; }
+
+  .vv-tabla td.vv-cod { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-weight: 700; }
+  .vv-tabla tr.vencido td { background: #fff5f5; }
+  .vv-conflicto { margin-left: 6px; color: #b45309; cursor: help; }
+  .vv-estado { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+  .vv-estado.vencido { background: #fee2e2; color: #b91c1c; }
+  .vv-estado.d30 { background: #fef3c7; color: #b45309; }
+  .vv-estado.d90 { background: #fef9c3; color: #a16207; }
+  .vv-estado.vigente { background: #dcfce7; color: #15803d; }
+
+  /* ---- Modal de carga ---- */
+  .vv-modal { max-width: 640px; }
+  .vv-modal-body { padding: 16px; overflow-y: auto; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  .vv-modal-body .cc-aviso { margin-bottom: 0; }
+  .vv-modal-body .cc-aviso p { margin: 0 0 6px; }
+  .vv-pre { white-space: pre-line; }
+  .vv-actual { font-size: 12px; color: #475569; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; }
+
+  .vv-zona {
+    border: 2px dashed #94a3b8; border-radius: 14px; padding: 26px 16px; display: flex; flex-direction: column;
+    align-items: center; gap: 6px; text-align: center; cursor: pointer; color: #1f7a3f; background: #f8fafc;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  .vv-zona b { color: #0b2239; font-size: 15px; }
+  .vv-zona span { color: #64748b; font-size: 12px; }
+  .vv-zona:hover, .vv-zona.activa { border-color: #1f7a3f; background: #ecfdf5; }
+  .vv-reglas { margin: 0; padding-left: 18px; font-size: 12.5px; color: #334155; line-height: 1.6; }
+
+  .vv-cargando { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 10px; text-align: center; }
+  .vv-cargando.chico { padding: 10px; }
+  .vv-cargando span { color: #64748b; font-size: 12px; }
+  .vv-spinner { width: 36px; height: 36px; border: 4px solid #e2e8f0; border-top-color: #0f4c81; border-radius: 50%; animation: vv-giro 0.8s linear infinite; }
+
+  .vv-archivo { font-size: 13px; color: #1f7a3f; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .vv-archivo b { color: #0b2239; word-break: break-all; }
+  .vv-archivo span { color: #64748b; font-size: 12px; }
+
+  .vv-resumen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .vv-resumen > div { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; background: #fff; }
+  .vv-resumen span { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; color: #64748b; }
+  .vv-resumen strong { font-size: 20px; font-weight: 800; color: #0b2239; }
+  .vv-resumen em { font-style: normal; font-size: 12px; color: #166534; margin-left: 8px; font-weight: 700; }
+  .vv-resumen .warn { background: #fff7ed; border-color: #fed7aa; }
+  .vv-resumen .info { background: #eff6ff; border-color: #bfdbfe; }
+  .vv-resumen .grande { grid-column: 1 / -1; background: #ecfdf5; border-color: #bbf7d0; display: flex; align-items: baseline; gap: 10px; }
+  .vv-resumen .grande span { color: #166534; }
+  .vv-resumen .grande strong { font-size: 26px; color: #166534; }
+  .vv-rango { font-size: 12px; color: #475569; }
+
+  .vv-diff { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .vv-diff span { padding: 4px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800; }
+  .vv-diff .mas { background: #dcfce7; color: #166534; }
+  .vv-diff .menos { background: #fee2e2; color: #991b1b; }
+  .vv-diff .igual { background: #eef2f7; color: #334155; }
+
+  .vv-detalle { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 12px; font-size: 12.5px; background: #fff; }
+  .vv-detalle.warn { border-color: #fde68a; background: #fffbeb; }
+  .vv-detalle summary { cursor: pointer; font-weight: 800; color: #334155; }
+  .vv-detalle p, .vv-detalle ul { margin: 6px 0; }
+  .vv-mini { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+  .vv-mini th { text-align: left; background: #f1f5f9; padding: 4px 6px; }
+  .vv-mini td { padding: 3px 6px; border-bottom: 1px solid #f1f5f9; word-break: break-all; }
+
+  .vv-check { display: flex; gap: 8px; align-items: center; font-weight: 800; cursor: pointer; margin-top: 4px; }
+  .vv-check input { width: 18px; height: 18px; }
+
+  .vv-listo { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 14px 6px; color: #16a34a; }
+  .vv-listo h3 { margin: 0; color: #0b2239; font-size: 19px; }
+  .vv-listo p { margin: 0 0 6px; color: #475569; }
+
+  @media (max-width: 640px) {
+    .vv-cabecera { flex-wrap: wrap; }
+    .vv-cabecera-acciones { width: 100%; justify-content: flex-end; }
+    .vv-campos { grid-template-columns: 1fr; }
+    .vv-acciones { width: 100%; }
+    .vv-acciones .cc-btn { flex: 1 1 0; }
+    .vv-destacado { grid-template-columns: 1fr 1fr; }
+    .vv-destacado .fecha { grid-column: 1 / -1; }
+    .vv-resumen { grid-template-columns: 1fr 1fr; }
+  }
+}
+
+@keyframes vv-giro { to { transform: rotate(360deg); } }

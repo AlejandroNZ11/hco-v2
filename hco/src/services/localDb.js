@@ -102,3 +102,10 @@ localDb.version(14).stores({
   stock_almacen: 'id',
   stock_meta: 'k'
 });
+
+// v15: VAS · Fechas de vencimiento. Copia local de vas_vencimientos guardada en UN registro
+//   { k: 'base', hash, texto } (la consulta es al instante y sin internet). Solo se vuelve a
+//   descargar cuando el hash de la última carga en Supabase es distinto (ver vencimientosService.js).
+localDb.version(15).stores({
+  vas_venc_cache: 'k'
+});

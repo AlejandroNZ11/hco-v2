@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 250" role="img" aria-label="Fechas de vencimiento">
+  <defs>
+    <linearGradient id="fondo" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f4c81"/>
+      <stop offset="1" stop-color="#0b2239"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="250" fill="url(#fondo)"/>
+  <!-- caja -->
+  <g transform="translate(46 70)">
+    <path d="M0 40 L80 0 L160 40 L80 80 Z" fill="#d6a463"/>
+    <path d="M0 40 L80 80 L80 160 L0 120 Z" fill="#b9853f"/>
+    <path d="M160 40 L80 80 L80 160 L160 120 Z" fill="#c9944f"/>
+    <path d="M40 20 L120 60 L120 92 L104 84 L104 52 L24 12 Z" fill="#efd2a6" opacity=".75"/>
+    <!-- etiqueta -->
+    <g transform="translate(92 92) skewY(-26.5)">
+      <rect width="56" height="34" rx="3" fill="#fff"/>
+      <rect x="5" y="6" width="30" height="3" fill="#0b2239"/>
+      <rect x="5" y="13" width="44" height="3" fill="#94a3b8"/>
+      <rect x="5" y="20" width="22" height="3" fill="#dc2626"/>
+      <g fill="#0b2239"><rect x="34" y="20" width="2" height="9"/><rect x="38" y="20" width="1" height="9"/><rect x="41" y="20" width="3" height="9"/><rect x="46" y="20" width="1" height="9"/><rect x="49" y="20" width="2" height="9"/></g>
+    </g>
+  </g>
+  <!-- calendario -->
+  <g transform="translate(232 52)">
+    <rect width="124" height="118" rx="12" fill="#fff"/>
+    <path d="M0 12 a12 12 0 0 1 12 -12 h100 a12 12 0 0 1 12 12 v22 h-124 z" fill="#dc2626"/>
+    <rect x="26" y="-10" width="8" height="22" rx="4" fill="#94a3b8"/>
+    <rect x="90" y="-10" width="8" height="22" rx="4" fill="#94a3b8"/>
+    <text x="62" y="27" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="700" fill="#fff">VENCE</text>
+    <text x="62" y="92" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="50" font-weight="800" fill="#0b2239">31</text>
+  </g>
+  <!-- reloj -->
+  <g transform="translate(330 176)">
+    <circle r="30" fill="#f59e0b" stroke="#fff" stroke-width="5"/>
+    <path d="M0 -16 V0 L12 8" stroke="#0b2239" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

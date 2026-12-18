@@ -181,27 +181,63 @@ export const HOJAS_FOTOS = [
   { nombre: 'Abollados', etiqueta: 'Abollados', costo: col('C'), desde: col('E'), hasta: col('J'), sku: col('D') },
 ];
 
+// Lista de costos al inicio de la celda: "9527,9538, 9469 / 9472 y 9551"
+const RE_LISTA_COSTOS = /^\d{4}(?:(?:\s*[,;/&+|-]\s*|\s+(?:[yY]\s+)?)\d{4}(?!\d))*/;
+
 /**
- * Busca en un texto el costo de 4 dígitos, si existe en los RDR generados.
+ * Busca en un texto los costos de 4 dígitos que existan en los RDR generados.
  * Ej: "8804_Qty: 24" → 8804 | "8795, QTY 3 RLS" → 8795 | "2026-11-05T:9397" → 9397
+ *     "9527,9538,9469,9472" → los 4 (una misma foto sirve para varios costos)
+ * Solo se toma la lista del inicio: "8817 QTY 1152 EACH" → 8817 (1152 es cantidad).
  */
 export const extraerCostos = (texto, costosValidos) => {
   const limpio = String(texto ?? '')
     .replace(/\d{4}-\d{1,2}-\d{1,2}T?/g, ' ') // quita fechas tipo 2026-11-05T
     .replace(/\d{1,2}\/\d{1,2}\/\d{4}/g, ' ')
     .replace(/(?<!\d)\d{1,2}:\d{2}(:\d{2})?(?!\d)/g, ' '); // quita horas 10:01:00
-  // El costo siempre va primero ("8817 QTY 1152 EACH" → 8817, no 1152)
-  const primero = (limpio.match(/(?<!\d)\d{4}(?!\d)/) || [])[0];
-  return primero && costosValidos.has(primero) ? [primero] : [];
+  const inicio = limpio.search(/(?<!\d)\d{4}(?!\d)/);
+  if (inicio < 0) return [];
+  const lista = limpio.slice(inicio).match(RE_LISTA_COSTOS)[0].match(/\d{4}/g);
+  return [...new Set(lista)].filter((c) => costosValidos.has(c));
 };
 
-const urlDeCelda = (celda) => {
-  if (!celda) return '';
+// AppSheet guarda algunas fotos como ruta relativa: "Abollados_Images/ac809391.Imagen1.204905.jpg"
+const RE_RUTA_APPSHEET = /^[\w .-]+\/[\w .-]+\.(jpe?g|png|webp|gif|heic)$/i;
+const APPSHEET_APP = (import.meta.env?.VITE_APPSHEET_APP_NAME || '').trim();
+
+const urlAppSheet = (ruta, tabla) =>
+  `https://www.appsheet.com/template/gettablefileurl?appName=${encodeURIComponent(APPSHEET_APP)}` +
+  `&tableName=${encodeURIComponent(tabla)}&fileName=${encodeURIComponent(ruta)}`;
+
+/** @returns {{ url:string, rutaSinEnlace?:boolean }} */
+const urlDeCelda = (celda, tabla) => {
+  if (!celda) return { url: '' };
   const enlace = celda.l?.Target;
-  if (enlace && /^https?:\/\//i.test(enlace)) return enlace.trim();
+  if (enlace && /^https?:\/\//i.test(enlace)) return { url: enlace.trim() };
   const v = textoCelda(celda.v);
   const m = v.match(/https?:\/\/\S+/i);
-  return m ? m[0] : '';
+  if (m) return { url: m[0] };
+  if (RE_RUTA_APPSHEET.test(v)) {
+    return APPSHEET_APP ? { url: urlAppSheet(v, tabla) } : { url: '', rutaSinEnlace: true };
+  }
+  return { url: '' };
+};
+
+// Columnas por título de cabecera ("Costo", "Imagen1"...); si la hoja no las tiene, se usan las fijas
+const columnasPorCabecera = (ws, rango, conf) => {
+  for (let r = rango.s.r; r <= Math.min(rango.s.r + 4, rango.e.r); r++) {
+    let costo = -1;
+    const imagenes = [];
+    for (let c = rango.s.c; c <= rango.e.c; c++) {
+      const v = normalizarTexto(ws[XLSX.utils.encode_cell({ r, c })]?.v);
+      if (v === 'COSTO' || v === 'COSTOS') costo = c;
+      else if (/^IMAGEN\s*\d*$/.test(v)) imagenes.push(c);
+    }
+    if (costo >= 0 && imagenes.length > 0) return { costo, imagenes, filaCabecera: r };
+  }
+  const imagenes = [];
+  for (let c = conf.desde; c <= conf.hasta; c++) imagenes.push(c);
+  return { costo: conf.costo, imagenes, filaCabecera: -1 };
 };
 
 // ---------- SKU de Abollados ----------
@@ -254,7 +290,7 @@ const obtenerSku = (ws, r, conf, colCabecera, rango) => {
  * Lee el Excel de fotos y agrupa las URL por costo.
  * @param {File} file
  * @param {Set<string>} costosValidos - costos de los RDR generados
- * @returns {Promise<{ porCosto: Map<string, Array<{url,origen,sku,fila}>>, hojasLeidas:string[], hojasFaltantes:string[], filasSinCosto:number, totalFotos:number }>}
+ * @returns {Promise<{ porCosto: Map<string, Array<{url,origen,sku,fila}>>, hojasLeidas:string[], hojasFaltantes:string[], filasSinCosto:number, totalFotos:number, fotosSinSku:number, fotosSinEnlace:number, costosSinEnlace:string[] }>}
  */
 export const leerExcelFotosRdr = async (file, costosValidos) => {
   const wb = await leerLibro(file);
@@ -264,6 +300,8 @@ export const leerExcelFotosRdr = async (file, costosValidos) => {
   let filasSinCosto = 0;
   let totalFotos = 0;
   let fotosSinSku = 0;
+  let fotosSinEnlace = 0; // rutas de AppSheet sin enlace (falta VITE_APPSHEET_APP_NAME)
+  const costosSinEnlace = new Set();
 
   for (const conf of HOJAS_FOTOS) {
     const nombreReal = wb.SheetNames.find((n) => normalizarTexto(n) === normalizarTexto(conf.nombre));
@@ -277,15 +315,23 @@ export const leerExcelFotosRdr = async (file, costosValidos) => {
     if (!ws['!ref']) continue;
     const rango = XLSX.utils.decode_range(ws['!ref']);
     const colSkuCabecera = conf.sku !== undefined ? buscarColumnaSku(ws, rango) : -1;
+    const cols = columnasPorCabecera(ws, rango, conf);
+    const confFila = { ...conf, costo: cols.costo, desde: Math.min(...cols.imagenes), hasta: Math.max(...cols.imagenes) };
 
-    for (let r = rango.s.r; r <= rango.e.r; r++) {
-      const celdaCosto = ws[XLSX.utils.encode_cell({ r, c: conf.costo })];
+    for (let r = cols.filaCabecera >= 0 ? cols.filaCabecera + 1 : rango.s.r; r <= rango.e.r; r++) {
+      const celdaCosto = ws[XLSX.utils.encode_cell({ r, c: cols.costo })];
       const costos = extraerCostos(celdaCosto ? textoCelda(celdaCosto.v) : '', costosValidos);
 
       const urls = [];
-      for (let c = conf.desde; c <= conf.hasta; c++) {
-        const url = urlDeCelda(ws[XLSX.utils.encode_cell({ r, c })]);
+      let rutas = 0;
+      cols.imagenes.forEach((c) => {
+        const { url, rutaSinEnlace } = urlDeCelda(ws[XLSX.utils.encode_cell({ r, c })], nombreReal);
         if (url) urls.push(url);
+        else if (rutaSinEnlace) rutas++;
+      });
+      if (rutas > 0 && costos.length > 0) {
+        fotosSinEnlace += rutas;
+        costos.forEach((c) => costosSinEnlace.add(c));
       }
       if (urls.length === 0) continue;
       if (costos.length === 0) {
@@ -293,7 +339,7 @@ export const leerExcelFotosRdr = async (file, costosValidos) => {
         continue;
       }
 
-      const sku = conf.sku !== undefined ? obtenerSku(ws, r, conf, colSkuCabecera, rango) : '';
+      const sku = conf.sku !== undefined ? obtenerSku(ws, r, confFila, colSkuCabecera, rango) : '';
       if (conf.sku !== undefined && !sku) fotosSinSku += urls.length;
 
       costos.forEach((costo) => {
@@ -308,5 +354,8 @@ export const leerExcelFotosRdr = async (file, costosValidos) => {
     }
   }
 
-  return { porCosto, hojasLeidas, hojasFaltantes, filasSinCosto, totalFotos, fotosSinSku };
+  return {
+    porCosto, hojasLeidas, hojasFaltantes, filasSinCosto, totalFotos, fotosSinSku,
+    fotosSinEnlace, costosSinEnlace: [...costosSinEnlace],
+  };
 };

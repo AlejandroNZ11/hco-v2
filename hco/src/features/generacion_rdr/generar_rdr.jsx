@@ -375,8 +375,19 @@ function GenerarRdrContenido() {
 
     setLoading(true);
     try {
-      const { porCosto, hojasLeidas, hojasFaltantes, filasSinCosto, totalFotos, fotosSinSku } =
+      const { porCosto, hojasLeidas, hojasFaltantes, filasSinCosto, totalFotos, fotosSinSku, fotosSinEnlace, costosSinEnlace } =
         await leerExcelFotosRdr(file, new Set(rdrs.map((g) => g.costo)));
+
+      if (fotosSinEnlace > 0) {
+        const lista = costosSinEnlace.slice(0, 10).join(', ') + (costosSinEnlace.length > 10 ? '…' : '');
+        mostrarAlerta(
+          'warning',
+          'Fotos de AppSheet sin enlace',
+          `${fotosSinEnlace} foto(s) vienen como ruta (ej. Abollados_Images/xxx.jpg) y no como link de Drive, ` +
+            `por eso no se capturaron. Costos afectados: ${lista}. Configura VITE_APPSHEET_APP_NAME para leerlas.`,
+          12000
+        );
+      }
 
       if (hojasLeidas.length === 0) {
         mostrarAlerta('error', 'Hojas no encontradas', 'El Excel debe tener las hojas Transferencia_Imagenes, aereos y/o Abollados.');
@@ -386,6 +397,7 @@ function GenerarRdrContenido() {
         mostrarAlerta('warning', 'Hojas faltantes', `No se encontró: ${hojasFaltantes.join(', ')}.`);
       }
       if (totalFotos === 0) {
+        if (fotosSinEnlace > 0) return;
         mostrarAlerta('warning', 'Sin coincidencias', 'Ninguna foto del Excel coincide con los costos generados.');
         return;
       }

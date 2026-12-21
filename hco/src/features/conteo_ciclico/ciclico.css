@@ -339,6 +339,46 @@
   .cc-btn.cc-btn-pag { height: 32px; padding: 0 12px; font-size: 12px; }
   .cc-pag-indicador { font-size: 12.5px; font-weight: 700; color: #334155; white-space: nowrap; }
 
+  /* Lista de fichas en el celular: una tarjeta por ficha (el color del borde es el estado) */
+  .cc-fichas { display: flex; flex-direction: column; gap: 10px; }
+  .cc-ficha {
+    --e: #6c757d; --e-fondo: #f1f5f9; --e-texto: #475569;
+    display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px; background: #fff;
+    border: 1px solid #e2e8f0; border-left: 4px solid var(--e); border-radius: 12px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  }
+  .cc-ficha.e2 { --e: #ffc107; --e-fondo: #fef9e7; --e-texto: #854d0e; }
+  .cc-ficha.e3 { --e: #dc3545; --e-fondo: #fef2f2; --e-texto: #b91c1c; }
+  .cc-ficha.e4 { --e: #198754; --e-fondo: #f0fdf4; --e-texto: #15803d; }
+  .cc-ficha.marcada { background: #fef2f2; }
+  .cc-ficha-cab { display: flex; align-items: flex-start; gap: 8px; }
+  .cc-ficha-nombre { flex: 1; min-width: 0; }
+  .cc-ficha-nombre b { display: block; font-size: 14px; line-height: 1.25; color: #0b2239; overflow-wrap: anywhere; }
+  .cc-ficha-nombre .cc-sub { font-size: 11px; margin-top: 1px; overflow-wrap: anywhere; }
+  .cc-ficha-estado {
+    display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; min-height: 28px; padding: 0 10px; border: 0; border-radius: 999px;
+    background: var(--e-fondo); color: var(--e-texto); font-size: 11.5px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  }
+  .cc-ficha-etiquetas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .cc-ficha-etiquetas .cc-estado-conteo { margin: 0; font-size: 10.5px; padding: 1px 8px; }
+  .cc-ficha-contador { display: inline-flex; align-items: center; gap: 5px; min-width: 0; font-size: 11.5px; font-weight: 600; color: #475569; overflow-wrap: anywhere; }
+  .cc-ficha-contador svg { flex: 0 0 auto; font-size: 9px; }
+  .cc-ficha-contador.mia { color: #0f4c81; }
+  .cc-ficha-avance { display: grid; grid-template-columns: 54px minmax(0, 1fr) 36px minmax(44px, auto); align-items: center; gap: 8px; font-size: 11.5px; color: #475569; font-variant-numeric: tabular-nums; }
+  .cc-ficha-avance b, .cc-ficha-avance small { text-align: right; white-space: nowrap; }
+  .cc-ficha-avance b { color: #0f172a; }
+  .cc-ficha-avance small { font-size: 11px; }
+  .cc-ficha-avance + .cc-ficha-avance { margin-top: -4px; }
+  .cc-ficha-fechas { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 0; padding-top: 8px; border-top: 1px solid #edf2f7; }
+  .cc-ficha-fechas > div { min-width: 0; }
+  .cc-ficha-fechas dt { font-size: 10.5px; font-weight: 600; color: #64748b; }
+  .cc-ficha-fechas dd { margin: 0; font-size: 11.5px; font-weight: 600; color: #1e293b; }
+  .cc-ficha-fechas dd span { display: block; font-size: 10.5px; font-weight: 500; color: #475569; overflow-wrap: anywhere; }
+  .cc-ficha-acciones { display: flex; align-items: center; gap: 8px; }
+  .cc-ficha-acciones .cc-btn { flex: 1 1 0; height: 40px; }
+  .cc-ficha-acciones .cc-btn.cc-ficha-eliminar { flex: 0 0 44px; padding: 0; }
+  .cc-ficha-marcar { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin: 0; font-size: 12px; font-weight: 700; color: #b91c1c; cursor: pointer; }
+  .cc-ficha-marcar.todas { min-height: 32px; margin-bottom: 6px; }
+
   /* Dashboard: filas por página, precio del maestro y aviso de SKU sin precio */
   .cd-por-pagina { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #475569; }
   .cd-por-pagina select { height: 32px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 12.5px; font-weight: 700; color: #0f172a; cursor: pointer; }
@@ -674,6 +714,14 @@
     .cc-avance-dia-chips span { font-size: 10px; padding: 1px 6px; }
     .cc-avance-dia-pct { font-size: 22px; min-width: 52px; }
     .cc-card { padding: 8px 10px; margin-bottom: 6px; }
+    /* Fichas: Anterior | Página X de Y | Siguiente, a todo el ancho */
+    .cc-lista-fichas { scroll-margin-top: calc(var(--header-total-height, 110px) + 6px); } /* el encabezado de la app es fijo */
+    .cc-lista-fichas .cc-paginacion { flex-direction: column; align-items: stretch; gap: 6px; }
+    .cc-lista-fichas .cc-paginacion .cc-contador { text-align: center; }
+    .cc-lista-fichas .cc-pag-controles { display: flex; justify-content: space-between; }
+    .cc-lista-fichas .cc-btn-pag { height: 40px; font-size: 13px; }
+    .cc-lista-fichas .cc-pag-indicador { font-size: 13px; color: #0f172a; }
+    .cc-lista-fichas .cc-paginacion-pie { margin: 12px 0 2px; }
 
     /* Conteo */
     .cc-page-conteo { padding: 6px 6px 70px; }

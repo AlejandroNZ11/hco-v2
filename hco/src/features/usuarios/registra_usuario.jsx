@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Loading from '../../layouts/Loading';
+import { FaBriefcase } from 'react-icons/fa';
+import CrearCargoModal from './CrearCargoModal';
 import './registra_usuario.css';
 
 // Integración de Red y Modo Offline
@@ -158,6 +160,7 @@ function RegistrarUsuarioContenido() {
   const [photoPreview, setPhotoPreview] = useState("");
   const [photoDataUrl, setPhotoDataUrl] = useState("");
   const [isZoomOpen, setIsZoomOpen] = useState(false);
+  const [isCrearCargoOpen, setIsCrearCargoOpen] = useState(false);
 
   useEffect(() => {
     if (editingId) cargarUsuarioEditar(editingId);
@@ -343,6 +346,14 @@ function RegistrarUsuarioContenido() {
       setPhotoPreview(convertirDriveUrl(value));
     }
     if (formErrors.includes(id)) setFormErrors(prev => prev.filter(field => field !== id));
+  };
+
+  // Cargo creado (o ya existente) desde el modal: se guarda en la lista local y queda seleccionado
+  const handleCargoListo = async (cargo) => {
+    await localDb.cargos.put(cargo);
+    setFormData(prev => ({ ...prev, cargo: String(cargo.id) }));
+    setFormErrors(prev => prev.filter(field => field !== 'cargo'));
+    setIsCrearCargoOpen(false);
   };
 
   const handleNombreBlur = () => setFormData(prev => ({ ...prev, nombre: formatearNombre(prev.nombre) }));
@@ -639,7 +650,16 @@ function RegistrarUsuarioContenido() {
               </select>
             </div>
             <div className="field field-manual">
-              <label>Cargo <span className="field-badge manual">OBLIGATORIO</span></label>
+              <div className="label-con-accion">
+                <label htmlFor="cargo">Cargo</label>
+                {/* Solo SUPERADMIN crea cargos (también lo valida Supabase: cargos_crear_superadmin.sql) */}
+                {isSuperAdmin && (
+                  <button type="button" className="link-crear-cargo" title="Crear cargo" onClick={() => setIsCrearCargoOpen(true)}>
+                    <FaBriefcase aria-hidden="true" /> + Cargo
+                  </button>
+                )}
+                <span className="field-badge manual">OBLIGATORIO</span>
+              </div>
               <select id="cargo" className={formErrors.includes('cargo') ? 'input-error' : ''} value={formData.cargo} onChange={handleChange} required>
                 <option value="">Seleccione cargo</option>
                 {listaCargos.map(c => <option key={c.id} value={c.id}>{c.nombre}</option>)}
@@ -861,6 +881,13 @@ function RegistrarUsuarioContenido() {
           </div>
         </form>
       </section>
+      {isCrearCargoOpen && (
+        <CrearCargoModal
+          isOnline={isOnline}
+          onCancelar={() => setIsCrearCargoOpen(false)}
+          onListo={handleCargoListo}
+        />
+      )}
       {isZoomOpen && photoPreview && (
         <div className="photo-zoom-overlay" onClick={() => setIsZoomOpen(false)}>
           <div className="photo-zoom-container" onClick={(e) => e.stopPropagation()}>

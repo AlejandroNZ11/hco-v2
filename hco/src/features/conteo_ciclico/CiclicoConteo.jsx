@@ -16,6 +16,7 @@ import {
 } from '../../services/ciclicoService';
 import { useNetwork } from '../../hooks/useNetwork';
 import ModalAgregarLinea from './ModalAgregarLinea';
+import { useEsMovil } from './useEsMovil';
 import './ciclico.css';
 
 const ESPERA_ENVIO_MS = 250; // tras dejar de escribir, se manda al servidor (Enter / salir de la fila lo manda al instante)
@@ -25,19 +26,6 @@ const TEXTO_GUARDADO = {
   pendiente: 'Guardando…',
   cola: '⏳ En el celular',
 };
-
-// Celular: tarjetas en vez de tabla
-function useEsMovil(ancho = 680) {
-  const consulta = `(max-width: ${ancho}px)`;
-  const [movil, setMovil] = useState(() => window.matchMedia(consulta).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(consulta);
-    const cambio = () => setMovil(mq.matches);
-    mq.addEventListener('change', cambio);
-    return () => mq.removeEventListener('change', cambio);
-  }, [consulta]);
-  return movil;
-}
 
 // ---------- Filas (memorizadas: solo se redibuja la fila que cambió) ----------
 // Dexie devuelve objetos nuevos en cada consulta, por eso se comparan los campos que se ven.

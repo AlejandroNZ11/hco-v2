@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { FaEye, FaTrashAlt, FaPlus, FaFileExcel, FaSyncAlt, FaLock, FaChevronLeft, FaChevronRight, FaMinusCircle, FaPlayCircle, FaTimesCircle, FaCheckCircle, FaBalanceScale, FaBinoculars, FaUndo } from 'react-icons/fa';
@@ -23,6 +23,7 @@ import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
 import { useNetwork } from '../../hooks/useNetwork';
 import { escuchar, EVENTOS } from '../../services/eventBus';
 import IndicadorEnVivo from '../../components/IndicadorEnVivo';
+import { useEsMovil } from './useEsMovil';
 import './ciclico.css';
 
 const POR_PAGINA = 50;
@@ -138,9 +139,126 @@ export function LeyendaEstados() {
   );
 }
 
+/** Anterior · Página X de Y · Siguiente */
+function ControlesPagina({ pag, total, onCambiar }) {
+  return (
+    <span className="cc-pag-controles">
+      <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag <= 1} onClick={() => onCambiar(pag - 1)}>
+        <FaChevronLeft /> Anterior
+      </button>
+      <span className="cc-pag-indicador">
+        Página {pag} de {total}
+      </span>
+      <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag >= total} onClick={() => onCambiar(pag + 1)}>
+        Siguiente <FaChevronRight />
+      </button>
+    </span>
+  );
+}
+
+/** Una ficha en el celular: los mismos datos que la fila de la tabla, sin desplazarse a la derecha. */
+function TarjetaFicha({ f, n, usuario, online, pendiente, verCantidad, revertible, marcada, ocupado, onMarcar, onContar, onDetalle, onEliminar }) {
+  const estado = ESTADOS[f.order_status] ? Number(f.order_status) : 1;
+  const Icono = ICONO_ESTADO[estado];
+  const mia = estado === 2 && f.order_by === usuario.dni;
+  const puedeContar = estado === 1 || mia || (estado === 2 && !f.order_by);
+  const lineas = Number(f.lineas) || 0;
+  const hechas = avanceFicha(f);
+  const cant = verCantidad ? avanceCantidad(f) : null;
+  const etapa = etapaFicha(f);
+  const fechas = [
+    { titulo: 'Registrado', fecha: f.registry_date },
+    ...[1, 2, 3].map((c) => ({ titulo: nombreConteo(c), fecha: f[`check${c}_fin`], quien: f[`check${c}_fin_by`] })),
+  ].filter((x) => x.fecha);
+
+  return (
+    <article className={`cc-ficha e${estado} ${marcada ? 'marcada' : ''}`}>
+      <div className="cc-ficha-cab">
+        <span className="cc-tarjeta-n">{n}</span>
+        <div className="cc-ficha-nombre">
+          <b>{f.order_group}</b>
+          <span className="cc-sub">
+            {f.load_code}
+            {pendiente && <span className="cc-badge-sync">Pend. sync</span>}
+          </span>
+        </div>
+        <button type="button" className="cc-ficha-estado" onClick={onContar}>
+          <Icono size={13} color={COLOR_ICONO[estado]} /> {ESTADOS[estado].texto}
+        </button>
+      </div>
+
+      <div className="cc-ficha-etiquetas">
+        <span className={`cc-estado-conteo c${Number(f.check_status) || 1}`}>{nombreConteo(f.check_status)}</span>
+        {(fichaCerrada(f) || faltaRecontar(f)) && <span className={`cc-etapa ${etapa.clase}`}>{etapa.texto}</span>}
+        {estado === 2 && (
+          <span className={`cc-ficha-contador ${mia ? 'mia' : ''}`}>
+            <FaLock /> {mia ? 'La está contando usted' : f.order_by_nombre || f.order_by}
+          </span>
+        )}
+      </div>
+
+      {hechas !== null && <AvanceTarjeta titulo="Avance" hechas={hechas} lineas={lineas} verTotal={usuario.esAdmin} />}
+      {cant !== null && <AvanceTarjeta titulo="Cantidad" hechas={cant} lineas={lineas} verTotal />}
+
+      {fechas.length > 0 && (
+        <dl className="cc-ficha-fechas">
+          {fechas.map((x) => (
+            <div key={x.titulo}>
+              <dt>{x.titulo}</dt>
+              <dd>
+                {formatearFechaHora(x.fecha)}
+                {x.quien && <span>{x.quien}</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {(puedeContar || usuario.esAdmin || revertible) && (
+        <div className="cc-ficha-acciones">
+          {revertible && (
+            <label className="cc-ficha-marcar">
+              <input type="checkbox" className="cc-check" checked={marcada} disabled={ocupado} onChange={(e) => onMarcar(e.target.checked)} /> Revertir
+            </label>
+          )}
+          {puedeContar && (
+            <button type="button" className="cc-btn primario" onClick={onContar}>
+              <FaPlayCircle /> {mia ? 'Continuar' : 'Contar'}
+            </button>
+          )}
+          {usuario.esAdmin && (
+            <button type="button" className="cc-btn secundario" onClick={onDetalle}>
+              <FaEye /> Detalle
+            </button>
+          )}
+          {usuario.esAdmin && (
+            <button type="button" className="cc-btn borde-rojo cc-ficha-eliminar" onClick={onEliminar} disabled={!online} aria-label={`Eliminar ficha ${f.order_group}`}>
+              <FaTrashAlt />
+            </button>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+function AvanceTarjeta({ titulo, hechas, lineas, verTotal }) {
+  const pct = porcentaje(hechas, lineas);
+  return (
+    <div className="cc-ficha-avance">
+      <span>{titulo}</span>
+      <BarraAvance valor={pct} />
+      <b>{pct}%</b>
+      <small>{verTotal ? `${hechas} / ${lineas}` : hechas}</small>
+    </div>
+  );
+}
+
 function Contenido() {
   const navigate = useNavigate();
   const online = useNetwork();
+  const esMovil = useEsMovil();
+  const listaRef = useRef(null);
   const [usuario] = useState(obtenerUsuarioCiclico);
   const fichas = useLiveQuery(() => localDb.ciclico_fichas.toArray(), [], null);
   const pendientes = useLiveQuery(fichasConPendientes, [], new Set());
@@ -403,6 +521,14 @@ function Contenido() {
     ['3', 'No conforme', ESTADOS[3].color, ESTADOS[3].fondo, 'No conf.'],
     ['4', 'Conforme', ESTADOS[4].color, ESTADOS[4].fondo, 'Conforme'],
   ];
+  let textoVacio = 'Cargando fichas…';
+  if (fichas?.length) textoVacio = 'No hay fichas con esos filtros.';
+  else if (fichas) textoVacio = online ? 'Aún no hay fichas. Use "Agregar fichas".' : 'Sin internet y sin datos guardados en este dispositivo.';
+  // Celular: al cambiar de página desde abajo, vuelve al inicio de la lista
+  const cambiarPaginaDesdePie = (p) => {
+    setPagina(p);
+    listaRef.current?.scrollIntoView({ block: 'start' });
+  };
   const columnas = (usuario.esAdmin ? 13 : 10) + (verAvanceCantidad ? 1 : 0) + (puedeRevertir ? 1 : 0);
 
   return (
@@ -598,174 +724,201 @@ function Contenido() {
         </div>
       </section>
 
-      <section className="cc-card cc-tabla-card">
+      <section className="cc-card cc-tabla-card cc-lista-fichas" ref={listaRef}>
         <div className="cc-paginacion">
           <span className="cc-contador">
             Mostrando <b>{visibles.length}</b> de <b>{filtradas.length}</b> ficha(s)
           </span>
-          <span className="cc-pag-controles">
-            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag <= 1} onClick={() => setPagina(pag - 1)}>
-              <FaChevronLeft /> <span className="cc-solo-escritorio">Anterior</span>
-            </button>
-            <span className="cc-pag-indicador">
-              Página {pag} de {totalPaginas}
-            </span>
-            <button type="button" className="cc-btn borde-gris cc-btn-pag" disabled={pag >= totalPaginas} onClick={() => setPagina(pag + 1)}>
-              <span className="cc-solo-escritorio">Siguiente</span> <FaChevronRight />
-            </button>
-          </span>
+          <ControlesPagina pag={pag} total={totalPaginas} onCambiar={setPagina} />
         </div>
-        <div className="cc-tabla-wrap">
-          <table className="cc-tabla">
-            <thead>
-              <tr>
-                {puedeRevertir && (
-                  <th title="Marque fichas Pendientes en 2do/3er conteo para revertirlas al conteo anterior">
-                    <input
-                      type="checkbox"
-                      className="cc-check"
-                      checked={todasPaginaMarcadas}
-                      disabled={!revertiblesPagina.length || !!habilitando}
-                      onChange={(e) => marcarPagina(e.target.checked)}
-                      aria-label="Marcar todas las fichas revertibles de esta página"
-                    />
-                  </th>
+        {esMovil ? (
+          <>
+            {revertiblesPagina.length > 0 && puedeRevertir && (
+              <label className="cc-ficha-marcar todas">
+                <input type="checkbox" className="cc-check" checked={todasPaginaMarcadas} disabled={!!habilitando} onChange={(e) => marcarPagina(e.target.checked)} />
+                Marcar para revertir las {revertiblesPagina.length} de esta página
+              </label>
+            )}
+            {visibles.length === 0 && <div className="cc-tarjeta-vacia">{textoVacio}</div>}
+            <div className="cc-fichas">
+              {visibles.map((f, i) => (
+                <TarjetaFicha
+                  key={f.load_code}
+                  f={f}
+                  n={(pag - 1) * POR_PAGINA + i + 1}
+                  usuario={usuario}
+                  online={online}
+                  pendiente={!!pendientes?.has(f.load_code)}
+                  verCantidad={verAvanceCantidad}
+                  revertible={puedeRevertir && esRevertible(f)}
+                  marcada={seleccion.has(f.load_code) && esRevertible(f)}
+                  ocupado={!!habilitando}
+                  onMarcar={(si) => marcar(f.load_code, si)}
+                  onContar={() => abrirConteo(f)}
+                  onDetalle={() => navigate(`/ciclico/detalle/${encodeURIComponent(f.load_code)}`)}
+                  onEliminar={() => borrar(f)}
+                />
+              ))}
+            </div>
+            {totalPaginas > 1 && (
+              <div className="cc-paginacion cc-paginacion-pie">
+                <ControlesPagina pag={pag} total={totalPaginas} onCambiar={cambiarPaginaDesdePie} />
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="cc-tabla-wrap">
+            <table className="cc-tabla">
+              <thead>
+                <tr>
+                  {puedeRevertir && (
+                    <th title="Marque fichas Pendientes en 2do/3er conteo para revertirlas al conteo anterior">
+                      <input
+                        type="checkbox"
+                        className="cc-check"
+                        checked={todasPaginaMarcadas}
+                        disabled={!revertiblesPagina.length || !!habilitando}
+                        onChange={(e) => marcarPagina(e.target.checked)}
+                        aria-label="Marcar todas las fichas revertibles de esta página"
+                      />
+                    </th>
+                  )}
+                  <th>N°</th>
+                  <th>Estado</th>
+                  <th>Ficha</th>
+                  {usuario.esAdmin && <th>Líneas</th>}
+                  <th>Avance</th>
+                  <th>% Avance</th>
+                  {verAvanceCantidad && <th title="Líneas con cantidad registrada, sin contar los recuentos">% Avance cantidad</th>}
+                  <th>Conteo</th>
+                  <th>Registrado</th>
+                  <th>1er conteo</th>
+                  <th>2do conteo</th>
+                  <th>3er conteo</th>
+                  {usuario.esAdmin && <th>Detalle</th>}
+                  {usuario.esAdmin && <th>Eliminar</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {fichas === null && (
+                  <tr>
+                    <td colSpan={columnas} className="vacio">{textoVacio}</td>
+                  </tr>
                 )}
-                <th>N°</th>
-                <th>Estado</th>
-                <th>Ficha</th>
-                {usuario.esAdmin && <th>Líneas</th>}
-                <th>Avance</th>
-                <th>% Avance</th>
-                {verAvanceCantidad && <th title="Líneas con cantidad registrada, sin contar los recuentos">% Avance cantidad</th>}
-                <th>Conteo</th>
-                <th>Registrado</th>
-                <th>1er conteo</th>
-                <th>2do conteo</th>
-                <th>3er conteo</th>
-                {usuario.esAdmin && <th>Detalle</th>}
-                {usuario.esAdmin && <th>Eliminar</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {fichas === null && (
-                <tr>
-                  <td colSpan={columnas} className="vacio">Cargando fichas…</td>
-                </tr>
-              )}
-              {fichas !== null && visibles.length === 0 && (
-                <tr>
-                  <td colSpan={columnas} className="vacio">
-                    {fichas.length ? 'No hay fichas con esos filtros.' : online ? 'Aún no hay fichas. Use "Agregar fichas".' : 'Sin internet y sin datos guardados en este dispositivo.'}
-                  </td>
-                </tr>
-              )}
-              {visibles.map((f, i) => {
-                const mia = f.order_status === 2 && f.order_by === usuario.dni;
-                const hechas = avanceFicha(f);
-                const pct = hechas === null ? null : porcentaje(hechas, Number(f.lineas) || 0);
-                const etapa = etapaFicha(f);
-                const cant = avanceCantidad(f);
-                const pctCant = cant === null ? null : porcentaje(cant, Number(f.lineas) || 0);
-                return (
-                  <tr key={f.load_code} className={seleccion.has(f.load_code) && esRevertible(f) ? 'cc-fila-marcada' : ''}>
-                    {puedeRevertir && (
+                {fichas !== null && visibles.length === 0 && (
+                  <tr>
+                    <td colSpan={columnas} className="vacio">
+                      {textoVacio}
+                    </td>
+                  </tr>
+                )}
+                {visibles.map((f, i) => {
+                  const mia = f.order_status === 2 && f.order_by === usuario.dni;
+                  const hechas = avanceFicha(f);
+                  const pct = hechas === null ? null : porcentaje(hechas, Number(f.lineas) || 0);
+                  const etapa = etapaFicha(f);
+                  const cant = avanceCantidad(f);
+                  const pctCant = cant === null ? null : porcentaje(cant, Number(f.lineas) || 0);
+                  return (
+                    <tr key={f.load_code} className={seleccion.has(f.load_code) && esRevertible(f) ? 'cc-fila-marcada' : ''}>
+                      {puedeRevertir && (
+                        <td>
+                          {esRevertible(f) && (
+                            <input
+                              type="checkbox"
+                              className="cc-check"
+                              checked={seleccion.has(f.load_code)}
+                              disabled={!!habilitando}
+                              onChange={(e) => marcar(f.load_code, e.target.checked)}
+                              title={`Marcar para revertir: ${nombreConteo(f.check_status)} → ${nombreConteo(Number(f.check_status) - 1)}`}
+                            />
+                          )}
+                        </td>
+                      )}
+                      <td><b>{(pag - 1) * POR_PAGINA + i + 1}</b></td>
                       <td>
-                        {esRevertible(f) && (
-                          <input
-                            type="checkbox"
-                            className="cc-check"
-                            checked={seleccion.has(f.load_code)}
-                            disabled={!!habilitando}
-                            onChange={(e) => marcar(f.load_code, e.target.checked)}
-                            title={`Marcar para revertir: ${nombreConteo(f.check_status)} → ${nombreConteo(Number(f.check_status) - 1)}`}
-                          />
+                        <EstadoFicha
+                          estado={f.order_status}
+                          onClick={() => abrirConteo(f)}
+                          titulo={`${ESTADOS[f.order_status]?.texto || ''}${f.order_status === 2 ? ` · ${f.order_by_nombre || f.order_by}` : ''} — toque para contar`}
+                        />
+                        {/* Conteo que toca hacer al tomar la ficha (Pendiente / En progreso) */}
+                        {(f.order_status === 1 || f.order_status === 2) && (
+                          <span className={`cc-estado-conteo c${Number(f.check_status) || 1}`}>{nombreConteo(f.check_status)}</span>
+                        )}
+                        {f.order_status === 2 && (
+                          <span className={`cc-sub cc-contador ${mia ? 'mia' : ''}`}>
+                            <FaLock style={{ fontSize: 8 }} /> {f.order_by_nombre || f.order_by}
+                          </span>
                         )}
                       </td>
-                    )}
-                    <td><b>{(pag - 1) * POR_PAGINA + i + 1}</b></td>
-                    <td>
-                      <EstadoFicha
-                        estado={f.order_status}
-                        onClick={() => abrirConteo(f)}
-                        titulo={`${ESTADOS[f.order_status]?.texto || ''}${f.order_status === 2 ? ` · ${f.order_by_nombre || f.order_by}` : ''} — toque para contar`}
-                      />
-                      {/* Conteo que toca hacer al tomar la ficha (Pendiente / En progreso) */}
-                      {(f.order_status === 1 || f.order_status === 2) && (
-                        <span className={`cc-estado-conteo c${Number(f.check_status) || 1}`}>{nombreConteo(f.check_status)}</span>
-                      )}
-                      {f.order_status === 2 && (
-                        <span className={`cc-sub cc-contador ${mia ? 'mia' : ''}`}>
-                          <FaLock style={{ fontSize: 8 }} /> {f.order_by_nombre || f.order_by}
-                        </span>
-                      )}
-                    </td>
-                    <td className="izq">
-                      <b>{f.order_group}</b>
-                      {pendientes?.has(f.load_code) && <span className="cc-badge-sync">Pend. sync</span>}
-                      <span className="cc-sub">{f.load_code}</span>
-                    </td>
-                    {usuario.esAdmin && <td><b style={{ color: '#1d4ed8' }}>{f.lineas}</b></td>}
-                    <td><b style={{ color: '#0f766e' }}>{hechas === null ? '—' : hechas}</b></td>
-                    <td>
-                      {pct === null ? (
-                        '—'
-                      ) : (
-                        <div className="cc-avance-celda">
-                          <div className="cc-avance-celda-fila">
-                            <BarraAvance valor={pct} />
-                            <span>{pct}%</span>
-                          </div>
-                          <small className={`cc-etapa ${etapa.clase}`}>{etapa.texto}</small>
-                        </div>
-                      )}
-                    </td>
-                    {verAvanceCantidad && (
+                      <td className="izq">
+                        <b>{f.order_group}</b>
+                        {pendientes?.has(f.load_code) && <span className="cc-badge-sync">Pend. sync</span>}
+                        <span className="cc-sub">{f.load_code}</span>
+                      </td>
+                      {usuario.esAdmin && <td><b style={{ color: '#1d4ed8' }}>{f.lineas}</b></td>}
+                      <td><b style={{ color: '#0f766e' }}>{hechas === null ? '—' : hechas}</b></td>
                       <td>
-                        {pctCant === null ? (
+                        {pct === null ? (
                           '—'
                         ) : (
-                          <div className="cc-avance-celda" title={`${cant} de ${f.lineas} línea(s) con cantidad`}>
+                          <div className="cc-avance-celda">
                             <div className="cc-avance-celda-fila">
-                              <BarraAvance valor={pctCant} />
-                              <span>{pctCant}%</span>
+                              <BarraAvance valor={pct} />
+                              <span>{pct}%</span>
                             </div>
-                            <small className="cc-etapa info">
-                              {cant} / {Number(f.lineas) || 0}
-                            </small>
+                            <small className={`cc-etapa ${etapa.clase}`}>{etapa.texto}</small>
                           </div>
                         )}
                       </td>
-                    )}
-                    <td>{nombreConteo(f.check_status)}</td>
-                    <td>{formatearFechaHora(f.registry_date)}</td>
-                    {[1, 2, 3].map((n) => (
-                      <td key={n}>
-                        {formatearFechaHora(f[`check${n}_fin`])}
-                        {/* Quién hizo ese conteo */}
-                        {f[`check${n}_fin`] && f[`check${n}_fin_by`] && <span className="cc-sub cc-quien">{f[`check${n}_fin_by`]}</span>}
-                      </td>
-                    ))}
-                    {usuario.esAdmin && (
-                      <td>
-                        <button type="button" className="cc-btn-icono" title="Ver detalle" onClick={() => navigate(`/ciclico/detalle/${encodeURIComponent(f.load_code)}`)}>
-                          <FaEye color="#1d4ed8" />
-                        </button>
-                      </td>
-                    )}
-                    {usuario.esAdmin && (
-                      <td>
-                        <button type="button" className="cc-btn-icono" title="Eliminar ficha" onClick={() => borrar(f)} disabled={!online}>
-                          <FaTrashAlt color="#dc2626" />
-                        </button>
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      {verAvanceCantidad && (
+                        <td>
+                          {pctCant === null ? (
+                            '—'
+                          ) : (
+                            <div className="cc-avance-celda" title={`${cant} de ${f.lineas} línea(s) con cantidad`}>
+                              <div className="cc-avance-celda-fila">
+                                <BarraAvance valor={pctCant} />
+                                <span>{pctCant}%</span>
+                              </div>
+                              <small className="cc-etapa info">
+                                {cant} / {Number(f.lineas) || 0}
+                              </small>
+                            </div>
+                          )}
+                        </td>
+                      )}
+                      <td>{nombreConteo(f.check_status)}</td>
+                      <td>{formatearFechaHora(f.registry_date)}</td>
+                      {[1, 2, 3].map((n) => (
+                        <td key={n}>
+                          {formatearFechaHora(f[`check${n}_fin`])}
+                          {/* Quién hizo ese conteo */}
+                          {f[`check${n}_fin`] && f[`check${n}_fin_by`] && <span className="cc-sub cc-quien">{f[`check${n}_fin_by`]}</span>}
+                        </td>
+                      ))}
+                      {usuario.esAdmin && (
+                        <td>
+                          <button type="button" className="cc-btn-icono" title="Ver detalle" onClick={() => navigate(`/ciclico/detalle/${encodeURIComponent(f.load_code)}`)}>
+                            <FaEye color="#1d4ed8" />
+                          </button>
+                        </td>
+                      )}
+                      {usuario.esAdmin && (
+                        <td>
+                          <button type="button" className="cc-btn-icono" title="Eliminar ficha" onClick={() => borrar(f)} disabled={!online}>
+                            <FaTrashAlt color="#dc2626" />
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

@@ -225,6 +225,15 @@ export const obtenerCargos = async () => {
   return data;
 };
 
+/** Crea un cargo (solo SUPERADMIN, ver supabase/sql/cargos_crear_superadmin.sql) y devuelve { id, nombre }. */
+export const crearCargo = async (nombre) => {
+  const { data, error } = await supabase.from('cargos').insert([{ nombre }]).select('id, nombre').single();
+  if (error?.code === '42501') throw new Error('No tienes permiso: solo SUPERADMIN puede crear cargos.');
+  if (error) throw new Error(`Error al crear cargo: ${error.message}`);
+  invalidarConsultas('catalogos:');
+  return data;
+};
+
 export const obtenerJefes = async () => {
   const { data, error } = await supabase.from('empleados').select('id, nombre').ilike('tipo', 'white').order('nombre');
   if (error) throw new Error(`Error al cargar jefes: ${error.message}`);

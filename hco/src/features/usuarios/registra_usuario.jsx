@@ -418,10 +418,16 @@ function RegistrarUsuarioContenido() {
     const requiredFields = [
       { key: 'dni', label: 'DNI' }, { key: 'nombre', label: 'Nombre' }, { key: 'sexo', label: 'Sexo' },
       { key: 'tipo', label: 'Tipo' }, { key: 'cargo', label: 'Cargo' }, { key: 'area', label: 'Área' },
-      { key: 'jefeDirecto', label: 'Jefe directo' }, { key: 'rol', label: 'Rol' }
+      { key: 'jefeDirecto', label: 'Jefe directo' }, { key: 'rol', label: 'Rol' },
+      // Solo al crear: usuarios antiguos sin estos datos se pueden seguir editando
+      ...(editingId ? [] : [
+        { key: 'codMainchart', label: 'Código MYHR' },
+        { key: 'fechaNacimiento', label: 'Fch. Nacimiento' },
+        { key: 'fechaIngreso', label: 'Fecha de ingreso' }
+      ])
     ];
 
-    const erroresEncontrados = requiredFields.filter(f => !formData[f.key]).map(f => f.key);
+    const erroresEncontrados = requiredFields.filter(f => !String(formData[f.key] ?? '').trim()).map(f => f.key);
     if (erroresEncontrados.length > 0) {
       setFormErrors(erroresEncontrados);
       setMessage({ text: 'Por favor, complete todos los campos resaltados en rojo.', type: 'error' });
@@ -771,7 +777,7 @@ function RegistrarUsuarioContenido() {
             <div className="split-panel">
               <div className="form-grid cols-2">
                 <div className="field"><label>Correo Personal</label><input type="email" id="correo" value={formData.correo} onChange={handleChange} /></div>
-                <div className="field"><label>Código MYHR</label><input type="text" id="codMainchart" value={formData.codMainchart} onChange={handleChange} /></div>
+                <div className="field"><label>Código MYHR {!editingId && <span className="field-badge manual">OBLIGATORIO</span>}</label><input type="text" id="codMainchart" className={formErrors.includes('codMainchart') ? 'input-error' : ''} value={formData.codMainchart} onChange={handleChange} required={!editingId} /></div>
                 <div className="field"><label>Correo CEVA</label><input type="email" id="correoCeva" value={formData.correoCeva} onChange={handleChange} /></div>
                 <div className="field"><label>Correo 3M</label><input type="email" id="correo3m" value={formData.correo3m} onChange={handleChange} /></div>
               </div>
@@ -780,7 +786,7 @@ function RegistrarUsuarioContenido() {
 
           <div className="section-title">Datos personales</div>
           <div className="form-grid cols-4">
-            <div className="field field-manual"><label>Fch. Nacimiento</label><input type="date" id="fechaNacimiento" value={formData.fechaNacimiento} onChange={handleChange} /></div>
+            <div className="field field-manual"><label>Fch. Nacimiento {!editingId && <span className="field-badge manual">OBLIGATORIO</span>}</label><input type="date" id="fechaNacimiento" className={formErrors.includes('fechaNacimiento') ? 'input-error' : ''} value={formData.fechaNacimiento} onChange={handleChange} required={!editingId} /></div>
             <div className="field field-auto"><label>Edad <span className="field-badge auto">AUTO</span></label><input type="text" value={formData.edad} readOnly /></div>
             <div className="field field-manual"><label>Hijos</label><input type="number" id="hijos" min="0" max="99" value={formData.hijos} onChange={handleChange} /></div>
             <div className="field field-manual"><label>Celular</label><input type="tel" id="celular" value={formData.celular} onChange={handleChange} /></div>
@@ -824,7 +830,7 @@ function RegistrarUsuarioContenido() {
 
           <div className="section-title">Datos laborales</div>
           <div className="form-grid cols-4">
-            <div className="field field-manual"><label>Fecha de ingreso</label><input type="date" id="fechaIngreso" value={formData.fechaIngreso} onChange={handleChange} /></div>
+            <div className="field field-manual"><label>Fecha de ingreso {!editingId && <span className="field-badge manual">OBLIGATORIO</span>}</label><input type="date" id="fechaIngreso" className={formErrors.includes('fechaIngreso') ? 'input-error' : ''} value={formData.fechaIngreso} onChange={handleChange} required={!editingId} /></div>
             <div className="field field-manual">
               <label>Ruta de movilidad</label>
               <select id="rutaMovilidad" value={formData.rutaMovilidad} onChange={handleChange}>

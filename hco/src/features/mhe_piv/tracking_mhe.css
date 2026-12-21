@@ -721,6 +721,50 @@
     }
   }
 
+  /* ===== Tooltip de batería y horómetro en la serie del equipo ===== */
+  .serie-con-tooltip {
+    cursor: help;
+    border-bottom: 1px dotted #94a3b8;
+  }
+
+  .serie-tooltip {
+    position: fixed;
+    z-index: 2000;
+    transform: translate(-50%, -100%);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #0f172a;
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+    pointer-events: none;
+  }
+
+  .serie-tooltip.abajo {
+    transform: translate(-50%, 0);
+  }
+
+  .serie-tooltip-fila {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .serie-tooltip-fila b {
+    color: #ffffff;
+    font-weight: 800;
+  }
+
+  .serie-tooltip-fila b.baja {
+    color: #fca5a5;
+  }
+
   /* ===== Eliminar inspección (solo SUPERADMIN) ===== */
   .btn-tabla-eliminar {
     display: inline-flex;
@@ -907,5 +951,159 @@
       background: #fca5a5;
       cursor: not-allowed;
     }
+  }
+
+  /* ===== Corregir horómetros (solo SUPERADMIN) ===== */
+  .btn-tabla-horometro {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 5px;
+    font-size: 11px;
+    border: 1px solid #bfdbfe;
+    background: #eff6ff;
+    color: #1d4ed8;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+
+  .btn-tabla-horometro:hover:not(:disabled) {
+    background: #1d4ed8;
+    color: #ffffff;
+  }
+
+  .btn-tabla-horometro:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .corregir-horo-box {
+    max-width: 520px;
+
+    .eliminar-insp-header {
+      color: #1d4ed8;
+    }
+
+    textarea:focus,
+    input:focus {
+      border-color: #1d4ed8;
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.15);
+    }
+  }
+
+  .corregir-horo-ayuda {
+    margin: 2px 0 4px;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #475569;
+  }
+
+  .corregir-horo-lista {
+    flex: 0 1 auto;
+    min-height: 160px;
+    max-height: 340px;
+    overflow-y: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+  }
+
+  .corregir-horo-fila {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 130px;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #eef2f6;
+    border-left: 3px solid transparent;
+  }
+
+  .corregir-horo-fila:last-child {
+    border-bottom: none;
+  }
+
+  .corregir-horo-fila.elegida {
+    border-left-color: #1d4ed8;
+  }
+
+  .corregir-horo-fila.cambiada {
+    background: #eff6ff;
+  }
+
+  .corregir-horo-datos {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 12px;
+    color: #0f172a;
+
+    span {
+      font-size: 11px;
+      color: #64748b;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .corregir-horo-valor input {
+    text-align: right;
+    font-weight: 700;
+  }
+
+  .corregir-horo-valor small {
+    display: block;
+    text-align: right;
+  }
+
+  .corregir-horo-vacio {
+    display: block;
+    text-align: right;
+    font-size: 12px;
+    color: #64748b;
+  }
+
+  .corregir-horo-nota {
+    grid-column: 1 / -1;
+  }
+
+  .corregir-horo-arrastrar {
+    grid-column: 1 / -1;
+    justify-self: start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: #1d4ed8;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .corregir-horo-resumen {
+    margin: 6px 0 0;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .corregir-horo-resumen.pendiente {
+    color: #b45309;
+  }
+
+  .corregir-horo-resumen.ok {
+    color: #15803d;
+  }
+
+  .eliminar-insp-botones .btn-guardar-horo {
+    border: none;
+    background: #1d4ed8;
+    color: #ffffff;
+  }
+
+  .eliminar-insp-botones .btn-guardar-horo:disabled {
+    background: #93c5fd;
+    cursor: not-allowed;
   }
 }

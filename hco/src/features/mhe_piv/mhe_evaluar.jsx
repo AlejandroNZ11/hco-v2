@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import Loading from '../../layouts/Loading';
 import './mhe_evaluar.css';
+import { HORAS_MAX_POR_DIA, HOROMETRO_MAXIMO, topeHorometro, explicarSaltoHorometro } from './horometro';
 import '../usuarios/registra_usuario.css';
 
 // Importamos los servicios de MHE
@@ -61,16 +62,6 @@ const normalizarTexto = (txt) =>
     .toLowerCase()
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
-
-// Horómetro: un equipo (ej. apilador) no sube más de 2000 h entre inspecciones,
-// así que el valor debe ser mayor al anterior y como máximo anterior + 2000.
-// Sin anterior (o en edición) el tope es 5 dígitos.
-const SALTO_MAX_HOROMETRO = 2000;
-const HOROMETRO_MAXIMO = 99999;
-const topeHorometro = (anterior) => {
-  const a = parseFloat(anterior);
-  return anterior === null || isNaN(a) ? HOROMETRO_MAXIMO : a + SALTO_MAX_HOROMETRO;
-};
 
 function MheEvaluarContenido() {
   const navigate = useNavigate();
@@ -612,15 +603,17 @@ function MheEvaluarContenido() {
           );
         }
       }
-      const tope = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior);
+      const tope = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior, checklistAnterior?.fecha_hora);
       if (numHoro > tope) {
         return mostrarAviso(
           'warning',
           'Horómetro demasiado alto',
           tope === HOROMETRO_MAXIMO
             ? `El Horómetro inicio (${numHoro}) no puede tener más de 5 dígitos (máximo ${HOROMETRO_MAXIMO}).`
-            : `El Horómetro inicio (${numHoro}) no puede superar ${tope} (anterior ${horometroAnterior} + ${SALTO_MAX_HOROMETRO}).`,
-          'Revise el número: probablemente tiene un dígito de más.'
+            : `El Horómetro inicio (${numHoro}) no puede superar ${tope}: ${explicarSaltoHorometro(horometroAnterior, checklistAnterior?.fecha_hora)}.`,
+          tope === HOROMETRO_MAXIMO
+            ? 'Revise el número: probablemente tiene un dígito de más.'
+            : `Un equipo trabaja como máximo ${HORAS_MAX_POR_DIA} horas por día. Revise el número en el equipo; si está correcto, avise a su supervisor para corregir el checklist anterior.`
         );
       }
     }
@@ -1132,7 +1125,7 @@ function MheEvaluarContenido() {
                           !isNaN(parseFloat(valorHoro)) &&
                           !isNaN(parseFloat(horometroAnterior)) &&
                           parseFloat(valorHoro) <= parseFloat(horometroAnterior);
-                        const topeHoro = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior);
+                        const topeHoro = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior, checklistAnterior?.fecha_hora);
                         const horoAlto = valorHoro !== "" && !isNaN(parseFloat(valorHoro)) && parseFloat(valorHoro) > topeHoro;
 
                         return (
@@ -1163,7 +1156,7 @@ function MheEvaluarContenido() {
                             {horoAlto && (
                               <div className="field-error-msg">
                                 ⚠️ El horómetro ({valorHoro}) es demasiado alto. No puede superar <strong>{topeHoro}</strong>
-                                {topeHoro === HOROMETRO_MAXIMO ? ' (máximo 5 dígitos)' : ` (anterior ${horometroAnterior} + ${SALTO_MAX_HOROMETRO})`}.
+                                {topeHoro === HOROMETRO_MAXIMO ? ' (máximo 5 dígitos)' : ` (${explicarSaltoHorometro(horometroAnterior, checklistAnterior?.fecha_hora)})`}.
                               </div>
                             )}
                           </div>

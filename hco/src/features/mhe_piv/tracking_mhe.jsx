@@ -10,10 +10,13 @@ import {
   FaChevronLeft, 
   FaChevronRight,
   FaClipboardCheck,
-  FaTrashAlt
+  FaTrashAlt,
+  FaTachometerAlt
 } from 'react-icons/fa';
 import CoberturaChecklist from './CoberturaChecklist';
 import EliminarInspeccionModal from './EliminarInspeccionModal';
+import CorregirHorometrosModal from './CorregirHorometrosModal';
+import SerieEquipoTooltip from './SerieEquipoTooltip';
 import Loading from '../../layouts/Loading';
 import './tracking_mhe.css';
 import * as XLSX from 'xlsx';
@@ -24,7 +27,9 @@ import {
   aprobarInspeccionMhe,
   habilitarEquipoMhe,
   eliminarInspeccionMhe,
+  corregirHorometrosMhe,
   leerInspeccionesLocales,
+  obtenerDatosMaestrosMhe,
   registrarCambioRemotoMhe
 } from '../../services/mheService';
 import { useSupabaseRealtime } from '../../hooks/useSupabaseRealtime';
@@ -49,6 +54,23 @@ function TrackingMHEContenido() {
   const [loading, setLoading] = useState(true);
   const [verCobertura, setVerCobertura] = useState(false);
   const [inspAEliminar, setInspAEliminar] = useState(null);
+  const [inspHorometro, setInspHorometro] = useState(null);
+  // Preguntas de batería y horómetro por categoría (para el tooltip de la serie)
+  const [itemsPorCategoria, setItemsPorCategoria] = useState({});
+
+  useEffect(() => {
+    obtenerDatosMaestrosMhe()
+      .then(({ preguntas }) => {
+        const mapa = {};
+        preguntas.forEach((p) => {
+          if (p.seccion !== 'BATERIA' && p.seccion !== 'CONTADOR') return;
+          const cat = (mapa[String(p.categoria_id)] ??= { BATERIA: [], CONTADOR: [] });
+          cat[p.seccion].push(p);
+        });
+        setItemsPorCategoria(mapa);
+      })
+      .catch((err) => console.error('Error al cargar preguntas MHE:', err));
+  }, []);
 
   // 1. Leemos los usuarios desde Dexie
   const usuariosDb = useLiveQuery(() => localDb.usuarios.toArray(), [], []);
@@ -460,6 +482,19 @@ function TrackingMHEContenido() {
     cargarInspecciones();
   };
 
+  const itemsContadorDe = (insp) =>
+    itemsPorCategoria[String(insp.equipos?.categoria_id)]?.CONTADOR || [];
+
+  // Corregir horómetros mal digitados (solo SUPERADMIN; se hace en CorregirHorometrosModal)
+  const handleHorometrosConfirmados = async (cambios, motivo) => {
+    const insp = inspHorometro;
+    const items = itemsContadorDe(insp).map((p) => p.id);
+    const { corregidos } = await corregirHorometrosMhe(insp.equipo_id, cambios, motivo, items); // si falla, el modal muestra el error
+    setInspHorometro(null);
+    setInspecciones(await leerInspeccionesLocales());
+    alert(`Horómetros corregidos del equipo ${insp.equipos?.serie || ''}: ${corregidos}.`);
+  };
+
   const handleExportarExcel = () => {
     if (!puedeExportar) {
       return alert("No tienes permisos para exportar. Solo Superadmin y Supervisor pueden realizar esta acción.");
@@ -679,6 +714,17 @@ function TrackingMHEContenido() {
         />
       )}
 
+      {inspHorometro && esSuperAdmin && (
+        <CorregirHorometrosModal
+          inspeccion={inspHorometro}
+          inspecciones={inspecciones}
+          itemsContador={itemsContadorDe(inspHorometro)}
+          formatearFecha={formatearFecha}
+          onCancelar={() => setInspHorometro(null)}
+          onConfirmar={handleHorometrosConfirmados}
+        />
+      )}
+
       {verCobertura && esSuperAdminOSupervisor && (
         <CoberturaChecklist inspecciones={inspecciones} onClose={() => setVerCobertura(false)} />
       )}
@@ -803,7 +849,11 @@ function TrackingMHEContenido() {
                       <td>{insp.equipos?.categorias_equipos?.nombre || 'N/A'}</td>
 
                       <td style={{ fontWeight: '800', color: '#0f172a' }}>
-                        {insp.equipos?.serie || 'N/A'}
+                        <SerieEquipoTooltip
+                          insp={insp}
+                          itemsBateria={itemsPorCategoria[String(insp.equipos?.categoria_id)]?.BATERIA}
+                          itemsContador={itemsPorCategoria[String(insp.equipos?.categoria_id)]?.CONTADOR}
+                        />
                       </td>
 
                       {/* <--  VERSIÓN --> */}
@@ -927,6 +977,20 @@ function TrackingMHEContenido() {
                           >
                             <FaWrench />
                           </button>
+
+                          {/* Botón Corregir horómetros (solo SUPERADMIN, equipos con horómetro) */}
+                          {esSuperAdmin && itemsContadorDe(insp).length > 0 && (
+                            <button
+                              type="button"
+                              className="btn-tabla-horometro"
+                              onClick={() => setInspHorometro(insp)}
+                              disabled={String(insp.id).startsWith('local_')}
+                              title="Corregir horómetro (este checklist y los siguientes del equipo)"
+                              aria-label={`Corregir horómetro del equipo ${insp.equipos?.serie || ''}`}
+                            >
+                              <FaTachometerAlt />
+                            </button>
+                          )}
 
                           {/* Botón Eliminar (solo SUPERADMIN) */}
                           {esSuperAdmin && (

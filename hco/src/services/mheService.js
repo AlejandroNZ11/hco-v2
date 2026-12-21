@@ -303,6 +303,59 @@ export const eliminarInspeccionMhe = async (inspeccionId, motivo) => {
 };
 
 /**
+ * Horómetro registrado en cada una de las inspecciones indicadas: { [inspeccion_id]: '19508' }.
+ * Siempre de Supabase: se usa para corregir, así que no sirve la copia local.
+ */
+export const obtenerHorometros = async (inspeccionIds, itemIds) => {
+  if (!navigator.onLine) throw new Error('Necesitas conexión a internet para corregir horómetros.');
+  const { data, error } = await supabase
+    .from('respuestas_inspeccion')
+    .select('inspeccion_id, item_id, respuesta_texto')
+    .in('inspeccion_id', inspeccionIds)
+    .in('item_id', itemIds);
+  if (error) throw new Error(`No se pudieron leer los horómetros: ${error.message}`);
+  return Object.fromEntries((data || []).map(r => [String(r.inspeccion_id), r.respuesta_texto ?? '']));
+};
+
+/**
+ * Corrige el horómetro de varios checklists de un mismo equipo (SOLO SUPERADMIN, lo valida también
+ * el servidor). Función `mhe_corregir_horometros`: guarda valor anterior, motivo y quién corrigió.
+ * Ver supabase/sql/mhe_corregir_horometros.sql.
+ * @param {{ inspeccion_id: string, horometro: number }[]} cambios
+ */
+export const corregirHorometrosMhe = async (equipoId, cambios, motivo, itemIds) => {
+  if (!navigator.onLine) throw new Error('Necesitas conexión a internet para corregir horómetros.');
+
+  const { data, error } = await supabase.rpc('mhe_corregir_horometros', {
+    p_equipo_id: String(equipoId),
+    p_cambios: cambios,
+    p_motivo: String(motivo || '').trim(),
+  });
+  if (error) throw new Error(error.message);
+
+  // Copia local al día (el resto de dispositivos se entera por tiempo real). Ya está guardado en
+  // el servidor: si falla la copia local no se muestra como error de la corrección.
+  try {
+    const items = new Set(itemIds.map(String));
+    for (const c of cambios) {
+      await localDb.inspecciones.update(c.inspeccion_id, {
+        actualizado_por_id: data.actualizado_por_id,
+        actualizado_por_nombre: data.actualizado_por_nombre,
+        actualizado_el: data.actualizado_el
+      });
+      await localDb.respuestas_inspeccion
+        .where('inspeccion_id')
+        .equals(c.inspeccion_id)
+        .filter(r => items.has(String(r.item_id)))
+        .modify({ respuesta_texto: String(c.horometro) });
+    }
+  } catch (errDexie) {
+    console.warn('Horómetros corregidos, pero no se actualizó la copia local:', errDexie);
+  }
+  return data;
+};
+
+/**
  * Habilita un equipo que había quedado INOPERATIVO (Exclusivo QHSE y SUPERADMIN).
  * Se guarda en la tabla 'equipos' para NO alterar el registro histórico de 'inspecciones'.
  */
@@ -586,6 +639,35 @@ export const obtenerInspeccionPorId = async (inspeccionId) => {
     inspeccion: inspeccion || {},
     respuestas: respuestas || []
   };
+};
+
+/**
+ * Respuestas de una inspección solo para los ítems indicados (p. ej. batería y horómetro).
+ * Con red se leen de Supabase; pendientes de envío o sin red, de Dexie.
+ */
+export const obtenerRespuestasDeItems = async (inspeccionId, itemIds) => {
+  if (!itemIds.length) return [];
+
+  const esLocal = String(inspeccionId).startsWith('local_');
+  if (navigator.onLine && !esLocal) {
+    const { data, error } = await supabase
+      .from('respuestas_inspeccion')
+      .select('item_id, respuesta_texto')
+      .eq('inspeccion_id', inspeccionId)
+      .in('item_id', itemIds);
+    if (!error) return data || [];
+    console.warn('Leyendo respuestas de la inspección desde Dexie...', error);
+  }
+
+  const ids = new Set(itemIds.map(String));
+  const locales = await localDb.respuestas_inspeccion
+    .where('inspeccion_id')
+    .equals(inspeccionId)
+    .filter(r => ids.has(String(r.item_id)))
+    .toArray();
+  // Lo registrado en otro dispositivo no está en Dexie: no es "sin dato", es que no se pudo leer
+  if (!esLocal && locales.length === 0) throw new Error('Respuestas no disponibles sin conexión.');
+  return locales;
 };
 
 /**

@@ -82,8 +82,8 @@ export default function CorregirHorometrosModal({ inspeccion, inspecciones, item
       const previa = filas.slice(i + 1).find((x) => aNumero(valores[x.id]) !== null);
       if (!previa) return;
       const ant = aNumero(valores[previa.id]);
-      if (n <= ant) {
-        mapa[f.id] = { texto: `Debe ser mayor al anterior (${ant})` };
+      if (n < ant) {
+        mapa[f.id] = { texto: `Debe ser igual o mayor al anterior (${ant})` };
       } else {
         const tope = topeHorometro(ant, previa.fecha_hora, f.fecha_hora);
         if (n > tope) {

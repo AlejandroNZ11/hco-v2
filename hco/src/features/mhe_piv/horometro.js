@@ -1,5 +1,5 @@
 // Reglas del horómetro, compartidas por el checklist y la corrección de horómetros.
-// Un equipo trabaja como máximo 15 h por día, así que el valor debe ser mayor al anterior y como
+// Un equipo trabaja como máximo 15 h por día, así que el valor debe ser igual o mayor al anterior (puede repetirse si casi no se usó) y como
 // máximo anterior + 15 h por cada día desde el checklist anterior (mínimo 1 día).
 // Sin anterior el tope es 5 dígitos.
 export const HORAS_MAX_POR_DIA = 15;

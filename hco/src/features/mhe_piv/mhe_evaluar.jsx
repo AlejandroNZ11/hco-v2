@@ -594,12 +594,12 @@ function MheEvaluarContenido() {
 
       if (!esModoEdicion && horometroAnterior !== null && !isNaN(parseFloat(horometroAnterior))) {
         const numAnt = parseFloat(horometroAnterior);
-        if (numHoro <= numAnt) {
+        if (numHoro < numAnt) {
           return mostrarAviso(
             'warning',
-            'Horómetro menor o igual al anterior',
-            `El Horómetro inicio (${numHoro}) debe ser mayor al Horómetro anterior registrado (${numAnt}).`,
-            `Coloque un valor superior a ${numAnt} para poder guardar.`
+            'Horómetro menor al anterior',
+            `El Horómetro inicio (${numHoro}) no puede ser menor al Horómetro anterior registrado (${numAnt}).`,
+            `Coloque un valor igual o mayor a ${numAnt} para poder guardar.`
           );
         }
       }
@@ -1124,7 +1124,7 @@ function MheEvaluarContenido() {
                           horometroAnterior !== null &&
                           !isNaN(parseFloat(valorHoro)) &&
                           !isNaN(parseFloat(horometroAnterior)) &&
-                          parseFloat(valorHoro) <= parseFloat(horometroAnterior);
+                          parseFloat(valorHoro) < parseFloat(horometroAnterior);
                         const topeHoro = esModoEdicion ? HOROMETRO_MAXIMO : topeHorometro(horometroAnterior, checklistAnterior?.fecha_hora);
                         const horoAlto = valorHoro !== "" && !isNaN(parseFloat(valorHoro)) && parseFloat(valorHoro) > topeHoro;
 
@@ -1150,7 +1150,7 @@ function MheEvaluarContenido() {
                             />
                             {horoInvalido && (
                               <div className="field-error-msg">
-                                ⚠️ El horómetro ({valorHoro}) es menor o igual al anterior ({horometroAnterior}). Debe colocar un valor <strong>mayor a {horometroAnterior}</strong>.
+                                ⚠️ El horómetro ({valorHoro}) es menor al anterior ({horometroAnterior}). Debe colocar un valor <strong>igual o mayor a {horometroAnterior}</strong>.
                               </div>
                             )}
                             {horoAlto && (

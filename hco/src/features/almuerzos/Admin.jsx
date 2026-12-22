@@ -4,6 +4,7 @@ import * as XLSX from "xlsx-js-style";
 import {
   FaBell,
   FaBellSlash,
+  FaCalendarPlus,
   FaCheck,
   FaFileExcel,
   FaFilePdf,
@@ -29,7 +30,10 @@ import {
   obtenerDashboard,
   obtenerPendientes,
   obtenerPersonas,
+  PLATOS,
+  puedeAdicionarAlmuerzo,
   registrarAdicional,
+  registrarManual,
 } from "../../services/almuerzosService";
 
 const MAX_RESULTADOS_ADICIONAL = 30;
@@ -68,6 +72,10 @@ function proximoEnvioAuto() {
   const h = prox.getUTCHours();
   return `${h % 12 || 12}:${String(prox.getUTCMinutes()).padStart(2, "0")} ${h < 12 ? "a.m." : "p.m."}`;
 }
+
+// Fecha y hora de Lima (UTC-5) como "YYYY-MM-DDTHH:MM", sin depender de la zona del dispositivo
+const ahoraLima = (diasAtras = 0) =>
+  new Date(Date.now() - (5 + 24 * diasAtras) * 3600 * 1000).toISOString().slice(0, 16);
 
 const tituloNombre = (s) =>
   String(s || "").toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).trim();
@@ -163,6 +171,207 @@ function escapeHtml(text) {
 
 const RESUMEN_VACIO = { totalEnviados: 0, pendientes: 0, fondo1: 0, fondo2: 0, dieta: 0, adicional: 0 };
 
+/** Solo SUPERADMIN: registra el almuerzo de quien no envió, eligiendo plato, fecha y hora de registro. */
+function ModalAlmuerzoManual({ fechaActiva, diaTexto, pedidos, pendientes, onCerrar, onGuardado, mostrarToast }) {
+  const [personas, setPersonas] = useState(null); // null = cargando
+  const [busqueda, setBusqueda] = useState("");
+  const [seleccionados, setSeleccionados] = useState([]);
+  const [plato, setPlato] = useState("");
+  const [fecha, setFecha] = useState(() => ahoraLima().slice(0, 10));
+  const [hora, setHora] = useState(() => ahoraLima().slice(11));
+  const [guardando, setGuardando] = useState(false);
+
+  useEffect(() => {
+    let vigente = true;
+    obtenerPersonas()
+      .then((lista) => {
+        if (!vigente) return;
+        setPersonas(lista.map((u) => ({ ...u, _search: normalizarTextoCliente(`${u.nombre || ""} ${u.dni || ""} ${u.usuario || ""}`) })));
+      })
+      .catch((error) => {
+        if (!vigente) return;
+        setPersonas([]);
+        mostrarToast(error.message || "No se pudo cargar la lista de personas.", "danger");
+      });
+    return () => { vigente = false; };
+  }, [mostrarToast]);
+
+  // Sin búsqueda: los que faltan enviar. Al buscar: cualquier persona activa que aún no tenga pedido.
+  const resultados = useMemo(() => {
+    const excluidos = new Set([...pedidos.map((p) => p.empleadoId), ...seleccionados.map((p) => p.empleado_id)]);
+    const palabras = normalizarTextoCliente(busqueda).split(/\s+/).filter(Boolean);
+    if (!palabras.length) return pendientes.filter((p) => !excluidos.has(p.empleado_id));
+    return (personas || [])
+      .filter((p) => !excluidos.has(p.empleado_id) && palabras.every((palabra) => p._search.includes(palabra)))
+      .slice(0, MAX_RESULTADOS_ADICIONAL);
+  }, [busqueda, personas, pendientes, pedidos, seleccionados]);
+
+  async function guardar() {
+    const registro = `${fecha}T${hora}`;
+    if (registro > ahoraLima()) {
+      mostrarToast("La fecha y hora no pueden ser futuras.", "danger");
+      return;
+    }
+    setGuardando(true);
+    try {
+      const result = await registrarManual({
+        empleadoIds: seleccionados.map((p) => p.empleado_id),
+        plato,
+        fecha: fechaActiva,
+        registro,
+      });
+      mostrarToast(result.message || "Almuerzo registrado.", result.omitidos?.length ? "danger" : "success");
+      onGuardado();
+    } catch (error) {
+      console.error(error);
+      mostrarToast(error.message || "Error al registrar el almuerzo.", "danger");
+      setGuardando(false);
+    }
+  }
+
+  const buscando = Boolean(busqueda.trim());
+
+  return (
+    <div className="admin-modal-backdrop">
+      <div className="admin-modal" style={{ maxHeight: "92vh", display: "flex", flexDirection: "column" }}>
+        <div className="admin-modal-header" style={{ background: "#0dcaf0", color: "#212529" }}>
+          <h5>
+            <FaCalendarPlus /> Almuerzo con fecha y hora · {diaTexto}
+          </h5>
+          <button onClick={onCerrar} aria-label="Cerrar">
+            <FaTimes />
+          </button>
+        </div>
+
+        <div className="admin-modal-body text-start" style={{ overflowY: "auto" }}>
+          <label htmlFor="manual-buscar" className="form-label fw-bold mb-1">Persona que falta</label>
+          <input
+            id="manual-buscar"
+            type="text"
+            className="form-control shadow-none"
+            placeholder="Elige de la lista o busca por nombre, DNI o usuario"
+            autoComplete="off"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+          />
+
+          <div className="list-group mt-2 shadow-sm adicional-resultados" style={{ maxHeight: 200 }}>
+            {buscando && !personas ? (
+              <div className="list-group-item text-muted small text-center">Cargando personas...</div>
+            ) : resultados.length === 0 ? (
+              <div className="list-group-item text-muted small text-center">
+                {buscando ? "No se encontraron personas sin almuerzo." : "No hay más personas pendientes."}
+              </div>
+            ) : (
+              resultados.map((persona) => (
+                <button
+                  key={persona.empleado_id}
+                  type="button"
+                  className="list-group-item list-group-item-action"
+                  onClick={() => {
+                    setSeleccionados((prev) => [...prev, persona]);
+                    setBusqueda("");
+                  }}
+                >
+                  <div className="fw-bold" style={{ fontSize: 14 }}>{persona.nombre || "Sin nombre"}</div>
+                  <div className="text-muted" style={{ fontSize: 12 }}>{persona.dni || persona.usuario || ""}</div>
+                </button>
+              ))
+            )}
+          </div>
+
+          {seleccionados.length > 0 && (
+            <div className="adicional-preview mt-3">
+              <div className="mb-2 fw-bold" style={{ color: "#198754", fontSize: 14 }}>
+                Seleccionados ({seleccionados.length}):
+              </div>
+              {seleccionados.map((persona) => (
+                <div key={persona.empleado_id} className="d-flex align-items-center justify-content-between border rounded p-2 mb-2 bg-light">
+                  <div className="d-flex align-items-center gap-3">
+                    <Avatar src={persona.foto_url} size={40} />
+                    <div style={{ lineHeight: 1.2 }}>
+                      <div className="fw-bold" style={{ fontSize: 14 }}>{persona.nombre || ""}</div>
+                      <div className="text-muted" style={{ fontSize: 12 }}>DNI: {persona.dni || "-"}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-link text-danger p-2"
+                    aria-label={`Quitar a ${persona.nombre || "la persona"}`}
+                    onClick={() => setSeleccionados((prev) => prev.filter((p) => p.empleado_id !== persona.empleado_id))}
+                  >
+                    <FaTimes />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <label htmlFor="manual-plato" className="form-label fw-bold mt-3 mb-1">Plato</label>
+          <select id="manual-plato" className="form-select shadow-none" value={plato} onChange={(e) => setPlato(e.target.value)}>
+            <option value="" disabled>Selecciona el plato</option>
+            {PLATOS.map((p) => (
+              <option key={p.codigo} value={p.codigo}>{p.etiqueta}</option>
+            ))}
+          </select>
+
+          <div className="d-flex flex-wrap gap-2 mt-3">
+            <div style={{ flex: "1 1 160px" }}>
+              <label htmlFor="manual-fecha" className="form-label fw-bold mb-1">Fecha de registro</label>
+              <input
+                id="manual-fecha"
+                type="date"
+                className="form-control shadow-none"
+                min={ahoraLima(7).slice(0, 10)}
+                max={ahoraLima().slice(0, 10)}
+                value={fecha}
+                onChange={(e) => setFecha(e.target.value)}
+              />
+            </div>
+            <div style={{ flex: "1 1 120px" }}>
+              <label htmlFor="manual-hora" className="form-label fw-bold mb-1">Hora</label>
+              <input
+                id="manual-hora"
+                type="time"
+                className="form-control shadow-none"
+                value={hora}
+                onChange={(e) => setHora(e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="d-flex gap-2 mt-2">
+            {[["Hoy", 0], ["Ayer", 1]].map(([texto, dias]) => {
+              const dia = ahoraLima(dias).slice(0, 10);
+              return (
+                <button
+                  key={texto}
+                  type="button"
+                  className={`btn btn-sm ${fecha === dia ? "btn-primary" : "btn-outline-primary"}`}
+                  onClick={() => setFecha(dia)}
+                >
+                  {texto} {fechaCorta(dia)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="admin-modal-footer">
+          <button className="btn btn-secondary fw-bold" onClick={onCerrar}>Cancelar</button>
+          <button
+            className="btn btn-info fw-bold"
+            disabled={!seleccionados.length || !plato || !fecha || !hora || guardando || !fechaActiva}
+            onClick={guardar}
+          >
+            <FaSave className="me-1" />
+            {guardando ? "Guardando..." : "Guardar almuerzo"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AdminContenido() {
   const navigate = useNavigate();
   const [usuario] = useState(() => getAuthUser());
@@ -192,6 +401,7 @@ function AdminContenido() {
   const [enviandoRecordatorio, setEnviandoRecordatorio] = useState(false);
   const [waEnviados, setWaEnviados] = useState(() => new Set());
 
+  const [showManual, setShowManual] = useState(false);
   const [showAdicional, setShowAdicional] = useState(false);
   const [usuariosPlanilla, setUsuariosPlanilla] = useState([]);
   const [busquedaAdicional, setBusquedaAdicional] = useState("");
@@ -203,6 +413,18 @@ function AdminContenido() {
   const rolActual = String(usuario?.rol || "").toUpperCase();
   const esSuperAdmin = rolActual === "SUPERADMIN";
   const puedeAdministrar = esSuperAdmin || rolActual === "SUPERVISOR";
+  // "Adicionar almuerzo": SUPERADMIN y SUPERVISOR de RR.HH. (el área la valida el servidor)
+  const [supervisorRrhh, setSupervisorRrhh] = useState(false);
+  const puedeAdicionar = esSuperAdmin || supervisorRrhh;
+
+  useEffect(() => {
+    if (rolActual !== "SUPERVISOR") return undefined;
+    let vigente = true;
+    puedeAdicionarAlmuerzo()
+      .then((puede) => vigente && setSupervisorRrhh(puede))
+      .catch((error) => console.error(error));
+    return () => { vigente = false; };
+  }, [rolActual]);
   const diaTexto = config.diaActivo ? `${config.diaActivo} ${fechaCorta(config.fechaActiva)}` : "sin día activo";
 
   const mostrarToast = useCallback((mensaje, tipo = "success") => {
@@ -642,9 +864,15 @@ function AdminContenido() {
             <FaUserClock className="me-2" /> No enviaron ({resumen.pendientes})
           </button>
 
-          {esSuperAdmin && (
+          {puedeAdicionar && (
             <button className="btn btn-warning shadow-sm" onClick={abrirModalAdicionalAlmuerzo}>
               <FaUserPlus className="me-2" /> Adicionar almuerzo
+            </button>
+          )}
+
+          {esSuperAdmin && (
+            <button className="btn btn-info shadow-sm" onClick={() => setShowManual(true)}>
+              <FaCalendarPlus className="me-2" /> Almuerzo con fecha y hora
             </button>
           )}
 
@@ -882,6 +1110,21 @@ function AdminContenido() {
             </div>
           </div>
         </div>
+      )}
+
+      {showManual && esSuperAdmin && (
+        <ModalAlmuerzoManual
+          fechaActiva={config.fechaActiva}
+          diaTexto={diaTexto}
+          pedidos={pedidos}
+          pendientes={pendientes}
+          mostrarToast={mostrarToast}
+          onCerrar={() => setShowManual(false)}
+          onGuardado={() => {
+            setShowManual(false);
+            cargarDashboard();
+          }}
+        />
       )}
 
       {toast && (

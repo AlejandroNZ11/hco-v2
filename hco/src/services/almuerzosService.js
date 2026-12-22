@@ -56,7 +56,12 @@ export const obtenerDashboard = () => rpc('almuerzo_dashboard');
 export const obtenerPendientes = async () => (await rpc('almuerzo_pendientes')) || [];
 export const actualizarConfig = (estado, dia) => rpc('almuerzo_actualizar_config', { p_estado: estado, p_dia: dia });
 export const obtenerPersonas = async () => (await rpc('almuerzo_personas')) || [];
+/** ¿Puede usar "Adicionar almuerzo"? SUPERADMIN o SUPERVISOR del área de RR.HH. (lo decide el servidor) */
+export const puedeAdicionarAlmuerzo = async () => (await rpc('almuerzo_puede_adicionar')) === true;
 export const registrarAdicional = (empleadoIds) => rpc('almuerzo_registrar_adicional', { p_empleados: empleadoIds });
+/** Solo SUPERADMIN. `fecha`: día activo (YYYY-MM-DD); `registro`: fecha y hora de Lima (YYYY-MM-DDTHH:MM). */
+export const registrarManual = ({ empleadoIds, plato, fecha, registro }) =>
+  rpc('almuerzo_registrar_manual', { p_empleados: empleadoIds, p_plato: plato, p_fecha: fecha, p_registro: registro });
 
 export async function enviarRecordatoriosAhora() {
   const { data, error } = await supabase.functions.invoke('recordatorio-almuerzo', { body: { origen: 'manual' } });

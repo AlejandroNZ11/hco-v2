@@ -11,3 +11,18 @@ const supabaseKey = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 export const supabase = createClient(supabaseUrl, supabaseKey, {
   global: { fetch: crearFetchConSesion(supabaseKey) },
 });
+
+/**
+ * Crea la cuenta de acceso (Auth) de otra persona SIN cambiar la sesión de quien la registra.
+ * `supabase.auth.signUp` deja conectado al usuario nuevo cuando no se exige confirmar el correo;
+ * por eso se usa un cliente aparte que no guarda sesión.
+ */
+export const crearCuentaAcceso = ({ email, password }) =>
+  createClient(supabaseUrl, supabaseKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'hco-registro-usuario',
+    },
+  }).auth.signUp({ email, password });

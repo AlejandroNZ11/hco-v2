@@ -11,7 +11,7 @@ import { localDb } from '../../services/localDb';
 import { useLiveQuery } from 'dexie-react-hooks';
 
 // Importamos supabase para Auth y RPC
-import { supabase } from '../../config/supabaseClient';
+import { supabase, crearCuentaAcceso } from '../../config/supabaseClient';
 // Importamos todas las funciones necesarias de empleadosService (incluyendo subirFotoEmpleadoADrive)
 import {
   crearEmpleado,
@@ -31,6 +31,7 @@ import {
   auditoriaActualizacion,
   formatearFechaHoraPeru
 } from '../../services/empleadosService';
+import { formatearNombrePersona, validarNombrePersona } from '../../utils/nombrePersona';
 
 function getStoredAuthUser() {
   const raw = localStorage.getItem("authUser") || sessionStorage.getItem("authUser");
@@ -54,13 +55,6 @@ const UBIGEO = {
   "CALLAO": {
     "CALLAO": ["CALLAO", "BELLAVISTA", "CARMEN DE LA LEGUA REYNOSO", "LA PERLA", "LA PUNTA", "VENTANILLA", "MI PERÚ"]
   }
-};
-
-const formatearNombre = (text) => {
-  if (!text) return "";
-  return text.toLowerCase().split(',').map(parte =>
-    parte.trim().split(/\s+/).map(palabra => palabra.charAt(0).toUpperCase() + palabra.slice(1)).join(" ")
-  ).join(", ");
 };
 
 const extraerIdDrive = (url) => {
@@ -138,6 +132,7 @@ function RegistrarUsuarioContenido() {
   const listaCargos = useLiveQuery(() => localDb.cargos.toArray()) || [];
   const listaJefes = useLiveQuery(() => localDb.jefes.toArray()) || [];
   const listaRoles = useLiveQuery(() => localDb.roles.toArray()) || [];
+  const esRolSuperAdmin = (rol) => String(rol || "").trim().toUpperCase() === "SUPERADMIN";
 
   const TIPOS_USUARIO = ["white", "blue"];
   const SEXOS = ['Masculino', 'Femenino', 'Otro'];
@@ -153,6 +148,8 @@ function RegistrarUsuarioContenido() {
   });
 
   // Auditoría (solo lectura): quién/cuándo registró y actualizó al empleado
+  const [nombreOriginal, setNombreOriginal] = useState("");
+  const [nombreRevisado, setNombreRevisado] = useState(false);
   const [auditoria, setAuditoria] = useState({
     usuario_registra: "", fecha_registra: "", usuario_actualiza: "", fecha_actualiza: ""
   });
@@ -214,6 +211,7 @@ function RegistrarUsuarioContenido() {
           fecha_actualiza: data.fecha_actualiza || ""
         });
 
+        setNombreOriginal(data.nombre || "");
         setFormData({
           id: data.id || "",
           estado: data.fch_salida ? "Inactivo" : (data.estado || "Activo"),
@@ -341,6 +339,7 @@ function RegistrarUsuarioContenido() {
       if (id === 'provincia') { next.distrito = ""; }
       return next;
     });
+    if (id === "nombre") setMessage({ text: '', type: '' });
     if (id === "foto") {
       setPhotoDataUrl("");
       setPhotoPreview(convertirDriveUrl(value));
@@ -356,7 +355,22 @@ function RegistrarUsuarioContenido() {
     setIsCrearCargoOpen(false);
   };
 
-  const handleNombreBlur = () => setFormData(prev => ({ ...prev, nombre: formatearNombre(prev.nombre) }));
+  // Estándar "Apellido Apellido, Nombre Nombre". A un usuario antiguo cuyo nombre no se cambió
+  // solo se le avisa, para poder seguir editando sus otros datos.
+  const revisionNombre = validarNombrePersona(formData.nombre);
+  const nombreSinCambios = Boolean(editingId) && revisionNombre.formateado === formatearNombrePersona(nombreOriginal);
+  const mostrarErrorNombre = revisionNombre.errores.length > 0 && (nombreRevisado || nombreSinCambios);
+
+  const handleNombreBlur = () => {
+    setNombreRevisado(true);
+    setFormData(prev => ({ ...prev, nombre: formatearNombrePersona(prev.nombre) }));
+  };
+
+  const usarNombreSugerido = () => {
+    setFormData(prev => ({ ...prev, nombre: revisionNombre.sugerencia }));
+    setMessage({ text: '', type: '' });
+    setFormErrors(prev => prev.filter(field => field !== 'nombre'));
+  };
 
   // 2. Compresor a PNG de 1280px (idéntico a modal-prestamo.jsx)
   const comprimirImagenAPng = (file, maxWidth = 1280) => {
@@ -434,6 +448,14 @@ function RegistrarUsuarioContenido() {
       return;
     }
 
+    setNombreRevisado(true);
+    if (!revisionNombre.valido && !nombreSinCambios) {
+      setFormErrors(['nombre']);
+      setMessage({ text: `Nombre incorrecto. ${revisionNombre.errores.join(' ')} Ejemplo: Acosta Moreno, Alberto Percy`, type: 'error' });
+      document.getElementById('nombre')?.focus();
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -460,7 +482,7 @@ function RegistrarUsuarioContenido() {
 
       if (!editingId) {
         if (isOnline) {
-          const { data: authData, error: authError } = await supabase.auth.signUp({
+          const { data: authData, error: authError } = await crearCuentaAcceso({
             email: usuarioLimpio,
             password: String(formData.clave || "").trim(),
           });
@@ -490,7 +512,7 @@ function RegistrarUsuarioContenido() {
         id: finalUserId,
         estado: formData.fechaSalida ? "Inactivo" : (formData.estado || "Activo"),
         dni: dniLimpio,
-        nombre: String(formData.nombre || "").trim(),
+        nombre: revisionNombre.formateado,
         sexo: formData.sexo,
         tipo: formData.tipo,
         cargo_id: parseId(formData.cargo),
@@ -638,8 +660,27 @@ function RegistrarUsuarioContenido() {
 
           <div className="form-grid cols-4">
             <div className="field field-manual">
-              <label>Nombre <span className="field-badge manual">OBLIGATORIO</span></label>
-              <input type="text" id="nombre" className={formErrors.includes('nombre') ? 'input-error' : ''} placeholder="Apellido Apellido, Nombre Nombre" value={formData.nombre} onChange={handleChange} onBlur={handleNombreBlur} required />
+              <label htmlFor="nombre">Apellidos y nombres <span className="field-badge manual">OBLIGATORIO</span></label>
+              <input type="text" id="nombre" className={formErrors.includes('nombre') || (mostrarErrorNombre && !nombreSinCambios) ? 'input-error' : ''} placeholder="Acosta Moreno, Alberto Percy" value={formData.nombre} onChange={handleChange} onBlur={handleNombreBlur} autoCapitalize="words" autoComplete="off" spellCheck={false} aria-describedby="nombre-ayuda" required />
+              <div id="nombre-ayuda" className="nombre-ayuda" aria-live="polite">
+                <div className="nombre-pasos">
+                  {revisionNombre.pasos.map(p => (
+                    <span key={p.texto} className={p.ok ? 'ok' : ''}>{p.ok ? '✓' : '○'} {p.texto}</span>
+                  ))}
+                </div>
+                {mostrarErrorNombre && revisionNombre.errores.map(t => (
+                  <div key={t} className={`nombre-alerta ${nombreSinCambios ? 'aviso' : 'error'}`}>⚠ {t}</div>
+                ))}
+                {revisionNombre.avisos.map(t => <div key={t} className="nombre-alerta aviso">⚠ {t}</div>)}
+                {revisionNombre.sugerencia && (
+                  <button type="button" className="nombre-sugerencia" onMouseDown={(e) => e.preventDefault()} onClick={usarNombreSugerido}>
+                    ¿Es “{revisionNombre.sugerencia}”? Usar
+                  </button>
+                )}
+                {revisionNombre.valido && formData.nombre !== revisionNombre.formateado && (
+                  <div className="nombre-previa">Se guardará: <strong>{revisionNombre.formateado}</strong></div>
+                )}
+              </div>
             </div>
             <div className="field field-manual">
               <label>Sexo <span className="field-badge manual">OBLIGATORIO</span></label>
@@ -683,9 +724,10 @@ function RegistrarUsuarioContenido() {
             </div>
             <div className="field field-manual">
               <label>Rol <span className="field-badge manual">OBLIGATORIO</span></label>
-              <select id="rol" className={formErrors.includes('rol') ? 'input-error' : ''} value={formData.rol} onChange={handleChange} required>
+              {/* Solo un SUPERADMIN puede asignar SUPERADMIN. Si otro edita a un SUPERADMIN, ve su rol pero no lo cambia. */}
+              <select id="rol" className={formErrors.includes('rol') ? 'input-error' : ''} value={formData.rol} onChange={handleChange} disabled={!isSuperAdmin && esRolSuperAdmin(formData.rol)} required>
                 <option value="">Seleccione rol</option>
-                {listaRoles.map(r => (
+                {listaRoles.filter(r => isSuperAdmin || !esRolSuperAdmin(r.nombre || r.rol) || esRolSuperAdmin(formData.rol)).map(r => (
                   <option key={r.id} value={r.nombre || r.rol}>
                     {r.nombre || r.rol}
                   </option>
